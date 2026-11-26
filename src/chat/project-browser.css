@@ -15,7 +15,7 @@
 .chat-project-browser footer { display: flex; align-items: center; gap: 12px; }
 .chat-project-browser footer span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-project-browser button:disabled { opacity: .5; cursor: not-allowed; }
-.chat-project-browser [role=alert] { color: var(--text); border-left: 2px solid var(--accent); margin-inline: 20px; padding-inline: 12px; }
+.chat-project-browser [role=alert] { color: var(--text); margin-inline: 20px; padding: 8px 12px; border-radius: 8px; background: var(--surface); }
 .chat-project-start { color: var(--accent-ink); }
 .chat-project-loading { padding: 8px 12px; }
 .chat-project-skeleton-row { display: flex; align-items: center; gap: 12px; padding: 16px 14px; }

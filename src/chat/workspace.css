@@ -138,14 +138,17 @@
 .chat-markdown ul { list-style: disc; }.chat-markdown ol { list-style: decimal; }
 .chat-markdown :is(ul,ol) { padding-left: 22px; margin: 12px 0 20px; }
 .chat-markdown a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
-.chat-markdown blockquote { margin: 20px 0; padding: 12px 17px; border-left: 2px solid var(--accent); background: var(--surface); border-radius: 0 8px 8px 0; }
+.chat-markdown blockquote { margin: 20px 0; padding: 12px 17px; background: var(--surface); border-radius: 8px; }
 .chat-markdown blockquote p:last-child { margin-bottom: 0; }
 .chat-markdown table { display: block; overflow: auto; width: 100%; border-collapse: collapse; margin: 20px 0; font-size: 12px; }
 .chat-markdown :is(th,td) { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--rule); }
 .chat-code { position: relative; margin: 18px 0; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; }
 .chat-code pre { overflow: auto; margin: 0; padding: 52px 20px 26px; font: 12px/1.9 var(--font); color: var(--text); }
 .chat-code > button { position: absolute; top: 10px; right: 10px; color: var(--subtle); }
-.chat-container { padding: 17px; border: 1px solid var(--rule); border-left: 3px solid var(--chat-container-accent, var(--accent)); border-radius: 12px; background: var(--surface); margin: 16px 0; }
+.chat-container { padding: 17px; border: 1px solid var(--rule); border-radius: 12px; background: var(--surface); margin: 16px 0; }
+/* Reference-card accents stay straight and inset, never tracing the rounded outline. */
+.chat-container, .chat-markdown blockquote, .chat-project-browser [role=alert] { position: relative; }
+.chat-container::before, .chat-markdown blockquote::before, .chat-project-browser [role=alert]::before { content: ''; position: absolute; inset-block: 8px; inset-inline-start: 0; width: 2px; border-radius: 999px; background: var(--chat-container-accent, var(--accent)); opacity: .65; pointer-events: none; }
 .chat-embed { width: min(440px, 100%); display: flow-root; }
 .chat-embed-title { display: block; overflow-wrap: anywhere; }.chat-embed-title a { color: var(--accent-ink); }
 .chat-embed-image { clear: both; margin-top: 12px; }.chat-embed-image img { width: 100%; max-height: 300px; object-fit: contain; }
