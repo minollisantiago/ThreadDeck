@@ -6,7 +6,7 @@ import { fuzzyScore } from '../../shared/search'
 import { DesktopTitlebar } from '../components/desktop-titlebar'
 import { ConversationSearch } from '../components/conversation-search'
 import { useUnread } from '../hooks/use-unread'
-import { SelectedSession, SessionNavigation, WorkspaceControls } from './navigation'
+import { ReferencedSessions, SelectedSession, SessionNavigation, WorkspaceControls } from './navigation'
 import type { ChatTarget } from './pane'
 import { mobileManagerStyle } from './mobile-style'
 import { ConversationSkeleton } from './conversation-skeleton'
@@ -60,6 +60,10 @@ function ProjectDiscovery({ close, create }: { close: () => void; create: (proje
   return <dialog ref={dialog} className="chat-session-finder conversation-finder-frame" aria-label="Discover / add project" onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === dialog.current) close() }}><ProjectBrowser close={close} create={create} /></dialog>
 }
 export function ChatWorkspace({ snapshot, children }: { snapshot: Snapshot | null; children: ReactNode }) {
+  return <ReferencedSessions.Provider value={snapshot?.projects.flatMap(project => project.sessions) || []}><Workspace snapshot={snapshot}>{children}</Workspace></ReferencedSessions.Provider>
+}
+
+function Workspace({ snapshot, children }: { snapshot: Snapshot | null; children: ReactNode }) {
   const [section, setSection] = useState<WorkspaceSection>('threads')
   const schedules = useSchedules({ section, setSection })
   const proposals = useProposals(section === 'proposals')

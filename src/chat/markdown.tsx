@@ -5,6 +5,7 @@ import { CheckCheck, Copy } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { CopyWarning } from './copy-warning'
 import './markdown.css'
+import { SessionReference } from './session-link'
 
 function CodeBlock({ children }: { children?: ReactNode }) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
@@ -28,7 +29,7 @@ export function ChatMarkdown({ text }: { text: string }) {
     a: ({ href, children }) => {
       let safe = false
       try { const url = new URL(href || ''); safe = url.protocol === 'https:' && !url.username && !url.password } catch { /* no navigation for relative/unsafe links */ }
-      return safe ? <a data-chat-external href={href} target="_blank" rel="noreferrer noopener">{children}</a> : <span>{children}</span>
+      return safe ? <SessionReference href={href!}>{children}</SessionReference> : <span>{children}</span>
     },
     pre: CodeBlock,
   }}>{text}</Markdown></div>
