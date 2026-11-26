@@ -16,11 +16,11 @@ import { AudioMessage } from './audio-message'
 import { AttachmentRow } from './attachment-row'
 import { ProfileAvatar } from '../components/profile-avatar'
 import { ProfileContext } from '../hooks/use-profile'
+import { EmbedImage, embedLink, embedSchema } from './embed'
 
 export function attachmentUrl(threadId: string, messageId: string, id: string) { return `/api/chat/threads/${threadId}/messages/${messageId}/attachments/${id}` }
 const componentSchema = z.looseObject({ type: z.number(), content: z.string().optional(), components: z.array(z.unknown()).optional(), accessory: z.unknown().optional(), accent_color: z.number().nullish(), label: z.string().optional(), items: z.array(z.unknown()).optional(), media: z.unknown().optional(), file: z.unknown().optional() })
 const mediaSchema = z.object({ url: z.string().nullish(), proxy_url: z.string().nullish(), attachment_id: z.string().nullish(), content_type: z.string().nullish() })
-const embedSchema = z.object({ title: z.string().optional(), description: z.string().optional(), image: mediaSchema.optional(), thumbnail: mediaSchema.optional(), fields: z.array(z.object({ name: z.string(), value: z.string() })).optional() })
 function ImageViewer({ src, name, opener, close }: { src: string; name: string; opener: HTMLElement; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); if (opener.isConnected) opener.focus() } }, [opener])
@@ -38,7 +38,7 @@ export function PublishedMessages({ messages, threadId, discordUrl, preview, for
     const html = /\.html?$/i.test(file.filename) || file.content_type?.split(';')[0].trim().toLowerCase() === 'text/html'
     return inlineImageType(file.filename, file.content_type) ? imageView(url, file.filename, file.id, file.width, file.height) : <AttachmentRow key={file.id} name={file.filename} size={file.size} url={url} preview={html ? () => preview(file.filename, url) : undefined} />
   }
-  function mediaView(value: unknown, key: string, message: PublishedMessage, used: Set<string>, description?: string): ReactNode {
+  function mediaView(value: unknown, key: string, message: PublishedMessage, used: Set<string>, description?: string, fallback?: ReactNode): ReactNode {
     const parsed = mediaSchema.safeParse(value)
     if (parsed.success) {
       const media = parsed.data, urls = [media.url, media.proxy_url].filter((url): url is string => Boolean(url))
@@ -46,7 +46,7 @@ export function PublishedMessages({ messages, threadId, discordUrl, preview, for
       const file = message.attachments.find(file => file.id === media.attachment_id || ids.includes(file.id) || urls.some(url => file.url === url || file.proxy_url === url || `attachment://${file.filename}` === url))
       if (file) { if (used.has(file.id)) return null; used.add(file.id); return fileView(message, file) }
     }
-    return <p key={key} className="chat-muted">{description || 'Media'}{discordUrl && <> · <a href={discordUrl}>View in Discord</a></>}</p>
+    return fallback === undefined ? <p key={key} className="chat-muted">{description || 'Media'}{discordUrl && <> · <a href={discordUrl}>View in Discord</a></>}</p> : fallback
   }
   function component(value: unknown, key: string, message: PublishedMessage, used: Set<string>): ReactNode {
     const parsed = componentSchema.safeParse(value)
@@ -75,7 +75,19 @@ export function PublishedMessages({ messages, threadId, discordUrl, preview, for
     {index > 0 && <time className="sr-only" dateTime={message.timestamp}>{new Date(message.timestamp).toLocaleString()}</time>}
     {message.content && <ChatMarkdown text={message.content} />}
     {message.components.map((item, i) => component(item, `${message.id}-${i}`, message, used))}
-    {message.embeds.map((raw, i) => { const embed = embedSchema.safeParse(raw); return embed.success ? <div className="chat-container" key={i}>{embed.data.title && <strong>{embed.data.title}</strong>}{embed.data.description && <ChatMarkdown text={embed.data.description} />}{embed.data.fields?.map((field, n) => <div key={n}><strong>{field.name}</strong><ChatMarkdown text={field.value} /></div>)}{(embed.data.image || embed.data.thumbnail) && mediaView(embed.data.image || embed.data.thumbnail, `embed-${i}`, message, used)}</div> : null })}
+    {message.embeds.map((raw, i) => {
+      const parsed = embedSchema.safeParse(raw)
+      if (!parsed.success) return null
+      const embed = parsed.data, href = embedLink(embed.url), name = embed.title || 'Website preview'
+      const media = (value: NonNullable<typeof embed.image>, thumbnail = false) => mediaView(value, `embed-${i}-${thumbnail ? 'thumbnail' : 'image'}`, message, used, undefined, <EmbedImage media={value} name={name} href={href} thumbnail={thumbnail} />)
+      return <div className="chat-container chat-embed" key={i}>
+        {embed.thumbnail && media(embed.thumbnail, true)}
+        {embed.title && <strong className="chat-embed-title">{href ? <a data-chat-external href={href} target="_blank" rel="noreferrer noopener">{embed.title}</a> : embed.title}</strong>}
+        {embed.description && <ChatMarkdown text={embed.description} />}
+        {embed.fields?.map((field, n) => <div key={n}><strong>{field.name}</strong><ChatMarkdown text={field.value} /></div>)}
+        {embed.image && media(embed.image)}
+      </div>
+    })}
     {message.attachments.some(file => !used.has(file.id)) && <div className="chat-attachments">{message.attachments.filter(file => !used.has(file.id)).map(file => fileView(message, file))}</div>}
     {message.edited_timestamp && <TooltipHint label={new Date(message.edited_timestamp).toLocaleString()}><small className="chat-message-edited">edited</small></TooltipHint>}
   </article></TooltipHint> })}{role === 'assistant' && !(groupIndex === groups.length - 1 && (busy || stale)) && <CopyMessage markdown={publishedMarkdown(group.messages)} />}</div></section> })}{image && <ImageViewer src={image.src} name={image.name} opener={image.opener} close={() => setImage(null)} />}</>

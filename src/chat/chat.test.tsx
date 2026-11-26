@@ -229,6 +229,41 @@ it('does not load arbitrary external media or active formats inline', () => {
   render(<PublishedMessages threadId={message.channel_id} preview={() => {}} messages={[{ ...message, components: [{ type: 12, items: [{ media: { url: 'https://evil.example/preview.png' } }] }], attachments: [{ id: '100000000000000004', filename: 'unsafe.svg', size: 100, content_type: 'image/svg+xml' }] }]} />)
   expect(screen.queryByRole('img')).toBeNull()
 })
+it('renders website embed images from Discord’s proxy and links the title to the website', () => {
+  const proxy = 'https://images-ext-1.discordapp.net/external/cache/https/psychoscript.com/preview.png'
+  render(<PublishedMessages threadId={message.channel_id} preview={() => {}} discordUrl="https://discord.com/channels/1/2" messages={[{ ...message, embeds: [{ title: 'PSYCHOSCRIPT', url: 'https://psychoscript.com/', description: 'A programming language.', image: { url: 'https://psychoscript.com/preview.png', proxy_url: proxy, width: 1200, height: 630 } }] }]} />)
+  expect(screen.getByRole('img', { name: 'PSYCHOSCRIPT' }).getAttribute('src')).toBe(proxy)
+  expect(screen.getByRole('img').getAttribute('referrerpolicy')).toBe('no-referrer')
+  const title = screen.getByRole('link', { name: 'PSYCHOSCRIPT' })
+  expect(title.getAttribute('href')).toBe('https://psychoscript.com/')
+  expect(title.getAttribute('data-chat-external')).not.toBeNull()
+  expect(screen.queryByText('View in Discord')).toBeNull()
+  fireEvent.error(screen.getByRole('img'))
+  expect(screen.getByText('Image preview unavailable')).toBeTruthy()
+  expect(screen.getByText('A programming language.')).toBeTruthy()
+})
+it('renders both thumbnail and full image while keeping attachment-backed embeds deduplicated', () => {
+  const proxy = 'https://images-ext-2.discordapp.net/external/cache/https/example.com/icon.png'
+  render(<PublishedMessages threadId={message.channel_id} preview={() => {}} messages={[{ ...message, attachments: [{ id: '100000000000000004', filename: 'preview.png', size: 100 }], embeds: [{ title: 'Website', thumbnail: { proxy_url: proxy }, image: { attachment_id: '100000000000000004' } }] }]} />)
+  expect(screen.getAllByRole('img')).toHaveLength(2)
+  expect(screen.getAllByRole('button', { name: 'Enlarge preview.png' })).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Enlarge preview.png' }).closest('.chat-embed')).toBeTruthy()
+  expect(screen.getByRole('img', { name: 'Website' }).closest('.chat-embed-thumbnail')).toBeTruthy()
+})
+it.each([
+  'https://evil.example/preview.png',
+  'https://images-ext-1.discordapp.net.evil.example/external/image.png',
+  'http://images-ext-1.discordapp.net/external/image.png',
+  'https://user:secret@images-ext-1.discordapp.net/external/image.png',
+  'https://images-ext-1.discordapp.net:444/external/image.png',
+  'https://media.discordapp.net/not-external/image.png',
+  'javascript:alert(1)',
+])('does not load untrusted embed images or unsafe title links: %s', proxy => {
+  render(<PublishedMessages threadId={message.channel_id} preview={() => {}} messages={[{ ...message, embeds: [{ title: 'Unsafe', url: 'javascript:alert(1)', image: { url: 'https://evil.example/original.png', proxy_url: proxy } }] }]} />)
+  expect(screen.queryByRole('img')).toBeNull()
+  expect(screen.queryByRole('link', { name: 'Unsafe' })).toBeNull()
+  expect(screen.getByText('Unsafe')).toBeTruthy()
+})
 it('does not overwrite a draft saved by another editor', () => {
   const id = crypto.randomUUID(), a = renderHook(() => useDraft(id)), b = renderHook(() => useDraft(id))
   act(() => a.result.current.save({ text: 'Saved in first window' }))
