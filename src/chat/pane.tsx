@@ -19,7 +19,7 @@ import { SidebarToggle } from './sidebar-toggle'
 import { localOperatorPrompt } from './message-groups'
 import { TooltipHint } from '../components/ui/tooltip'
 import { isPublished, publicationNonce } from './publication'
-import { CopySessionLink } from './session-link'
+import { SessionActions } from './session-actions'
 
 export type ChatTarget = { session: Session; project: Project } | { session?: undefined; project: Project }
 const pendingSchema = z.object({ id: z.uuid(), nonce: z.string().optional(), text: z.string(), files: z.array(z.string()), attachments: z.array(draftFileSchema).optional(), optimistic: z.boolean().optional(), delivery: z.enum(['send', 'queue']).optional(), modelChange: z.boolean().optional() })
@@ -218,7 +218,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const block = bridgeError || conversation.error
   const loading = !block && (!info || conversation.loading)
   return <main className="chat-pane" data-chat-ready>
-    <header className="chat-pane-header">{mobileSidebar && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>{session && <CopySessionLink session={session} />}{links && <a href={links.browser} target="_blank" rel="noreferrer" aria-label="Open this thread in Discord">Discord ↗</a>}</header>
+    <header className="chat-pane-header">{mobileSidebar && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>{session && <SessionActions session={session} />}</header>
     {preview ? <HtmlPreview name={preview.name} url={preview.url} close={() => setPreview(null)} /> : <>
       {(!expanded || block || loading) && <div ref={transcript} className={`chat-transcript ${block || loading ? 'chat-transcript-state' : ''}`} tabIndex={0} aria-label="Conversation messages" aria-busy={loading} onScroll={remember}>
         {block ? <ChatState title="Can’t connect to this conversation" detail={block}><button onClick={() => setRetry(value => value + 1)}>Reconnect</button>{links && <a href={links.browser} target="_blank" rel="noreferrer">Continue in Discord ↗</a>}</ChatState> : loading ? session ? <ConversationSkeleton /> : <ChatState loading title="Preparing your workspace" detail="Connecting to Kimaki before your next thread." /> : <>

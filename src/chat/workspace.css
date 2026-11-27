@@ -68,7 +68,9 @@
 .chat-pane .chat-transcript:focus-visible { outline: none; }
 .chat-pane-header { display: flex; align-items: center; gap: 16px; padding: 18px 24px; border-bottom: 1px solid var(--rule); flex-shrink: 0; }
 .chat-pane-header > div { flex: 1; min-width: 0; }
-.chat-pane-header > .chat-session-link-copy { flex: 0 0 auto; position: relative; }
+.chat-pane-header > .chat-session-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 4px; }
+.chat-session-link-copy { position: relative; }
+.chat-session-actions .chat-session-pin { color: #f77c9d; }
 .chat-session-link-copy [role="status"]:not(.sr-only) { position: absolute; right: 0; top: 100%; width: 220px; z-index: 2; background: var(--surface); padding: 8px; }
 .chat-markdown a.chat-session-reference { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-radius: 5px; padding: 1px 5px; box-decoration-break: clone; }
 .chat-pane-header strong { display: block; font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -286,6 +286,23 @@ async function fixture(page: Page, state: 'submitted' | 'unknown' = 'submitted',
   }
   return submissions
 }
+test('session header offers a pink pin toggle and matching ghost icon actions', async ({ page }) => {
+  await fixture(page)
+  const header = page.locator('.chat-pane-header')
+  const pin = header.getByRole('button', { name: 'Pin session', exact: true })
+  await expect(pin).toHaveCSS('color', 'rgb(247, 124, 157)')
+  await pin.click()
+  await expect(header.getByRole('button', { name: 'Unpin session', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Unpin Stream workspace', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const discord = header.getByRole('link', { name: 'Open this thread in Discord' })
+  await expect(discord).toHaveText('')
+  await expect(discord).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.mouse.move(0, 0)
+  await header.screenshot({ path: 'artifacts/session-header-actions.png' })
+  await page.screenshot({ path: 'artifacts/session-header-workspace.png' })
+  await header.getByRole('button', { name: 'Unpin session', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Pin Stream workspace', exact: true })).toHaveAttribute('aria-pressed', 'false')
+})
 for (const width of [430, 1440]) for (const design of ['classic', 'islands']) test(`pin sits immediately left of the Discord link in ${design} at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await page.addInitScript(design => localStorage.setItem('threaddeck:design', JSON.stringify(design)), design)
