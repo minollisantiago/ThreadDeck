@@ -24,6 +24,14 @@ start a bot, with bounded retries and an explicit regular-bot fallback.
   No raw OpenCode transcript is substituted when the bridge is unavailable.
   Opening an existing thread fetches its latest 50 published messages; **Load
   earlier messages** pages backward by 50, including history predating installation.
+- Missed Gateway events self-heal: the selected conversation reconciles its latest
+  Discord history every 30 seconds and on focus, visibility return or network
+  recovery. Reconciliation preserves older loaded pages, updates edits/deletions
+  within the refreshed window, and pages across gaps after longer continuations.
+  Session discovery walks the complete OpenCode inventory and uses the bridge's
+  linked-thread registry for legacy sessions without OpenCode linkage metadata.
+  These changes require a rebuilt/reloaded ThreadDeck and a restarted ThreadDeck
+  backend, not a Kimaki fork update or bot restart.
 - Plain prompts, native queue submission, native project commands and typed skill
   invocation through Kimaki. Skills that cannot be queued are explicitly rejected.
 - Full slash completion in compact and expanded editors: case-insensitive name,

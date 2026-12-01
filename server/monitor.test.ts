@@ -63,6 +63,22 @@ function fixture() {
 }
 
 describe('monitor refresh', () => {
+  it('uses authoritative Kimaki links for legacy sessions without OpenCode metadata, including after hydration', async () => {
+    const { monitor, source, connection, advance } = fixture()
+    const legacy = raw({ metadata: undefined })
+    source.threads = vi.fn(async () => [{ threadId: '1561737719133114458', sessionId: legacy.id }])
+    vi.mocked(connection.recent).mockResolvedValue({ sessions: [legacy], limited: false })
+    vi.mocked(connection.get).mockResolvedValue(legacy)
+    vi.mocked(connection.active).mockResolvedValue([])
+    expect((await monitor.refresh()).projects[0].sessions[0]).toMatchObject({ id: legacy.id, threadId: '1561737719133114458' })
+    advance()
+    expect((await monitor.refresh()).projects[0].sessions).toHaveLength(1)
+    expect(source.threads).toHaveBeenCalledTimes(1)
+    vi.mocked(source.threads).mockRejectedValue(new Error('bridge offline'))
+    const degraded = await monitor.refresh(true)
+    expect(degraded.projects[0].sessions).toHaveLength(1)
+    expect(degraded.inventoryLimited).toBe(true)
+  })
   it('fetches completion metadata for settled threads and caches it until the session changes', async () => {
     const { monitor, connection, advance } = fixture()
     vi.mocked(connection.active).mockResolvedValue([])

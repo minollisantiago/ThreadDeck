@@ -4,6 +4,7 @@ import { OpenCode } from '@opencode/client'
 import { Service } from '@opencode/client/service'
 import { z } from 'zod'
 import { sessionModelSchema } from '../shared/model.ts'
+import { localChatBridge } from './chat.ts'
 
 const exec = promisify(execFile)
 export const registrationSchema = z.object({
@@ -39,6 +40,7 @@ export interface Source {
   projects(): Promise<Registration[]>
   connect(): Promise<Connection>
   guild(sessionId: string): Promise<string | null>
+  threads?(): Promise<{ threadId: string; sessionId: string }[]>
 }
 export interface Connection {
   recent(): Promise<{ sessions: RawSession[]; limited: boolean }>
@@ -49,6 +51,10 @@ export interface Connection {
 }
 
 export const source: Source = {
+  async threads() {
+    const result = await localChatBridge().call('threads', {})
+    return z.object({ threads: z.array(z.object({ threadId: z.string().regex(/^\d{17,20}$/), sessionId: z.string() })) }).parse(result).threads
+  },
   async *events(signal) {
     const endpoint = await Service.discover({ file: process.env.KIMAKI_OPENCODE_SERVICE_FILE })
     if (!endpoint) throw new Error('OpenCode is unavailable')
@@ -83,9 +89,18 @@ export const source: Source = {
     const options = () => ({ signal: AbortSignal.timeout(8_000) })
     return {
       async recent() {
-        // Bounded recent inventory; active sessions are independently hydrated below.
-        const page = await client.session.list({ limit: 300, order: 'desc' }, options())
-        return { sessions: z.array(rawSessionSchema).parse(page.data), limited: Boolean(page.cursor.next) }
+        // Session metadata is the canonical Discord linkage. Walk every page so
+        // older linked threads do not disappear again when a resumed run settles.
+        const sessions = new Map<string, RawSession>(), cursors = new Set<string>()
+        let cursor: string | undefined
+        do {
+          const page = await client.session.list({ limit: 300, order: 'desc', cursor }, options())
+          for (const session of z.array(rawSessionSchema).parse(page.data)) sessions.set(session.id, session)
+          cursor = page.cursor.next ?? undefined
+          if (cursor && cursors.has(cursor)) throw new Error('Repeated session inventory cursor')
+          if (cursor) cursors.add(cursor)
+        } while (cursor)
+        return { sessions: [...sessions.values()], limited: false }
       },
       async active() { return Object.keys(await client.session.active(options())) },
       async get(id) { return rawSessionSchema.parse(await client.session.get({ sessionID: id }, options())) },

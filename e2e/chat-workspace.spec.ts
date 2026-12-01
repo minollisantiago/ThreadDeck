@@ -3,6 +3,20 @@ import { chromium, test, expect, type Page } from '@playwright/test'
 import type { Snapshot } from '../shared/model'
 
 const threadId = '100000000000000001', projectId = '100000000000000010'
+for (const trigger of ['focus', 'periodic']) test(`recovers a missed Discord continuation on ${trigger} while the long poll is silent`, async ({ page }) => {
+  await page.clock.install()
+  await fixture(page)
+  await expect(page.getByRole('heading', { name: 'The approved Stream workspace' })).toBeVisible()
+  await page.route('**/api/chat/threads/*/messages', route => route.fulfill({ json: {
+    cursor: 'reconciled:0', before: null, stale: false,
+    messages: [{ id: '100000000000000007', channel_id: threadId, timestamp: '2026-12-01T13:00:00Z', author: { id: 'operator', username: 'Local operator' }, content: 'Continued in Discord while ThreadDeck missed the event' }],
+  } }))
+  if (trigger === 'focus') await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  else await page.clock.fastForward(30_000)
+  await expect(page.getByText('Continued in Discord while ThreadDeck missed the event', { exact: true })).toBeVisible()
+  await expect(page.getByText('The approved Stream workspace', { exact: true })).toHaveCount(0)
+})
+
 async function syntheticMicrophone(page: Page) {
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {

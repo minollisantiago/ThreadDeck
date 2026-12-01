@@ -90,6 +90,7 @@ export class Monitor {
   private recent: RawSession[] = []
   private recentTime = -Infinity
   private limited = false
+  private links = new Map<string, string>()
   private guilds = new Map<string, { guildId: string | null; checkedAt: number }>()
   private endpoint: Connection | undefined
   private responses = new Map<string, { updatedAt: number; responseAt: number | null }>()
@@ -184,11 +185,20 @@ export class Monitor {
       if (now - this.recentTime >= 30_000) {
         const page = await this.endpoint.recent()
         this.recent = page.sessions; this.limited = page.limited; this.recentTime = now
+        if (this.source.threads) {
+          try { this.links = new Map((await this.source.threads()).map(row => [row.sessionId, row.threadId])) }
+          catch { this.limited = true } // Retain known links; metadata-only discovery is incomplete for legacy sessions.
+        }
       }
-      const sessions = new Map(this.recent.map(s => [s.id, s]))
+      const sessions = new Map<string, RawSession>()
+      const remember = (row: RawSession) => {
+        const threadId = this.links.get(row.id)
+        sessions.set(row.id, threadId ? { ...row, metadata: { ...row.metadata, kimaki: { ...row.metadata?.kimaki, threadId } } } : row)
+      }
+      for (const row of this.recent) remember(row)
       const activeRows = await mapLimit(activeIds, id => this.endpoint!.get(id))
-      for (const row of activeRows) sessions.set(row.id, row)
-      const relevant = new Set([...activeIds, ...this.recent.filter(s => s.metadata?.kimaki?.threadId).map(s => s.id)])
+      for (const row of activeRows) remember(row)
+      const relevant = new Set([...activeIds, ...[...sessions.values()].filter(s => s.metadata?.kimaki?.threadId).map(s => s.id)])
       // Fetch missing ancestors so delegated work lights up the parent thread too.
       for (let depth = 0; depth < 12; depth++) {
         const missing = [...new Set([...relevant].flatMap(id => {
@@ -197,12 +207,12 @@ export class Monitor {
         }))]
         if (!missing.length) break
         for (const row of await mapLimit(missing, id => this.endpoint!.get(id))) {
-          sessions.set(row.id, row); relevant.add(row.id)
+          remember(row); relevant.add(row.id)
         }
       }
       // Refresh linked rows between inventory sweeps (titles, outcomes and last update).
       const linkedIds = [...sessions.values()].filter(s => s.metadata?.kimaki?.threadId && !activeIds.includes(s.id)).map(s => s.id)
-      for (const row of await mapLimit(linkedIds, id => this.endpoint!.get(id))) sessions.set(row.id, row)
+      for (const row of await mapLimit(linkedIds, id => this.endpoint!.get(id))) remember(row)
 
       const directories = [...new Set([...sessions.values()]
         .filter(s => relevant.has(s.id) && projectFor(s, this.registrations))

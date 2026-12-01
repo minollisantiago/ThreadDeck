@@ -73,7 +73,7 @@ with a lightweight Node.js backend. Node 24+ is required.
   history**. **Ctrl+P** focuses drafting; **Ctrl+P, then P** expands/restores Vim editing.
   The existing history index searches user/assistant text, titles and word prefixes.
   The existing `/` shortcut still focuses the dashboard filter. History search is
-  independent of dashboard filters and its recent-300-session inventory.
+  independent of dashboard filters and the manager's linked-session inventory.
 - The hamburger's **keyboard icon** opens Keybinds and **Commands & skills**.
   The searchable catalog comes from the selected conversation's project, includes
   descriptions and exact slash syntax, and lists only app-invokable commands.
@@ -290,6 +290,10 @@ Explicit source or dashboard-transport failures are still shown immediately.
 Gateway message create/update/delete events. The browser follows these through
 bounded long polls on `/api/chat/threads/:threadId/changes`; expired cursors or
 connection epochs cause a fresh snapshot. No raw model token stream is substituted.
+The selected conversation also checks Discord history every 30 seconds and on
+window focus, return to a visible tab, or network recovery. These checks recover
+missed messages, edits and deletions in the refreshed window without discarding
+older loaded pages; longer continuations are paged back to the loaded history.
 The local backend proxies only supported, validated chat operations and attachment
 reads; it alone handles the lock credential. Details: [local chat](docs/local-chat.md).
 
@@ -315,10 +319,11 @@ ThreadDeck needs restarting; do not restart Kimaki or OpenCode for this issue.
 
 - Active sessions are checked every five seconds, independently of the recent list.
   Native child agents roll up into the owning Discord thread.
-- The latest 300 OpenCode sessions are inventoried every 30 seconds. Projects are
-  rediscovered every minute. Only Discord-linked conversations in registered
-  Kimaki projects appear. This is the recent manager inventory, separate from the
-  conversation finder/history index and paginated Discord thread history.
+- Every OpenCode inventory page is read every 30 seconds, with Kimaki's authoritative
+  linked-thread list restoring legacy conversations that lack linkage metadata.
+  Projects are rediscovered every minute. Only Discord-linked conversations in
+  registered Kimaki projects appear. If the bridge is unavailable, known links and
+  OpenCode metadata remain usable, but the inventory is marked limited until recovery.
 - Project association prefers the Kimaki channel, so linked worktrees remain under
   their original project. Directory matching is a fallback, not project-ID matching.
 - Forms and permissions supply optional attention badges. Ordinary Discord
