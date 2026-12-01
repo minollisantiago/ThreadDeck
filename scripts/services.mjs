@@ -6,7 +6,8 @@ import { existingServices, kimakiStatus, launchCommands, supervise } from './kim
 import { OpenCodeService } from './opencode-service.mjs'
 
 const cwd = fileURLToPath(new URL('..', import.meta.url))
-const env = { ...process.env, PATH: `${path.join(homedir(), '.kimaki', 'bin')}:${process.env.PATH ?? ''}` }
+// Both Kimaki and the shared OpenCode service need Bun outside interactive shells.
+const env = { ...process.env, PATH: [path.join(homedir(), '.kimaki', 'bin'), path.join(homedir(), '.bun', 'bin'), process.env.PATH ?? ''].join(path.delimiter) }
 const lease = env.THREADDECK_STARTUP_LEASE
 if (!lease) throw new Error('The Windows client must supply a startup lease')
 const port = Number(env.PORT ?? 43127)
