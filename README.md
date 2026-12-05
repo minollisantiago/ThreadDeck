@@ -43,6 +43,12 @@ with a lightweight Node.js backend. Node 24+ is required.
 
 ## Interface
 
+- **Desktop local app preview (experimental):** the title bar's monitor button opens
+  a separate Electron window for an already-running local app. Enter its port or
+  loopback URL; existing dev-server HMR updates it as files change. Includes Reload,
+  app DevTools and a 390px responsive viewport—not an Android/iOS emulator.
+  See [preview implementation, mobile feasibility and platform limits](docs/local-app-previews.md).
+
 - **Threads / Schedules / Proposals** switches the existing project sidebar. Proposals
   group actionable ideas by project, remember decisions, and create linked sessions
   from editable starting prompts. Discovery uses the existing agent routines and

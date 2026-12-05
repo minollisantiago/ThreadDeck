@@ -24,6 +24,8 @@
     "prototype:schedules": "node scripts/schedules-prototype.mjs",
     "prototype:schedules-sidebar": "node scripts/schedules-sidebar-prototype.mjs",
     "test:desktop": "node --test scripts/desktop.test.mjs",
+    "test:preview": "node --test scripts/app-preview.test.cjs",
+    "test:preview:electron": "node --test scripts/app-preview-smoke.test.mjs",
     "dev": "tsx watch server/index.ts",
     "build": "tsc --noEmit && vite build",
     "start": "tsx server/index.ts --production",

@@ -1,0 +1,84 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { tmpdir } from 'node:os'
+import { createServer } from 'vite'
+import { _electron as electron, expect } from '@playwright/test'
+
+test('real Electron preview: connect, HMR, isolation, viewport, failures and lifecycle', { timeout: 60000 }, async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'threaddeck-preview-'))
+  let server, desktop
+  try {
+    await writeFile(path.join(root, 'index.html'), '<div id="app"></div><input id="preserved" value="keep"><script type="module" src="/main.js"></script>')
+    const source = text => `document.querySelector('#app').textContent = '${text}'; if (import.meta.hot) import.meta.hot.accept();`
+    await writeFile(path.join(root, 'main.js'), source('before'))
+    server = await createServer({ configFile: false, root, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+    await server.listen()
+    const port = server.httpServer.address().port
+    desktop = await electron.launch({ args: [fileURLToPath(new URL('./app-preview-smoke.fixture.cjs', import.meta.url))] })
+    await expect.poll(() => desktop.windows().some(page => page.url().endsWith('app-preview.html'))).toBe(true)
+    const toolbar = desktop.windows().find(page => page.url().endsWith('app-preview.html'))
+    await expect(toolbar.locator('#empty-state')).toBeVisible()
+    await expect(toolbar.locator('#reload')).toBeDisabled()
+    await toolbar.evaluate(() => document.fonts.ready)
+    await expect.poll(() => toolbar.evaluate(() => [...document.fonts].some(font => font.family.replaceAll('"', '') === 'JetBrains Mono' && font.status === 'loaded'))).toBe(true)
+    const centered = await toolbar.locator('.empty-copy').evaluate(node => {
+      const copy = node.getBoundingClientRect(), area = node.parentElement.getBoundingClientRect()
+      return Math.abs(copy.x + copy.width / 2 - (area.x + area.width / 2)) < 1
+        && Math.abs(copy.y + copy.height / 2 - (area.y + area.height / 2)) < 1
+    })
+    assert.equal(centered, true)
+    if (process.env.THREADDECK_PREVIEW_SCREENSHOT) await toolbar.screenshot({ path: process.env.THREADDECK_PREVIEW_SCREENSHOT })
+    await desktop.evaluate(() => globalThis.preview.setTheme({ appearance: 'light', colors: { ground: '#f4f3f6', surface: '#fff', text: '#25212e', muted: '#625d70', subtle: '#797183', row: '#f0edf4', hover: '#e9e5ee', rule: '#211b3012', accent: '#f77c9d' }, searchBorder: 'rgb(189, 198, 208)' }))
+    await expect.poll(() => toolbar.locator('body').evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(244, 243, 246)')
+    assert.equal(await toolbar.locator('#url').evaluate(node => getComputedStyle(node).borderColor), 'rgb(189, 198, 208)')
+    await desktop.evaluate(() => globalThis.preview.setTheme({ appearance: 'dark', colors: { ground: '#101014', surface: '#17171e', text: '#eeeeef', muted: '#a4a2b2', subtle: '#797786', row: '#24232b', hover: '#2c2b35', rule: '#ffffff0d', accent: '#f77c9d' }, searchBorder: 'transparent' }))
+    await toolbar.locator('#url').fill(String(port))
+    await toolbar.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(toolbar.locator('#status')).toContainText('Connected')
+    await expect(toolbar.locator('#empty-state')).toBeHidden()
+    const chromeHeight = await toolbar.locator('#chrome').evaluate(node => Math.ceil(node.getBoundingClientRect().height))
+    await expect.poll(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Local app preview')).contentView.children[0].getBounds().y)).toBe(chromeHeight)
+    const appContents = () => desktop.evaluate(async ({ webContents }) => {
+      const content = webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:'))
+      return content.executeJavaScript(`({ text: document.querySelector('#app')?.textContent, bridge: typeof window.threaddeckDesktop, toolbarBridge: typeof window.appPreview, node: typeof require, preserved: document.querySelector('#preserved')?.value })`)
+    })
+    assert.deepEqual(await appContents(), { text: 'before', bridge: 'undefined', toolbarBridge: 'undefined', node: 'undefined', preserved: 'keep' })
+    await desktop.evaluate(({ webContents, ipcMain }) => {
+      const content = webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:'))
+      ipcMain.emit('app-preview-action', { sender: content, senderFrame: content.mainFrame }, 'connect', 'http://localhost:1')
+    })
+    assert.equal((await appContents()).text, 'before')
+    assert.equal(await desktop.evaluate(async ({ webContents }) => {
+      const content = webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:'))
+      return content.executeJavaScript(`navigator.permissions.query({ name: 'geolocation' }).then(result => result.state)`)
+    }), 'denied')
+    await desktop.evaluate(async ({ webContents }) => {
+      await webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:')).executeJavaScript(`document.querySelector('#preserved').value = 'edited'`)
+    })
+    await writeFile(path.join(root, 'main.js'), source('after'))
+    await expect.poll(async () => (await appContents()).text).toBe('after')
+    assert.equal((await appContents()).preserved, 'edited')
+    await toolbar.locator('#phone').check()
+    await expect.poll(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Local app preview')).contentView.children[0].getBounds().width)).toBe(390)
+    await desktop.evaluate(async ({ webContents }) => {
+      await webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:')).executeJavaScript(`location.href = 'https://example.com'`)
+    })
+    await expect(toolbar.locator('#status')).toContainText('blocked')
+    await toolbar.locator('#url').fill('https://example.com')
+    await toolbar.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(toolbar.locator('#status')).toContainText('Only loopback')
+    await server.close(); server = null
+    await toolbar.getByRole('button', { name: 'Reload', exact: true }).click()
+    await expect(toolbar.locator('#status')).toContainText('Could not connect')
+    // Closing the owning dashboard must dispose the independent view too.
+    await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.getTitle().includes('Local app preview')).destroy())
+    await expect.poll(() => desktop.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().startsWith('http:')).length)).toBe(0)
+  } finally {
+    await desktop?.close()
+    await server?.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

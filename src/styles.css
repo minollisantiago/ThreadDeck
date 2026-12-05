@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./light-card-contrast.css";
 @import "./dark-card-contrast.css";
+@import "../electron/app-chrome.css";
 
 @font-face { font-family: "JetBrains Mono"; src: url('/fonts/JetBrainsMono-Regular.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 
@@ -83,16 +84,6 @@
 :root[data-appearance=light]:is([data-light-theme=porcelain], [data-light-theme=paper], [data-light-theme=slate]) .search-field input { border-color: var(--rule); }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--row) transparent; }
 body { margin: 0; background: var(--ground); color: var(--text); font: 15px/1.55 var(--font); min-width: 320px; }
-.desktop-titlebar { position: sticky; top: 0; z-index: 50; height: 38px; display: flex; align-items: stretch; background: var(--ground); border-bottom: 1px solid var(--rule); user-select: none; }
-.desktop-drag { -webkit-app-region: drag; flex: 1; display: flex; align-items: center; gap: 8px; padding-left: 14px; font-size: 10px; color: var(--muted); }
-.desktop-drag svg { width: 14px; height: 14px; color: var(--accent); }
-.desktop-local { color: var(--subtle); font-size: 8px; letter-spacing: 1px; margin-left: 4px; }
-.desktop-local.desktop-chat-off { color: var(--warning); letter-spacing: .3px; }
-.desktop-window-controls { display: flex; -webkit-app-region: no-drag; }
-.desktop-window-controls button { display: grid; place-items: center; width: 42px; border: 0; background: transparent; color: var(--muted); }
-.desktop-window-controls button:hover { background: var(--hover); color: var(--text); }
-.desktop-window-controls button:last-child:hover { background: #c52b3b; color: white; }
-.desktop-window-controls svg { width: 13px; height: 13px; }
 .desktop-titlebar + .app-shell { padding-top: 26px; }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
@@ -162,11 +153,6 @@ h1 { font-size: 29px; letter-spacing: -1.3px; line-height: 1.25; margin: 0; font
 .toolbar .mark-all-read { order: 3; height: 40px; }
 .toolbar .filter-group button { height: 40px; }
 .toolbar .grouping-control button { height: 32px; }
-.search-field { position: relative; flex: 1; min-width: 240px; }
-.search-field>svg { position: absolute; left: 13px; top: 13px; width: 15px; height: 15px; color: var(--subtle); pointer-events: none; }
-.search-field input { font-size: 11px; padding-left: 38px; padding-right: 35px; border-color: transparent; }
-.search-field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--surface)); }
-.search-field input::-webkit-search-cancel-button { display: none; }
 .search-field kbd { position: absolute; right: 12px; top: 11px; font-size: 10px; color: var(--subtle); border: 1px solid var(--rule); border-radius: 4px; width: 19px; text-align: center; }
 .clear-search { position: absolute; right: 9px; top: 10px; color: var(--muted); padding: 2px; }.clear-search svg { width: 16px; height: 16px; }
 .filter-group { display: flex; flex-wrap: wrap; gap: 3px; }.filter-group button { font-size: 10px; height: 36px; padding-inline: 12px; }.filter-group svg { width: 12px; height: 12px; }

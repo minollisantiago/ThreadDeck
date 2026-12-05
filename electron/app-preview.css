@@ -1,0 +1,22 @@
+:root { color-scheme: dark; --ground: #101014; --surface: #17171e; --row: #24232b; --hover: #2c2b35; --text: #eeeeef; --muted: #a4a2b2; --subtle: #797786; --rule: #ffffff0d; --accent: #f77c9d; --font: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; background: var(--ground); color: var(--text); font: 15px/1.55 var(--font); }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#chrome { flex: none; }
+.preview-toolbar { padding: 16px 20px; border-bottom: 1px solid var(--rule); }
+form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0; }
+.search-field input { border-color: var(--search-border, transparent); }
+.viewport-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 0 4px 0 8px; font-size: 10px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.viewport-toggle input { accent-color: var(--accent); margin: 0; }
+#connection-status { color: var(--muted); font-size: 10px; margin: 10px 0 0; overflow-wrap: anywhere; }
+#empty-state { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; padding: 32px 24px; text-align: center; }
+.empty-copy { max-width: 440px; }
+.preview-brand { position: relative; display: grid; place-items: center; width: 100px; height: 100px; margin: 0 auto 28px; color: var(--accent); border: 1px solid var(--rule); border-radius: 24px; background: color-mix(in srgb, var(--accent) 4%, var(--ground)); box-shadow: 0 0 64px color-mix(in srgb, var(--accent) 7%, transparent); }
+.preview-brand svg { width: 54px; height: 54px; }
+.eyebrow { font-size: 9px; letter-spacing: 1.8px; color: var(--subtle); }
+h1 { font-size: 22px; line-height: 1.4; font-weight: 500; letter-spacing: -.8px; margin: 11px 0 14px; }
+#status { color: var(--muted); font-size: 12px; line-height: 1.9; margin: 0; overflow-wrap: anywhere; }
+.preview-note { color: var(--subtle); font-size: 10px; line-height: 1.9; margin: 23px 0 0; }

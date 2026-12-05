@@ -1,0 +1,23 @@
+/* Shared by the dashboard and local-file preview: keep native chrome and form
+   primitives identical instead of maintaining a second approximation. */
+.desktop-titlebar { position: sticky; top: 0; z-index: 50; height: 38px; display: flex; align-items: stretch; background: var(--ground); border-bottom: 1px solid var(--rule); user-select: none; }
+.desktop-drag { -webkit-app-region: drag; flex: 1; display: flex; align-items: center; gap: 8px; padding-left: 14px; font-size: 10px; color: var(--muted); }
+.desktop-drag svg { width: 14px; height: 14px; color: var(--accent); }
+.desktop-local { color: var(--subtle); font-size: 8px; letter-spacing: 1px; margin-left: 4px; }
+.desktop-local.desktop-chat-off { color: var(--warning); letter-spacing: .3px; }
+.desktop-window-controls { display: flex; -webkit-app-region: no-drag; }
+.desktop-window-controls button { display: grid; place-items: center; width: 42px; border: 0; background: transparent; color: var(--muted); }
+.desktop-window-controls button:hover { background: var(--hover); color: var(--text); }
+.desktop-window-controls button:last-child:hover { background: #c52b3b; color: white; }
+.desktop-window-controls svg { width: 13px; height: 13px; }
+.app-input { height: 40px; width: 100%; min-width: 0; border-radius: 8px; border: 1px solid var(--rule); background: var(--surface); color: var(--text); padding: 8px 12px; font-size: 14px; line-height: 20px; }
+.app-input::placeholder { color: var(--muted); opacity: 1; }
+.app-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; height: 36px; padding: 0 12px; border: 0; border-radius: 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: var(--row); color: var(--text); transition: color 150ms, background-color 150ms; }
+.app-button:hover { background: var(--hover); }
+.app-button:disabled { pointer-events: none; opacity: .5; }
+.app-button svg { width: 16px; height: 16px; flex-shrink: 0; }
+.search-field { position: relative; flex: 1; min-width: 240px; }
+.search-field>svg { position: absolute; left: 13px; top: 13px; width: 15px; height: 15px; color: var(--subtle); pointer-events: none; }
+.search-field input { font-size: 11px; padding-left: 38px; padding-right: 35px; border-color: transparent; }
+.search-field input:focus-visible { outline: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, var(--surface)); }
+.search-field input::-webkit-search-cancel-button { display: none; }

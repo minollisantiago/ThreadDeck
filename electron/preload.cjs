@@ -12,16 +12,25 @@ function openLink(event) {
 }
 window.addEventListener('click', openLink, true)
 window.addEventListener('auxclick', openLink, true)
+function previewTheme() {
+  const root = document.documentElement, style = getComputedStyle(root)
+  return { appearance: root.dataset.appearance === 'light' ? 'light' : 'dark',
+    colors: Object.fromEntries(['ground', 'surface', 'row', 'hover', 'text', 'muted', 'subtle', 'rule', 'accent', 'accent-ink', 'warning', 'danger'].map(key => [key, style.getPropertyValue(`--${key}`).trim()])),
+    searchBorder: document.querySelector('.search-field input') ? getComputedStyle(document.querySelector('.search-field input')).borderColor : 'transparent',
+  }
+}
 window.addEventListener('DOMContentLoaded', () => {
   if (location.protocol !== 'http:') return
   const syncAppearance = () => {
     const mode = document.documentElement.dataset.appearance
     if (mode === 'dark' || mode === 'light') ipcRenderer.send('appearance-changed', mode)
+    ipcRenderer.send('app-preview-theme', previewTheme())
   }
   syncAppearance()
-  new MutationObserver(syncAppearance).observe(document.documentElement, { attributes: true, attributeFilter: ['data-appearance'] })
+  new MutationObserver(syncAppearance).observe(document.documentElement, { attributes: true, attributeFilter: ['data-appearance', 'data-palette', 'data-light-theme', 'data-dark-theme'] })
 })
 contextBridge.exposeInMainWorld('threaddeckDesktop', {
+  openAppPreview: () => ipcRenderer.send('open-app-preview', previewTheme()),
   viewing: id => ipcRenderer.send('desktop-viewing', id),
   readReceipts: receipts => ipcRenderer.send('desktop-receipts', receipts),
   preferences: patch => ipcRenderer.invoke('desktop-preferences', patch),
