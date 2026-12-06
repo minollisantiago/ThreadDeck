@@ -3,6 +3,25 @@ import { chromium, test, expect, type Page } from '@playwright/test'
 import type { Snapshot } from '../shared/model'
 
 const threadId = '100000000000000001', projectId = '100000000000000010'
+for (const width of [430, 900, 1440]) test(`composer warnings match the input width at ${width}px`, async ({ page }) => {
+  await fixture(page)
+  await page.setViewportSize({ width, height: 1050 })
+  await page.evaluate(() => {
+    const key = 'threaddeck:chat-draft:v1:ses_stream'
+    localStorage.setItem(key, JSON.stringify({ text: 'Another window’s draft', anchor: 0, head: 0, revision: 'other-window', files: [] }))
+    window.dispatchEvent(new StorageEvent('storage', { key }))
+  })
+  const warning = page.getByRole('alert').filter({ hasText: 'This draft changed in another window.' })
+  await expect(warning).toBeVisible()
+  for (const expanded of [false, true]) {
+    if (expanded) await page.getByRole('button', { name: 'Expand composer', exact: true }).click()
+    await expect.poll(() => page.locator('.chat-pane').evaluate(pane => {
+      const input = pane.querySelector('.chat-composer-box')!.getBoundingClientRect(), alert = pane.querySelector(':scope > .chat-error')!.getBoundingClientRect()
+      return Math.max(Math.abs(alert.x - input.x), Math.abs(alert.width - input.width))
+    })).toBeLessThan(.5)
+  }
+})
+
 for (const trigger of ['focus', 'periodic']) test(`recovers a missed Discord continuation on ${trigger} while the long poll is silent`, async ({ page }) => {
   await page.clock.install()
   await fixture(page)

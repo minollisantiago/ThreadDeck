@@ -187,7 +187,9 @@
 .chat-load-earlier { display: block; margin: 0 auto 24px; color: var(--accent-ink) !important; font-size: 12px; }
 .chat-scroll-anchor { position: relative; height: 0; flex-shrink: 0; z-index: 2; }
 .chat-jump-latest { display: flex; align-items: center; justify-content: center; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: 36px; height: 36px; padding: 0; border: 1px solid var(--rule) !important; border-radius: 50%; background: var(--surface); color: var(--accent-ink) !important; box-shadow: 0 3px 12px #0002; }
-.chat-composer { width: 100%; max-width: 930px; margin: 0 auto; padding: 0 34px 14px; flex-shrink: 0; position: relative; }
+.chat-pane { --chat-composer-width: 930px; --chat-composer-gutter: 34px; }
+.chat-pane:has(.chat-composer.expanded) { --chat-composer-width: 100%; }
+.chat-composer { width: 100%; max-width: var(--chat-composer-width); margin: 0 auto; padding: 0 var(--chat-composer-gutter) 14px; flex-shrink: 0; position: relative; }
 .chat-composer-box { position: relative; background: var(--surface); border: 1px solid var(--rule); border-radius: 15px; overflow: hidden; }
 .dragging-files .chat-composer-box { border-color: var(--accent); outline: 1px dashed var(--accent); outline-offset: 4px; }
 .chat-drop-hint { position: absolute; z-index: 5; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; background: color-mix(in srgb, var(--surface) 94%, transparent); color: var(--accent); }.chat-drop-hint strong { font-size: 13px; font-weight: 500; }.chat-drop-hint span { font-size: 10px; color: var(--muted); }
@@ -217,6 +219,7 @@
 .expanded .chat-composer-tools { border-top: 1px solid var(--rule); }.chat-vim { border: 1px solid var(--rule); color: var(--accent-ink) !important; }
 .chat-composer-tools .chat-vim-mode { display: inline-block; flex-shrink: 0; font-size: 10px; letter-spacing: .6px; color: var(--accent-ink); }
 .chat-error, .chat-operation { flex-shrink: 0; font-size: 12px; line-height: 1.8; color: var(--warning); margin: 10px 24px; padding: 12px 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+.chat-pane > :is(.chat-error, .chat-operation) { width: calc(min(100%, var(--chat-composer-width)) - 2 * var(--chat-composer-gutter)); margin-inline: auto; }
 .chat-error a, .chat-error button { color: var(--accent-ink); }.chat-error button { margin-left: 12px; }
 .chat-operation { display: grid; gap: 5px; max-height: 170px; overflow: auto; color: var(--muted); }.chat-operation small { color: var(--subtle); }.chat-operation button { justify-self: start; color: var(--accent-ink); }
 .chat-staged-files { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 14px; }.chat-staged-files > span { display: flex; align-items: center; gap: 8px; font-size: 11px; padding: 7px; border: 1px solid var(--rule); border-radius: 8px; }.chat-staged-files button { padding: 0 4px; }
@@ -241,7 +244,8 @@
   .chat-skeleton-message { padding-left: 38px; }.chat-skeleton-identity { min-height: 26px; }.chat-skeleton-identity .skeleton-avatar { left: -38px; width: 26px; height: 26px; }
   .chat-pane-header { padding: 14px 12px; gap: 10px; }.chat-pane-header strong { font-size: 13px; }.chat-pane-header span { font-size: 10px; }.chat-pane-header a { font-size: 10px; }
   .chat-transcript { padding: 26px 20px; }.chat-markdown { font-size: 13px; }.chat-message-meta { font-size: 11px; }
-  .chat-composer, .chat-composer.expanded { padding: 0 12px 12px; }.chat-composer-tools { gap: 5px; }.chat-composer-tools > button { padding: 6px; }.chat-composer-tools > span { display: none; }
+  .chat-pane { --chat-composer-gutter: 12px; }
+  .chat-composer, .chat-composer.expanded { padding: 0 var(--chat-composer-gutter) 12px; }.chat-composer-tools { gap: 5px; }.chat-composer-tools > button { padding: 6px; }.chat-composer-tools > span { display: none; }
   .chat-error, .chat-operation { margin: 8px 12px; font-size: 11px; }.chat-preview-toolbar { padding: 12px; font-size: 11px; }.chat-preview-toolbar strong { display: none; }
 }
 @media(max-width:380px) { .chat-manager.drawer { width: 100vw; } }
