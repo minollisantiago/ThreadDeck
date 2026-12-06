@@ -31,6 +31,7 @@ window.addEventListener('DOMContentLoaded', () => {
 })
 contextBridge.exposeInMainWorld('threaddeckDesktop', {
   openAppPreview: () => ipcRenderer.send('open-app-preview', previewTheme()),
+  openThreadWindow: id => ipcRenderer.invoke('open-thread-window', id),
   viewing: id => ipcRenderer.send('desktop-viewing', id),
   readReceipts: receipts => ipcRenderer.send('desktop-receipts', receipts),
   preferences: patch => ipcRenderer.invoke('desktop-preferences', patch),

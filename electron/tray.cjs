@@ -4,7 +4,7 @@ const path = require('node:path')
 const { agentStatus } = require('./agent-status.cjs')
 const { appIcon } = require('./app-icon.cjs')
 
-function trayController({ app, window, origin, openSession }) {
+function trayController({ app, window, origin, openSession, focusedSession, onPreferences }) {
   const settingsFile = path.join(app.getPath('userData'), 'tray-settings.json')
   let settings = { closeToTray: false, paused: false, completionAlerts: true, attentionAlerts: true, sounds: true }
   try {
@@ -22,6 +22,7 @@ function trayController({ app, window, origin, openSession }) {
     catch (error) { console.error('Could not save tray settings:', error.message) }
     render()
     window.webContents?.send('desktop-preferences', { ...settings })
+    onPreferences?.({ ...settings })
   }
   function render() {
     if (stopped) return
@@ -56,7 +57,7 @@ function trayController({ app, window, origin, openSession }) {
       if (!response.ok) throw new Error(`Snapshot HTTP ${response.status}`)
       const snapshot = await response.json()
       if (stopped) return
-      const events = model.update(snapshot, window.isFocused() && window.isVisible() ? activeSession : null)
+      const events = model.update(snapshot, focusedSession ? focusedSession() : window.isFocused() && window.isVisible() ? activeSession : null)
         .filter(event => event.kind === 'response' ? settings.completionAlerts : settings.attentionAlerts)
       if (snapshot.health !== 'connected') {
         if (!disconnected && snapshot.lastSuccessAt !== null) notify('ThreadDeck disconnected', 'Local source unavailable. Reconnecting automatically.')

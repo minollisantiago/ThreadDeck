@@ -5,7 +5,7 @@ import { TooltipHint } from './components/ui/tooltip'
 import { Kbd, KbdGroup } from './components/ui/kbd'
 import { Button } from './components/ui/button'
 import { SidebarSearch } from './components/sidebar-search'
-import { HeaderControls, palettes, type Palette } from './components/header-controls'
+import { HeaderControls } from './components/header-controls'
 import { ConnectionIndicator } from './components/connection-indicator'
 import { ProfileControls } from './components/profile-controls'
 import { ProfileProvider } from './components/profile-provider'
@@ -18,7 +18,7 @@ import { ProjectActivity } from './components/project-activity'
 import { SessionRow } from './components/session-row'
 import { ProjectCollapse } from './components/project-collapse'
 import { StatePanels } from './components/state-panels'
-import { isDarkTheme, isLightTheme, type DarkTheme, type LightTheme } from './lib/theme'
+import { useAppearance } from './hooks/use-appearance'
 import { useSnapshot } from './hooks/use-snapshot'
 import { useThreadListMotion } from './hooks/use-thread-list-motion'
 import { useUnread } from './hooks/use-unread'
@@ -85,17 +85,9 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const [grouping, setGrouping] = useState<Grouping>(() => saved('threaddeck:grouping', 'project', isGrouping))
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => saved('threaddeck:collapsed', {},
     (v): v is Record<string, boolean> => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'boolean')))
-  const [appearance, setAppearance] = useState<'dark' | 'light'>(() => saved('threaddeck:appearance',
-    window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark', (v): v is 'light' | 'dark' => v === 'light' || v === 'dark'))
-  const [palette, setPalette] = useState<Palette>(() => saved('threaddeck:palette', 'pink', (v): v is Palette => palettes.some(p => p === v)))
-  const [lightTheme, setLightTheme] = useState<LightTheme>(() => saved('threaddeck:light-theme', 'original', isLightTheme))
-  const [darkTheme, setDarkTheme] = useState<DarkTheme>(() => saved('threaddeck:dark-theme', 'original', isDarkTheme))
+  const { appearance, setAppearance, palette, setPalette, lightTheme, setLightTheme, darkTheme, setDarkTheme } = useAppearance()
   const search = useRef<HTMLInputElement>(null)
   const results = useRef<HTMLDivElement>(null)
-  useEffect(() => { document.documentElement.dataset.appearance = appearance; persist('threaddeck:appearance', appearance) }, [appearance])
-  useEffect(() => { document.documentElement.dataset.palette = palette; persist('threaddeck:palette', palette) }, [palette])
-  useEffect(() => { document.documentElement.dataset.lightTheme = lightTheme; persist('threaddeck:light-theme', lightTheme) }, [lightTheme])
-  useEffect(() => { document.documentElement.dataset.darkTheme = darkTheme; persist('threaddeck:dark-theme', darkTheme) }, [darkTheme])
   useEffect(() => { persist('threaddeck:collapsed', collapsed) }, [collapsed])
   useEffect(() => { persist('threaddeck:grouping', grouping) }, [grouping])
   useEffect(() => {
@@ -214,9 +206,15 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}</PinnedSessions.Provider>
 }
 
+function DetachedThread({ snapshot, sessionId }: { snapshot: Snapshot | null; sessionId: string }) {
+  useAppearance()
+  return <ChatWorkspace snapshot={snapshot} detachedSession={sessionId} />
+}
+
 export default function App() {
   const { snapshot, transportError } = useSnapshot()
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
-  return <ProfileProvider><ChatWorkspace snapshot={snapshot}><Dashboard snapshot={snapshot} transportError={transportError} now={now} /></ChatWorkspace></ProfileProvider>
+  const detachedSession = window.threaddeckDesktop && new URLSearchParams(window.location.search).get('thread-window')
+  return <ProfileProvider>{detachedSession ? <DetachedThread snapshot={snapshot} sessionId={detachedSession} /> : <ChatWorkspace snapshot={snapshot}><Dashboard snapshot={snapshot} transportError={transportError} now={now} /></ChatWorkspace>}</ProfileProvider>
 }

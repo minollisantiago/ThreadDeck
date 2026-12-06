@@ -8,6 +8,7 @@ declare global {
   interface Window {
     threaddeckDesktop?: {
       openAppPreview?: () => void
+      openThreadWindow?: (id: string) => Promise<boolean>
       control: (action: 'minimize' | 'maximize' | 'close') => void
       onMaximized: (callback: (maximized: boolean) => void) => () => void
       viewing?: (id: string | null) => void

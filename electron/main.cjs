@@ -14,6 +14,7 @@ const { appIcon } = require('./app-icon.cjs')
 const { installDownloadNotifications } = require('./downloads.cjs')
 const { prepareReviewSummary } = require('./review-summary.cjs')
 const { appPreview } = require('./app-preview.cjs')
+const { threadWindows } = require('./thread-windows.cjs')
 
 const configFile = process.argv.find(arg => arg.startsWith('--launch-services='))?.slice('--launch-services='.length)
 let config
@@ -31,6 +32,7 @@ let appearance
 let tray
 let pendingSession = null
 let desktopReady = false
+let windows
 let reviewPreferences = {}, reviewSummary = null, reviewAbort
 const sendSession = () => {
   if (desktopReady && pendingSession) { window.webContents.send('open-session', pendingSession); pendingSession = null }
@@ -77,7 +79,7 @@ async function beginStartup() {
           reviewSummary = await preparation
           if (quitting || id !== attempt || window.isDestroyed()) return
           if (process.platform === 'win32' && !tray && !quitting) {
-            try { tray = trayController({ app, window, origin, openSession: id => { pendingSession = id; sendSession() } }) }
+            try { tray = trayController({ app, window, origin, focusedSession: () => windows.focusedSession(), onPreferences: settings => windows.broadcast('desktop-preferences', settings), openSession: id => { pendingSession = id; sendSession() } }) }
             catch (error) { console.error('Could not initialize tray:', error.message) }
           }
           await window.loadURL(origin)
@@ -129,68 +131,80 @@ app.whenReady().then(async () => {
     else {
       startupState.stages[event.phase] = { state: event.state, detail: String(event.detail ?? ''),
         ...(event.phase === 'kimaki' && event.state === 'ready' && ['fork', 'regular'].includes(event.mode) ? { mode: event.mode } : {}) }
-      if (event.phase === 'kimaki' && event.state === 'ready') window.webContents.send('bot-mode', startupState.stages.kimaki.mode ?? null)
+      if (event.phase === 'kimaki' && event.state === 'ready') windows.broadcast('bot-mode', startupState.stages.kimaki.mode ?? null)
     }
     notifyStartup()
   })
   window.setMenu(null)
   const openExternal = url => { void openDiscordLink(url, { app, shell }).catch(console.error) }
+  const configureWindow = (target, allowedURL) => {
+    target.setMenu(null)
+    if (process.platform === 'win32') target.setAppDetails(taskbarDetails(__dirname, port))
+    target.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' } })
+    const navigate = (event, url) => {
+      if (url !== allowedURL && !(target === window && url === origin)) { event.preventDefault(); openExternal(url) }
+    }
+    target.webContents.on('will-navigate', navigate)
+    target.webContents.on('will-redirect', navigate)
+    target.webContents.on('will-attach-webview', event => event.preventDefault())
+    installDownloadNotifications({ window: target, origin, Notification, shell, icon: appIcon(__dirname), preferences: () => tray?.preferences() })
+    const notify = () => target.webContents.send('window-maximized', target.isMaximized())
+    target.on('maximize', notify); target.on('unmaximize', notify); target.webContents.on('did-finish-load', notify)
+  }
+  windows = threadWindows({ BrowserWindow, origin, configure: configureWindow, options: () => ({
+    minWidth: 430, minHeight: 400, frame: false, backgroundColor: colors[appearance], title: 'ThreadDeck — Thread', icon: appIcon(__dirname),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true },
+  }) })
+  windows.register(window)
+  configureWindow(window, `${origin}/`)
+  ipcMain.handle('open-thread-window', (event, id) => windows.open(event, id))
   ipcMain.on('open-discord', (event, url) => {
-    if (event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && typeof url === 'string') openExternal(url)
+    if (windows.dashboard(event) && typeof url === 'string') openExternal(url)
   })
   ipcMain.on('open-chat-link', (event, url) => {
-    if (event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && typeof url === 'string' && chatExternalLink(url)) void shell.openExternal(url).catch(console.error)
+    if (windows.dashboard(event) && typeof url === 'string' && chatExternalLink(url)) void shell.openExternal(url).catch(console.error)
   })
-  window.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' } })
-  window.webContents.on('will-navigate', (event, url) => {
-    if (url !== `${origin}/` && url !== origin) { event.preventDefault(); openExternal(url) }
-  })
-  window.webContents.on('will-attach-webview', event => event.preventDefault())
-  installAudioPermissions(window, origin)
-  installDownloadNotifications({ window, origin, Notification, shell, icon: appIcon(__dirname), preferences: () => tray?.preferences() })
+  // Electron permissions belong to the shared Session, not to a BrowserWindow.
+  installAudioPermissions(window, origin, contents => Boolean(windows.sender({ sender: contents, senderFrame: contents?.mainFrame })))
   const isDashboard = event => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
     && event.senderFrame.url.startsWith(`${origin}/`)
   const preview = appPreview({ BrowserWindow, WebContentsView, ipcMain, owner: window, dashboardPort: port })
-  ipcMain.on('open-app-preview', (event, theme) => { if (isDashboard(event)) { preview.setTheme(theme); preview.open() } })
-  ipcMain.on('app-preview-theme', (event, theme) => { if (isDashboard(event)) preview.setTheme(theme) })
+  ipcMain.on('open-app-preview', (event, theme) => { if (windows.dashboard(event)) { preview.setTheme(theme); preview.open() } })
+  ipcMain.on('app-preview-theme', (event, theme) => { if (windows.dashboard(event)) preview.setTheme(theme) })
   app.on('before-quit', () => preview.close())
   window.webContents.on('did-start-loading', () => { desktopReady = false; tray?.viewing(null) })
   ipcMain.on('desktop-ready', event => { if (isDashboard(event)) { desktopReady = true; sendSession() } })
-  ipcMain.on('desktop-viewing', (event, id) => { if (isDashboard(event)) tray?.viewing(id) })
-  ipcMain.on('desktop-receipts', (event, receipts) => { if (isDashboard(event)) tray?.receipts(receipts) })
-  ipcMain.handle('desktop-preferences', (event, patch) => isDashboard(event) ? tray?.preferences(patch) ?? null : null)
+  ipcMain.on('desktop-viewing', (event, id) => { const target = windows.dashboard(event); if (target) windows.viewing(target, id) })
+  ipcMain.on('desktop-receipts', (event, receipts) => { if (windows.dashboard(event)) tray?.receipts(receipts) })
+  ipcMain.handle('desktop-preferences', (event, patch) => windows.dashboard(event) ? tray?.preferences(patch) ?? null : null)
   ipcMain.handle('review-summary', event => isDashboard(event) ? reviewSummary : null)
   ipcMain.on('window-control', (event, action) => {
-    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return
-    if (action === 'minimize') window.minimize()
-    if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize()
-    if (action === 'close') window.close()
+    const target = windows.sender(event)
+    if (!target) return
+    if (action === 'minimize') target.minimize()
+    if (action === 'maximize') target.isMaximized() ? target.unmaximize() : target.maximize()
+    if (action === 'close') target.close()
   })
   ipcMain.on('appearance-changed', (event, mode) => {
-    if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
-      || !event.senderFrame.url.startsWith(`${origin}/`) || !['dark', 'light'].includes(mode)) return
+    const target = windows.dashboard(event)
+    if (!target || !['dark', 'light'].includes(mode)) return
     appearance = mode
-    window.setBackgroundColor(colors[appearance])
+    target.setBackgroundColor(colors[appearance])
   })
   const isSplash = event => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame && event.senderFrame.url.startsWith('file:')
   ipcMain.handle('startup-state', event => isSplash(event) ? startupState : null)
-  ipcMain.handle('bot-mode', event => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
-    && event.senderFrame.url.startsWith(`${origin}/`) ? startupState.stages.kimaki.mode ?? null : null)
+  ipcMain.handle('bot-mode', event => windows.dashboard(event) ? startupState.stages.kimaki.mode ?? null : null)
   ipcMain.on('startup-action', (event, action) => {
     if (!isSplash(event)) return
     if (action === 'retry' && startupState.error) void beginStartup()
     if (action === 'logs') void shell.openPath(config?.logPath ?? path.resolve(__dirname, '..', 'launcher.log'))
   })
-  const notify = () => window.webContents.send('window-maximized', window.isMaximized())
-  window.on('maximize', notify)
-  window.on('unmaximize', notify)
-  window.webContents.on('did-finish-load', notify)
   window.on('close', event => {
     try { saveWindowState(stateFile, window.getNormalBounds(), window.isMaximized()) }
     catch (error) { console.error(`Could not save window size: ${error.message}`) }
     if (!quitting && tray?.closeToTray()) { event.preventDefault(); tray.hide() }
   })
-  window.on('closed', () => { quitting = true; attempt++; reviewAbort?.abort(); void controller?.stop() })
+  window.on('closed', () => { windows.close(); quitting = true; attempt++; reviewAbort?.abort(); void controller?.stop() })
   await loadSplash()
   if (quitting || window.isDestroyed()) return
   if (savedWindow?.maximized) window.maximize()
