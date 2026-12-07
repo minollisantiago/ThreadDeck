@@ -1,8 +1,8 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { ArrowDown } from 'lucide-react'
 import { discordLinks, type Project, type Session } from '../../shared/model'
-import { catalogSchema, chatFileSchema, chatInfoSchema, receiptSchema, modelCatalogSchema, type ChatCatalog, type ChatInfo, type OperationReceipt } from '../../shared/chat'
+import { catalogSchema, chatFileSchema, chatInfoSchema, receiptSchema, modelCatalogSchema, type ChatCatalog, type ChatInfo, type OperationReceipt, type PublishedMessage } from '../../shared/chat'
 import { parseInvocation, withSessionControls } from '../../shared/slash'
 import { ModelPicker } from './model-picker'
 import { RenameSessionDialog } from '../components/rename-session-dialog'
@@ -16,7 +16,7 @@ import { ChatState } from './chat-state'
 import { OutgoingMessage } from './outgoing-message'
 import { ConversationSkeleton } from './conversation-skeleton'
 import { SidebarToggle } from './sidebar-toggle'
-import { localOperatorPrompt } from './message-groups'
+import { groupPublishedMessages, localOperatorPrompt } from './message-groups'
 import { TooltipHint } from '../components/ui/tooltip'
 import { isPublished, publicationNonce } from './publication'
 import { SessionActions } from './session-actions'
@@ -27,7 +27,12 @@ export type ChatTarget = { session: Session; project: Project } | { session?: un
 const pendingSchema = z.object({ id: z.uuid(), nonce: z.string().optional(), text: z.string(), files: z.array(z.string()), attachments: z.array(draftFileSchema).optional(), optimistic: z.boolean().optional(), delivery: z.enum(['send', 'queue']).optional(), modelChange: z.boolean().optional() })
 type Pending = z.infer<typeof pendingSchema>
 type Outgoing = Pending & { state: OperationReceipt['state']; messageIds: string[] }
-const scrolls = new Map<string, number>()
+type ScrollCheckpoint = { top: number; lastId?: string; replies: Map<string, string> }
+const scrolls = new Map<string, ScrollCheckpoint>()
+const replyContent = (message: PublishedMessage) => JSON.stringify([message.content, message.components, message.embeds, message.attachments])
+function scrollCheckpoint(top: number, messages: PublishedMessage[]): ScrollCheckpoint {
+  return { top, lastId: messages.at(-1)?.id, replies: new Map(messages.filter(message => message.author.bot && !localOperatorPrompt(message)).map(message => [message.id, replyContent(message)])) }
+}
 export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarOpen, sidebar, created, markRead }: { target: ChatTarget; focusRequest: number; mobileSidebar: boolean; sidebarOpen: boolean; sidebar: () => void; created: (session: Session, project: Project) => void; markRead: (session: Session) => void }) {
   const workspace = useContext(WorkspaceControls)
   const { session, project } = target, key = session?.id || `new:${project.id}`, pendingKey = `threaddeck:chat-operation:${key}`
@@ -56,6 +61,14 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const [receipt, setReceipt] = useState<OperationReceipt | null>(null), [operationError, setOperationError] = useState('')
   const [aboveLatest, setAboveLatest] = useState(false)
   const transcript = useRef<HTMLDivElement>(null), following = useRef(true), initialized = useRef(false), savingPage = useRef(false)
+  // Fingerprint once per transcript update, not on every scroll event.
+  const checkpoint = useMemo(() => scrollCheckpoint(0, conversation.messages), [conversation.messages])
+  const visibleCheckpoint = useRef(checkpoint)
+  useLayoutEffect(() => () => {
+    // Capture before React removes the transcript, including programmatic scrolls
+    // whose scroll event has not fired yet. Hidden previews retain their checkpoint.
+    if (transcript.current && initialized.current) scrolls.set(key, { ...visibleCheckpoint.current, top: transcript.current.scrollTop })
+  }, [key])
   const latest = useRef({ draft, pending, created, target }); latest.current = { draft, pending, created, target }
   const links = session ? discordLinks(session) : null
   const busy = session?.status === 'working' || Boolean(session?.agentCount)
@@ -87,7 +100,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   }, [session, focusRequest, publishedReply, info, bridgeError, conversation.loading, conversation.error, conversation.stale, preview, expanded, mobileSidebar, sidebarOpen])
   useEffect(() => {
     const request = (event: Event) => {
-      if (transcript.current && initialized.current) scrolls.set(key, transcript.current.scrollTop)
+      if (transcript.current && initialized.current) scrolls.set(key, { ...visibleCheckpoint.current, top: transcript.current.scrollTop })
       setPreview(null)
       if ((event as CustomEvent).detail === 'toggle') setExpanded(value => !value)
       requestAnimationFrame(() => window.dispatchEvent(new Event('threaddeck:composer-focus')))
@@ -201,20 +214,32 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   }, [conversation.messages, receipt])
   useLayoutEffect(() => {
     const node = transcript.current
-    if (node && !expanded && !preview && scrolls.has(key)) { node.scrollTop = scrolls.get(key)!; following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; setAboveLatest(!following.current) }
+    if (node && initialized.current && !expanded && !preview && scrolls.has(key)) { node.scrollTop = scrolls.get(key)!.top; following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; setAboveLatest(!following.current) }
   }, [expanded, preview])
   useLayoutEffect(() => {
     const node = transcript.current
     if (!node || !info || bridgeError || conversation.loading || conversation.error) return
-    if (!initialized.current && conversation.messages.length) { node.scrollTop = scrolls.get(key) ?? node.scrollHeight; following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80; initialized.current = true }
+    if (!initialized.current && conversation.messages.length) {
+      const saved = scrolls.get(key)
+      // Discord streams both by editing a message and by appending continuations.
+      // Re-enter at the whole response's start, not its newest chunk or the bottom.
+      const unread = saved && groupPublishedMessages(conversation.messages).find(group => group.role === 'assistant' && group.messages.some(message =>
+        (saved.lastId && BigInt(message.id) > BigInt(saved.lastId)) || (saved.replies.has(message.id) && saved.replies.get(message.id) !== replyContent(message))))
+      const anchor = unread && node.querySelector<HTMLElement>(`[data-message-group="${unread.id}"]`)
+      node.scrollTop = anchor ? Math.max(0, node.scrollTop + anchor.getBoundingClientRect().top - node.getBoundingClientRect().top - 32) : saved?.top ?? node.scrollHeight
+      following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80
+      initialized.current = true
+    }
     else if (!savingPage.current && following.current) node.scrollTop = node.scrollHeight
+    visibleCheckpoint.current = checkpoint
     setAboveLatest(!following.current)
     markVisibleRead()
   }, [conversation.messages, outgoing, expanded, preview, session?.responseAt, info, bridgeError, conversation.loading, conversation.error])
   function remember() {
     const node = transcript.current
     if (!node) return
-    scrolls.set(key, node.scrollTop); following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80
+    if (initialized.current) scrolls.set(key, { ...visibleCheckpoint.current, top: node.scrollTop })
+    following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80
     setAboveLatest(!following.current)
     markVisibleRead()
   }

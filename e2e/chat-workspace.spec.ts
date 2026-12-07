@@ -771,6 +771,39 @@ for (const width of [430, 1440]) for (const design of ['classic', 'islands']) te
   }
   if (width === 1440) await page.screenshot({ path: `artifacts/production-chat/session-tooltip-short-accent-${design}.png`, animations: 'disabled' })
 })
+for (const change of ['new reply', 'streamed edit', 'continuation']) test(`returning to a thread starts at its unread response after a ${change}`, async ({ page }) => {
+  await fixture(page, 'submitted', true, undefined, 0, false)
+  const message = (index: number, content: string, bot: boolean) => ({
+    id: String(100000000000000100n + BigInt(index)), channel_id: threadId,
+    author: { id: bot ? 'bot' : 'user', username: bot ? 'Kimaki' : 'You', bot }, timestamp: '2026-12-07T00:00:00Z', content,
+  })
+  let messages = [...Array.from({ length: 20 }, (_, index) => message(index, `Earlier exchange ${index}\n\nContext from previous work.`, Boolean(index % 2))), message(20, '**ThreadDeck · local operator**\n\nPlease review the changes.', true)]
+  if (change !== 'new reply') messages.push(message(21, '## Response start\n\nBeginning the review.', true))
+  await page.route('**/api/chat/threads/*/messages', route => route.fulfill({ json: { cursor: 'return:0', before: null, stale: false, messages } }))
+  const sidebar = page.locator('.chat-manager')
+  const open = async (name: string) => {
+    await sidebar.getByRole('button', { name, exact: true }).click()
+    await expect(page.getByLabel('Conversation messages', { exact: true })).toHaveAttribute('aria-busy', 'false')
+  }
+  await open('Stream workspace')
+  const transcript = page.getByLabel('Conversation messages', { exact: true })
+  await transcript.evaluate(node => { node.scrollTop = 100 })
+  await expect(page.getByRole('button', { name: 'Scroll to latest message' })).toBeVisible()
+  await open('Parallel agent')
+  const body = Array.from({ length: 50 }, (_, index) => `Review detail ${index}: this response is deliberately longer than the viewport.`).join('\n\n')
+  if (change === 'streamed edit') messages = messages.map(item => item.id.endsWith('121') ? { ...item, content: `## Response start\n\n${body}` } : item)
+  else messages = [...messages, message(change === 'continuation' ? 22 : 21, change === 'continuation' ? body : `## Response start\n\n${body}`, true)]
+  await open('Stream workspace')
+  const start = page.locator('[data-message-group="100000000000000121"]')
+  await expect.poll(async () => (await start.boundingBox())!.y - (await transcript.boundingBox())!.y).toBeCloseTo(32, 0)
+  await expect(page.getByRole('heading', { name: 'Response start', exact: true })).toBeVisible()
+  // No new response: subsequent returns keep the user's own reading position.
+  await transcript.evaluate(node => { node.scrollTop = 350 })
+  await open('Parallel agent')
+  await open('Stream workspace')
+  await expect.poll(() => transcript.evaluate(node => node.scrollTop)).toBe(350)
+})
+
 for (const width of [430, 1440]) test(`jump to latest floats above the composer while reading older messages at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page, 'submitted', true, undefined, 0, false)
