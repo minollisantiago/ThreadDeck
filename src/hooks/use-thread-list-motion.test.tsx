@@ -51,3 +51,11 @@ it('respects reduced motion and cancels active movement when the preference chan
   f.add('c', 100); hook.rerender({ value: 'a,b,c' })
   expect(f.calls).toHaveLength(1)
 })
+it('does not measure every mounted row on unchanged clock renders', () => {
+  const f = fixture(), row = f.add('a', 0)
+  const measure = vi.spyOn(row, 'getBoundingClientRect')
+  const hook = renderHook(({ value }) => useThreadListMotion(f.ref, value), { initialProps: { value: 'a' } })
+  expect(measure).toHaveBeenCalledTimes(1)
+  hook.rerender({ value: 'a' })
+  expect(measure).toHaveBeenCalledTimes(1)
+})

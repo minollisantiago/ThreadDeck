@@ -22,6 +22,43 @@ const snapshot: Snapshot = {
     ] },
   ],
 }
+function largeSnapshot(): Snapshot {
+  return { ...snapshot, projects: [{ ...snapshot.projects[0], sessions: Array.from({ length: 120 }, (_, i) => ({
+    ...snapshot.projects[0].sessions[0], id: `thread-${i}`, title: `Thread ${i}`, threadId: String(1561737719133114458n + BigInt(i)),
+    status: 'idle', agentCount: 0, updatedAt: now - i, responseAt: now - i,
+  })) }] }
+}
+it('does not mount collapsed rows and pages expanded projects while keeping full unread counts and actions', () => {
+  const { container } = render(<Dashboard snapshot={largeSnapshot()} now={now} />)
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(50)
+  expect(screen.getByText('120 unread')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 50 more threads in Alpha' }))
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(100)
+  fireEvent.click(screen.getByRole('button', { name: /Alpha 120 sessions/ }))
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
+  expect(screen.queryByText(/\d+ unread/)).toBeNull()
+}, 15_000)
+it('searches beyond the mounted page and bounds state grouping too', () => {
+  const { container } = render(<Dashboard snapshot={largeSnapshot()} now={now} />)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Thread 119' } })
+  expect(screen.getByText('Thread 119')).toBeTruthy()
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(1)
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+  groupThreads('state')
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(50)
+  expect(screen.getByText('120 threads')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Show 50 more needs attention threads' }))
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(100)
+}, 15_000)
+it('pages large project inventories rather than mounting every project header', () => {
+  const projects = Array.from({ length: 120 }, (_, i) => ({ id: `project-${i}`, name: `Project ${i}`, directory: `/project-${i}`, sessions: [] }))
+  const { container } = render(<Dashboard snapshot={{ ...snapshot, projects }} now={now} />)
+  fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
+  expect(container.querySelectorAll('.project-panel')).toHaveLength(50)
+  fireEvent.click(screen.getByRole('button', { name: 'Show 50 more projects' }))
+  expect(container.querySelectorAll('.project-panel')).toHaveLength(100)
+}, 15_000)
 it.each(['classic', 'islands'] as const)('marks a project read from its header in %s view, including hidden threads but not other projects', design => {
   localStorage.setItem('threaddeck:design', JSON.stringify(design))
   const first = { ...snapshot.projects[0].sessions[0], id: 'alpha-first', threadId: '1561737719133114461', title: 'Visible response', status: 'idle' as const, agentCount: 0, responseAt: now }
@@ -144,7 +181,7 @@ it('collapses mixed project accordions, expands them together and persists acros
   expect(beta().getAttribute('aria-expanded')).toBe('false')
   const collapse = screen.getByRole('button', { name: 'Collapse all projects' })
   expect(collapse.nextElementSibling?.getAttribute('aria-label')).toBe('Mark all as read')
-  expect(collapse.getAttribute('aria-controls')).toContain('sessions-alpha')
+  expect(collapse.getAttribute('aria-controls')).toBe('thread-projects')
   fireEvent.click(collapse)
   expect(alpha().getAttribute('aria-expanded')).toBe('false')
   expect(beta().getAttribute('aria-expanded')).toBe('false')

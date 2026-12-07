@@ -48,5 +48,5 @@ export function useThreadListMotion(ref: RefObject<HTMLElement | null>, value: s
     }
     previous.current = { value, positions }
     if (positions.size) populated.current = true
-  })
+  }, [ref, value])
 }

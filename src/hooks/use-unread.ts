@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Project, Session } from '../../shared/model'
 import { readKey, unreadSessions, type ReadResponses } from '../lib/unread'
 
@@ -67,10 +67,13 @@ export function useUnread(projects: Project[]) {
     const timestamp = session.responseAt
     setRead(previous => (previous[key] ?? 0) >= timestamp ? previous : { ...previous, [key]: timestamp })
   }
-  const unread = unreadSessions(projects, read)
-  for (const project of projects) for (const session of project.sessions) {
-    if (manualUnread[readKey(session.projectId, session.threadId)]) unread.add(session.id)
-  }
+  const unread = useMemo(() => {
+    const result = unreadSessions(projects, read)
+    for (const project of projects) for (const session of project.sessions) {
+      if (manualUnread[readKey(session.projectId, session.threadId)]) result.add(session.id)
+    }
+    return result
+  }, [projects, read, manualUnread])
   function markProjectsRead(projectId?: string) {
     updateManualUnread(projects.filter(project => projectId === undefined || project.id === projectId)
       .flatMap(project => project.sessions.map(session => readKey(session.projectId, session.threadId))), false)
