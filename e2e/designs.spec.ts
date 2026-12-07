@@ -1,6 +1,40 @@
 import { expect, test } from './fixtures'
 import type { Snapshot } from '../shared/model'
 
+for (const appearance of ['light', 'dark'] as const) test(`${appearance} appearance swatches keep the popup layout stable when selection changes`, async ({ page }) => {
+  await page.route('**/api/snapshot', route => route.fulfill({ json: {
+    health: 'connected', checkedAt: Date.now(), lastSuccessAt: Date.now(), attentionAvailable: true,
+    inventoryLimited: false, message: null, projects: [],
+  } }))
+  await page.addInitScript(value => {
+    localStorage.setItem('threaddeck:appearance', JSON.stringify(value))
+    localStorage.setItem('threaddeck:palette', JSON.stringify('pink'))
+    localStorage.setItem('threaddeck:light-theme', JSON.stringify('original'))
+    localStorage.setItem('threaddeck:dark-theme', JSON.stringify('original'))
+  }, appearance)
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 1050 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'App controls', exact: true }).click()
+    const popup = page.getByRole('dialog', { name: 'Interface & notifications', exact: true })
+    await expect(popup).toBeVisible()
+    const layout = () => popup.evaluate(element =>
+      [element, ...element.querySelectorAll('.profile-section, .interface-field-label, .palette-swatch, .theme-swatch')]
+        .map(node => {
+          const { x, y, width, height } = node.getBoundingClientRect()
+          return { x, y, width, height }
+        }))
+    const original = await layout()
+    for (const group of ['Accent color', `${appearance === 'light' ? 'Light' : 'Dark'} theme background`]) {
+      for (const swatch of await popup.getByRole('group', { name: group, exact: true }).getByRole('button').all()) {
+        await swatch.click()
+        await expect(swatch).toHaveAttribute('aria-pressed', 'true')
+        expect(await layout()).toEqual(original)
+      }
+    }
+  }
+})
+
 test('the current view is fixed and ignores saved Islands preferences on desktop and mobile', async ({ page }) => {
   const now = Date.now()
   const snapshot: Snapshot = {

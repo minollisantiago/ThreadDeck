@@ -32,6 +32,8 @@
 .interface-popup .profile-popup-heading > svg { color: var(--muted); }
 .interface-field-label { font-size: 10px; color: var(--subtle); margin: 14px 0 9px; }
 .interface-field-label:first-of-type { margin-top: 0; }
+/* Keep checkmark-dependent inline baselines from changing the row height. */
+.interface-popup :is(.palette-picker, .theme-picker) { display: flex; }
 .interface-popup .palette-picker { gap: 7px; overflow: visible; }
 .interface-popup .palette-swatch { width: 23px; height: 23px; border-radius: 6px; }
 .interface-popup .palette-swatch[aria-pressed=true] { box-shadow: none; outline: 1px solid var(--text); outline-offset: 2px; }
