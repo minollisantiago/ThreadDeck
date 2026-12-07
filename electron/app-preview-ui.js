@@ -10,6 +10,9 @@ function render(state) {
   if (state.url !== displayedURL) { displayedURL = state.url; input.value = state.url }
   status.textContent = state.status
   document.getElementById('empty-state').hidden = state.connected
+  document.querySelector('.empty-copy').hidden = state.loading === true
+  document.getElementById('loading-state').hidden = state.loading !== true
+  document.getElementById('loading-target').textContent = state.url ? new URL(state.url).host : ''
   document.getElementById('connection-status').hidden = !state.connected
   document.getElementById('connection-status').textContent = state.status
   document.getElementById('reload').disabled = !state.url

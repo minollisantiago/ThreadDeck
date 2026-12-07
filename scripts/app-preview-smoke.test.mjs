@@ -10,18 +10,31 @@ import { _electron as electron, expect } from '@playwright/test'
 test('real Electron preview: connect, HMR, isolation, viewport, failures and lifecycle', { timeout: 60000 }, async () => {
   const root = await mkdtemp(path.join(tmpdir(), 'threaddeck-preview-'))
   let server, desktop
+  let releaseNavigation
+  const navigationGate = new Promise(resolve => { releaseNavigation = resolve })
   try {
     await writeFile(path.join(root, 'index.html'), '<div id="app"></div><input id="preserved" value="keep"><script type="module" src="/main.js"></script>')
     const source = text => `document.querySelector('#app').textContent = '${text}'; if (import.meta.hot) import.meta.hot.accept();`
     await writeFile(path.join(root, 'main.js'), source('before'))
-    server = await createServer({ configFile: false, root, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' })
+    server = await createServer({ configFile: false, root, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
+      plugins: [{ name: 'preview-loading-gate', configureServer(server) {
+        server.middlewares.use((request, _response, next) => {
+          if (request.url === '/') void navigationGate.then(() => next())
+          else next()
+        })
+      } }],
+    })
     await server.listen()
     const port = server.httpServer.address().port
     desktop = await electron.launch({ args: [fileURLToPath(new URL('./app-preview-smoke.fixture.cjs', import.meta.url))] })
     await expect.poll(() => desktop.windows().some(page => page.url().endsWith('app-preview.html'))).toBe(true)
     const toolbar = desktop.windows().find(page => page.url().endsWith('app-preview.html'))
     await expect(toolbar.locator('#empty-state')).toBeVisible()
+    await expect(toolbar.locator('#empty-state')).not.toContainText('Your app, right here.')
+    await expect(toolbar.locator('#empty-state')).not.toContainText('Web preview, not Android/iOS emulation.')
+    await expect(toolbar.locator('#empty-state')).not.toContainText('No server is started or stopped.')
     await expect(toolbar.locator('#reload')).toBeDisabled()
+    await expect(toolbar.locator('#loading-state')).toBeHidden()
     await toolbar.evaluate(() => document.fonts.ready)
     await expect.poll(() => toolbar.evaluate(() => [...document.fonts].some(font => font.family.replaceAll('"', '') === 'JetBrains Mono' && font.status === 'loaded'))).toBe(true)
     const centered = await toolbar.locator('.empty-copy').evaluate(node => {
@@ -37,7 +50,19 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
     await desktop.evaluate(() => globalThis.preview.setTheme({ appearance: 'dark', colors: { ground: '#101014', surface: '#17171e', text: '#eeeeef', muted: '#a4a2b2', subtle: '#797786', row: '#24232b', hover: '#2c2b35', rule: '#ffffff0d', accent: '#f77c9d' }, searchBorder: 'transparent' }))
     await toolbar.locator('#url').fill(String(port))
     await toolbar.getByRole('button', { name: 'Connect', exact: true }).click()
+    await expect(toolbar.locator('#loading-state')).toBeVisible()
+    await expect(toolbar.locator('.empty-copy')).toBeHidden()
+    await expect(toolbar.locator('#loading-target')).toHaveText(`127.0.0.1:${port}`)
+    await expect(toolbar.locator('.loading-arrows svg')).toHaveCount(5)
+    const arrowDelays = await toolbar.locator('.loading-arrows svg').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).animationDelay))
+    assert.deepEqual(arrowDelays, ['0s', '0.16s', '0.32s', '0.48s', '0.64s'])
+    await toolbar.emulateMedia({ reducedMotion: 'reduce' })
+    assert.equal(await toolbar.locator('.loading-arrows svg').first().evaluate(node => getComputedStyle(node).animationName), 'none')
+    await toolbar.emulateMedia({ reducedMotion: 'no-preference' })
+    if (process.env.THREADDECK_LOADING_SCREENSHOT) await toolbar.screenshot({ path: process.env.THREADDECK_LOADING_SCREENSHOT })
+    releaseNavigation()
     await expect(toolbar.locator('#status')).toContainText('Connected')
+    await expect(toolbar.locator('#loading-state')).toBeHidden()
     await expect(toolbar.locator('#empty-state')).toBeHidden()
     const chromeHeight = await toolbar.locator('#chrome').evaluate(node => Math.ceil(node.getBoundingClientRect().height))
     await expect.poll(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Local app preview')).contentView.children[0].getBounds().y)).toBe(chromeHeight)
@@ -73,10 +98,13 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
     await server.close(); server = null
     await toolbar.getByRole('button', { name: 'Reload', exact: true }).click()
     await expect(toolbar.locator('#status')).toContainText('Could not connect')
+    await expect(toolbar.locator('#loading-state')).toBeHidden()
+    await expect(toolbar.locator('.empty-copy')).toBeVisible()
     // Closing the owning dashboard must dispose the independent view too.
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.getTitle().includes('Local app preview')).destroy())
     await expect.poll(() => desktop.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().startsWith('http:')).length)).toBe(0)
   } finally {
+    releaseNavigation()
     await desktop?.close()
     await server?.close()
     await rm(root, { recursive: true, force: true })

@@ -23,7 +23,7 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
   let generation = 0
   const font = path.join(__dirname, 'JetBrainsMono-Regular.woff2')
   let toolbarHeight = 110
-  let window, view, state = { url: '', status: 'Enter the port of an already running app. Its dev server supplies hot reload.', phone: false, connected: false,
+  let window, view, state = { url: '', status: 'Enter the port of an already running app. Its dev server supplies hot reload.', phone: false, connected: false, loading: false,
     fontURL: pathToFileURL(existsSync(font) ? font : path.join(__dirname, '../public/fonts/JetBrainsMono-Regular.woff2')).href }
   const toolbarURL = pathToFileURL(path.join(__dirname, 'app-preview.html')).href
   const trusted = event => window && !window.isDestroyed() && event.sender === window.webContents
@@ -42,13 +42,13 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
       id = ++generation
       const content = view.webContents
       content.stop()
-      state = { ...state, url, connected: false, status: 'Connecting…' }; layout(); publish()
+      state = { ...state, url, connected: false, loading: true, status: 'Connecting…' }; layout(); publish()
       await content.loadURL(url)
       if (id !== generation || content.isDestroyed()) return
-      state = { ...state, connected: true, status: 'Connected · HMR/live reload comes from your app server; use Reload for static servers.' }; layout(); publish()
+      state = { ...state, connected: true, loading: false, status: 'Connected · HMR/live reload comes from your app server; use Reload for static servers.' }; layout(); publish()
     } catch (error) {
       if (id !== undefined && id !== generation) return
-      state = { ...state, status: `Could not connect: ${error.message}. Check the server and retry Connect.` }; publish()
+      state = { ...state, loading: false, status: `Could not connect: ${error.message}. Check the server and retry Connect.` }; publish()
     }
   }
   ipcMain.handle('app-preview-state', event => trusted(event) ? state : null)
@@ -78,7 +78,7 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
     },
     open() {
       if (window && !window.isDestroyed()) { window.show(); window.focus(); return }
-      state = { ...state, url: '', connected: false, status: 'Enter the port of an already running app. Its dev server supplies hot reload.' }
+      state = { ...state, url: '', connected: false, loading: false, status: 'Enter the port of an already running app. Its dev server supplies hot reload.' }
       window = new BrowserWindow({ width: 1100, height: 850, minWidth: 500, minHeight: 360,
         title: 'ThreadDeck · Local app preview (experimental)', frame: false, backgroundColor: state.theme?.colors.ground || '#101014', icon: appIcon(__dirname),
         webPreferences: { preload: path.join(__dirname, 'app-preview-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true },
@@ -104,7 +104,7 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
       content.on('will-attach-webview', event => event.preventDefault())
       content.setWindowOpenHandler(() => ({ action: 'deny' }))
       content.on('did-fail-load', (_event, code, description, _url, mainFrame) => {
-        if (mainFrame && code !== -3) { state = { ...state, connected: false, status: `Load failed: ${description}. Start the server, then retry Connect.` }; layout(); publish() }
+        if (mainFrame && code !== -3) { state = { ...state, connected: false, loading: false, status: `Load failed: ${description}. Start the server, then retry Connect.` }; layout(); publish() }
       })
       window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
       window.webContents.on('will-navigate', event => event.preventDefault())

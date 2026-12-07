@@ -35,9 +35,17 @@
     <div class="empty-copy">
       <div class="preview-brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5" /></svg></div>
       <span class="eyebrow">LOCAL DEVELOPMENT</span>
-      <h1>Your app, right here.</h1>
       <p id="status" role="status">Enter the port of an already running app. Its dev server supplies hot reload.</p>
-      <p class="preview-note">Web preview, not Android/iOS emulation.<br>No server is started or stopped.</p>
+    </div>
+    <div id="loading-state" hidden>
+      <div class="loading-relay" aria-hidden="true">
+        <div class="loading-node loading-source"><span class="loading-terminal">&gt;_</span><i class="loading-orbit"></i></div>
+        <div class="loading-arrows"><svg viewBox="0 0 12 18"><path d="m3 3 6 6-6 6" /></svg><svg viewBox="0 0 12 18"><path d="m3 3 6 6-6 6" /></svg><svg viewBox="0 0 12 18"><path d="m3 3 6 6-6 6" /></svg><svg viewBox="0 0 12 18"><path d="m3 3 6 6-6 6" /></svg><svg viewBox="0 0 12 18"><path d="m3 3 6 6-6 6" /></svg></div>
+        <div class="loading-node loading-destination"><svg viewBox="0 0 32 40"><path class="loading-layer loading-layer-top" d="m16 8 12 6-12 6-12-6Z" /><path class="loading-layer loading-layer-mid" d="m4 21 12 6 12-6" /><path class="loading-layer loading-layer-bottom" d="m4 28 12 6 12-6" /></svg><i class="loading-orbit"></i><i class="loading-orbit loading-orbit-inner"></i></div>
+        <span class="loading-label loading-label-source">DEV SERVER</span><span class="loading-label loading-label-destination">PREVIEW</span>
+      </div>
+      <p class="loading-status" role="status">Connecting<span class="loading-dots" aria-hidden="true"><i></i><i></i><i></i></span></p>
+      <p id="loading-target"></p>
     </div>
   </main>
   <script src="app-preview-ui.js"></script>

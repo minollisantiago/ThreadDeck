@@ -17,6 +17,26 @@ form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0;
 .preview-brand { position: relative; display: grid; place-items: center; width: 100px; height: 100px; margin: 0 auto 28px; color: var(--accent); border: 1px solid var(--rule); border-radius: 24px; background: color-mix(in srgb, var(--accent) 4%, var(--ground)); box-shadow: 0 0 64px color-mix(in srgb, var(--accent) 7%, transparent); }
 .preview-brand svg { width: 54px; height: 54px; }
 .eyebrow { font-size: 9px; letter-spacing: 1.8px; color: var(--subtle); }
-h1 { font-size: 22px; line-height: 1.4; font-weight: 500; letter-spacing: -.8px; margin: 11px 0 14px; }
 #status { color: var(--muted); font-size: 12px; line-height: 1.9; margin: 0; overflow-wrap: anywhere; }
-.preview-note { color: var(--subtle); font-size: 10px; line-height: 1.9; margin: 23px 0 0; }
+#loading-state { text-align: center; max-width: 100%; }
+.loading-relay { width: 340px; max-width: 100%; height: 180px; position: relative; }
+.loading-node { position: absolute; top: 57px; width: 66px; height: 66px; display: grid; place-items: center; border: 1px solid color-mix(in srgb, var(--accent) 21%, transparent); border-radius: 50%; background: color-mix(in srgb, var(--accent) 3%, var(--ground)); color: var(--accent); }
+.loading-source { left: 24px; }.loading-destination { right: 24px; }
+.loading-terminal { font-size: 20px; letter-spacing: -2px; color: var(--muted); }
+.loading-node > svg { width: 32px; height: 36px; overflow: visible; }
+.loading-node path, .loading-arrows path { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.loading-orbit { position: absolute; inset: -12px; border: 1px solid color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 50%; }
+.loading-orbit::after { content: ''; position: absolute; inset: -1px; border: 1px solid transparent; border-top-color: var(--accent); border-right-color: color-mix(in srgb, var(--accent) 25%, transparent); border-radius: 50%; animation: preview-orbit 3s linear infinite; }
+.loading-source .loading-orbit::after { animation-direction: reverse; animation-duration: 4s; }
+.loading-orbit-inner { inset: -5px; }.loading-orbit-inner::after { border-top-color: transparent; border-bottom-color: var(--accent); animation-direction: reverse; animation-duration: 4.3s; }
+.loading-layer { animation: preview-layer 2.8s ease-in-out infinite; --lift: -4px; }.loading-layer-mid { animation-delay: .14s; --lift: 0px; }.loading-layer-bottom { animation-delay: .28s; --lift: 4px; }
+.loading-arrows { position: absolute; left: 108px; right: 108px; top: 78px; height: 24px; display: flex; justify-content: center; align-items: center; gap: 5px; color: var(--accent); }
+.loading-arrows svg { width: 12px; height: 16px; min-width: 0; flex: 1; opacity: .12; animation: preview-signal 1.6s linear infinite; }
+.loading-arrows svg:nth-child(2) { animation-delay: .16s; }.loading-arrows svg:nth-child(3) { animation-delay: .32s; }.loading-arrows svg:nth-child(4) { animation-delay: .48s; }.loading-arrows svg:nth-child(5) { animation-delay: .64s; }
+.loading-label { position: absolute; top: 143px; width: 106px; color: var(--subtle); font-size: 8px; letter-spacing: 1px; }.loading-label-source { left: 4px; }.loading-label-destination { right: 4px; }
+.loading-status { margin: 10px 0 0; font-size: 12px; }.loading-dots { display: inline-flex; gap: 3px; vertical-align: middle; margin-left: 5px; }.loading-dots i { width: 3px; height: 3px; background: var(--accent); animation: preview-signal 1.6s linear infinite; }.loading-dots i:nth-child(2) { animation-delay: .16s; }.loading-dots i:nth-child(3) { animation-delay: .32s; }
+#loading-target { color: var(--muted); font-size: 10px; margin: 4px 0 0; overflow-wrap: anywhere; }
+@keyframes preview-orbit { to { transform: rotate(360deg); } }
+@keyframes preview-layer { 0%,100% { transform: translateY(var(--lift)); opacity: .45; } 40%,65% { transform: translateY(0); opacity: 1; } }
+@keyframes preview-signal { 0%,12%,65%,100% { opacity: .12; } 30%,42% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #loading-state *, #loading-state *::after { animation: none !important; }.loading-arrows svg { opacity: .5; }.loading-layer { transform: none; opacity: 1; }.loading-dots i { opacity: .6; } }
