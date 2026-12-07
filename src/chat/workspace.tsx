@@ -242,7 +242,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const sessionStatusVerified = !transportError && snapshot?.health === 'connected' && snapshot.lastSuccessAt != null && Date.now() - snapshot.lastSuccessAt <= snapshotStaleAfterMs
   const navigateSection = (value: WorkspaceSection) => { setSection(value); if (narrow) setDrawer(true); else setSidebar(true) }
   return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={documentSection ? null : active?.id || null}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
-    <DesktopTitlebar hideAppPreview={!detached} />
+    <DesktopTitlebar hideAppPreview />
     <div className={`chat-workspace rounded-workspace ${detached ? 'detached-workspace' : ''} ${!hasPane ? 'manager-only' : ''}`} style={{ height: window.threaddeckDesktop ? 'calc(100dvh - 38px)' : '100dvh', '--chat-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
     <style>{mobileManagerStyle}</style>
     {!detached && <div className="workspace-rail-host" ref={setRailHost} />}

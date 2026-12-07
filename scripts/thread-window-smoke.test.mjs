@@ -46,13 +46,31 @@ test('native thread window renders chat only and owns its window controls', { ti
     const child = await launched
     await expect(child.getByText('Native window transcript', { exact: true })).toBeVisible()
     await expect(child.getByRole('textbox', { name: 'Write a prompt' })).toBeVisible()
+    await expect(child.getByRole('button', { name: 'Open local app preview' })).toHaveCount(0)
     await expect(child.locator('.chat-sidebar-slot, .chat-manager, .chat-resizer, .chat-sidebar-toggle')).toHaveCount(0)
     await expect(child.getByRole('button', { name: 'Send', exact: true })).toBeVisible()
     await expect(child).toHaveTitle('Native thread — ThreadDeck')
+    const childWindow = await app.browserWindow(child)
+    for (const width of [430, 960, 1600]) {
+      await childWindow.evaluate((window, width) => window.setBounds({ width, height: 800 }), width)
+      await expect(child.locator('.detached-workspace')).toHaveCSS('padding', '0px')
+      await expect(child.locator('.catch-up-workspace')).toHaveCSS('border-radius', '0px')
+      await expect(child.locator('.catch-up-workspace')).toHaveCSS('border-width', '0px')
+      await expect.poll(() => child.locator('.catch-up-workspace').evaluate(pane => {
+        const bounds = pane.getBoundingClientRect(), titlebar = document.querySelector('.desktop-titlebar').getBoundingClientRect()
+        return Math.max(Math.abs(bounds.left), Math.abs(innerWidth - bounds.right), Math.abs(bounds.top - titlebar.bottom), Math.abs(innerHeight - bounds.bottom))
+      })).toBeLessThan(1)
+    }
+    // Main-window cards retain their existing borders, rounding and gutters.
+    await expect(main.locator('.rounded-workspace')).toHaveCSS('padding', '12px')
+    await expect(main.locator('.catch-up-workspace')).toHaveCSS('border-radius', '14px')
+    await expect(main.locator('.catch-up-workspace')).toHaveCSS('border-width', '1px')
     await main.evaluate(() => localStorage.setItem('threaddeck:appearance', JSON.stringify('light')))
     await expect(child.locator('html')).toHaveAttribute('data-appearance', 'light')
     await child.reload()
     await expect(child.getByText('Native window transcript', { exact: true })).toBeVisible()
+    await expect(child.getByRole('button', { name: 'Open local app preview' })).toHaveCount(0)
+    await expect(child.locator('.catch-up-workspace')).toHaveCSS('border-radius', '0px')
     await main.getByRole('button', { name: 'Open thread in a separate window' }).click()
     assert.equal(app.windows().length, 2)
     await child.getByRole('textbox', { name: 'Write a prompt' }).fill('Sent from detached window')

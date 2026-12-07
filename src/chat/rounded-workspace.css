@@ -48,3 +48,6 @@
   .workspace-rail { padding-block: 10px; gap: 8px; }
   .workspace-rail-sections, .workspace-rail-bottom, .workspace-rail .header-controls { gap: 4px; }
 }
+/* Detached threads are the window's document, not another inset workspace card. */
+.rounded-workspace.detached-workspace { padding: 0; gap: 0; }
+.rounded-workspace.detached-workspace > :is(.chat-pane, .catch-up-workspace) { border: 0; border-radius: 0; }
