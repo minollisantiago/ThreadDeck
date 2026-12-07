@@ -21,13 +21,20 @@
       <form id="connect">
         <div class="search-field">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></svg>
-          <input class="app-input" id="url" aria-label="Local app port or URL" placeholder="5173 or http://localhost:3000/path" autocomplete="off" spellcheck="false" required>
+          <input class="app-input" id="url" aria-label="Local app port or URL" placeholder="5173 or http://localhost:3000/path" autocomplete="off" spellcheck="false" required role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="preview-history-list">
         </div>
         <button class="app-button" type="submit">Connect</button>
         <button class="app-button" type="button" id="reload">Reload</button>
         <button class="app-button" type="button" id="devtools">DevTools</button>
         <label class="viewport-toggle"><input id="phone" type="checkbox">390px viewport</label>
       </form>
+      <div id="preview-history" hidden>
+        <div class="history-heading">RECENTLY CONNECTED</div>
+        <ul id="preview-history-list" role="listbox" aria-label="Previously connected apps"></ul>
+        <p id="history-empty" hidden>No matching apps.</p>
+        <div class="history-footer"><span>↑ ↓ to choose · Enter to fill · Connect to open</span><button type="button" id="clear-history">Forget all</button></div>
+      </div>
+      <p id="history-warning" role="status" hidden></p>
       <p id="connection-status" hidden></p>
     </div>
   </div>

@@ -1,6 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { previewURL } = require('../electron/app-preview.cjs')
+require('./preview-history.test.cjs')
 
 test('preview accepts ports, loopback URLs, routes and IPv6', () => {
   for (const [input, expected] of [

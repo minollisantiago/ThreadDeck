@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,7 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
   let releaseNavigation
   const navigationGate = new Promise(resolve => { releaseNavigation = resolve })
   try {
-    await writeFile(path.join(root, 'index.html'), '<div id="app"></div><input id="preserved" value="keep"><script type="module" src="/main.js"></script>')
+    await writeFile(path.join(root, 'index.html'), '<title>Test app frontend</title><div id="app"></div><input id="preserved" value="keep"><script type="module" src="/main.js"></script>')
     const source = text => `document.querySelector('#app').textContent = '${text}'; if (import.meta.hot) import.meta.hot.accept();`
     await writeFile(path.join(root, 'main.js'), source('before'))
     server = await createServer({ configFile: false, root, server: { host: '127.0.0.1', port: 0 }, logLevel: 'error',
@@ -26,9 +26,12 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
     })
     await server.listen()
     const port = server.httpServer.address().port
-    desktop = await electron.launch({ args: [fileURLToPath(new URL('./app-preview-smoke.fixture.cjs', import.meta.url))] })
+    const historyFile = path.join(root, 'history.json')
+    desktop = await electron.launch({ args: [fileURLToPath(new URL('./app-preview-smoke.fixture.cjs', import.meta.url))],
+      env: { ...process.env, THREADDECK_PREVIEW_HISTORY_FILE: historyFile },
+    })
     await expect.poll(() => desktop.windows().some(page => page.url().endsWith('app-preview.html'))).toBe(true)
-    const toolbar = desktop.windows().find(page => page.url().endsWith('app-preview.html'))
+    let toolbar = desktop.windows().find(page => page.url().endsWith('app-preview.html'))
     await expect(toolbar.locator('#empty-state')).toBeVisible()
     await expect(toolbar.locator('#empty-state')).not.toContainText('Your app, right here.')
     await expect(toolbar.locator('#empty-state')).not.toContainText('Web preview, not Android/iOS emulation.')
@@ -64,6 +67,37 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
     await expect(toolbar.locator('#status')).toContainText('Connected')
     await expect(toolbar.locator('#loading-state')).toBeHidden()
     await expect(toolbar.locator('#empty-state')).toBeHidden()
+    const savedHistory = JSON.parse(await readFile(historyFile, 'utf8')).entries
+    assert.equal(savedHistory.length, 1)
+    assert.equal(savedHistory[0].name, 'Test app frontend')
+    assert.equal(savedHistory[0].url, `http://127.0.0.1:${port}/`)
+    await toolbar.locator('#url').focus()
+    await expect(toolbar.locator('#preview-history')).toBeVisible()
+    await expect(toolbar.locator('.history-name')).toHaveText('Test app frontend')
+    await expect(toolbar.locator('.history-port')).toHaveText(`:${port}`)
+    await toolbar.locator('#url').press('Tab')
+    await expect(toolbar.locator('#clear-history')).toBeFocused()
+    await toolbar.locator('#clear-history').press('Shift+Tab')
+    await expect(toolbar.locator('#url')).toBeFocused()
+    await desktop.evaluate(async ({ webContents }) => {
+      await webContents.getAllWebContents().find(content => content.getURL().startsWith('http://127.0.0.1:')).executeJavaScript('document.title = "<b>Renamed app</b>"')
+    })
+    await expect(toolbar.locator('.history-name')).toHaveText('<b>Renamed app</b>')
+    await expect(toolbar.locator('#preview-history-list b')).toHaveCount(0)
+    await desktop.evaluate(async ({ webContents }) => {
+      await webContents.getAllWebContents().find(content => content.getURL().startsWith('http://127.0.0.1:')).executeJavaScript('document.title = "Test app frontend"')
+    })
+    await expect(toolbar.locator('.history-name')).toHaveText('Test app frontend')
+    if (process.env.THREADDECK_HISTORY_SCREENSHOT) await toolbar.screenshot({ path: process.env.THREADDECK_HISTORY_SCREENSHOT })
+    const expandedChrome = await toolbar.locator('#chrome').evaluate(node => Math.ceil(node.getBoundingClientRect().height))
+    await expect.poll(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Local app preview')).contentView.children[0].getBounds().y)).toBe(expandedChrome)
+    await toolbar.locator('#url').fill('frontend')
+    await expect(toolbar.locator('[role=option]')).toHaveCount(1)
+    await toolbar.locator('#url').press('ArrowDown')
+    await toolbar.locator('#url').press('Enter')
+    await expect(toolbar.locator('#url')).toHaveValue(`http://127.0.0.1:${port}/`)
+    await expect(toolbar.locator('#preview-history')).toBeHidden()
+    await expect(toolbar.locator('#loading-state')).toBeHidden()
     const chromeHeight = await toolbar.locator('#chrome').evaluate(node => Math.ceil(node.getBoundingClientRect().height))
     await expect.poll(() => desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle().includes('Local app preview')).contentView.children[0].getBounds().y)).toBe(chromeHeight)
     const appContents = () => desktop.evaluate(async ({ webContents }) => {
@@ -74,8 +108,10 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
     await desktop.evaluate(({ webContents, ipcMain }) => {
       const content = webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:'))
       ipcMain.emit('app-preview-action', { sender: content, senderFrame: content.mainFrame }, 'connect', 'http://localhost:1')
+      ipcMain.emit('app-preview-action', { sender: content, senderFrame: content.mainFrame }, 'clear-history')
     })
     assert.equal((await appContents()).text, 'before')
+    assert.equal(JSON.parse(await readFile(historyFile, 'utf8')).entries.length, 1)
     assert.equal(await desktop.evaluate(async ({ webContents }) => {
       const content = webContents.getAllWebContents().find(c => c.getURL().startsWith('http://127.0.0.1:'))
       return content.executeJavaScript(`navigator.permissions.query({ name: 'geolocation' }).then(result => result.state)`)
@@ -98,8 +134,21 @@ test('real Electron preview: connect, HMR, isolation, viewport, failures and lif
     await server.close(); server = null
     await toolbar.getByRole('button', { name: 'Reload', exact: true }).click()
     await expect(toolbar.locator('#status')).toContainText('Could not connect')
+    assert.equal(JSON.parse(await readFile(historyFile, 'utf8')).entries.length, 1)
     await expect(toolbar.locator('#loading-state')).toBeHidden()
     await expect(toolbar.locator('.empty-copy')).toBeVisible()
+    await desktop.close()
+    desktop = await electron.launch({ args: [fileURLToPath(new URL('./app-preview-smoke.fixture.cjs', import.meta.url))],
+      env: { ...process.env, THREADDECK_PREVIEW_HISTORY_FILE: historyFile },
+    })
+    await expect.poll(() => desktop.windows().some(page => page.url().endsWith('app-preview.html'))).toBe(true)
+    toolbar = desktop.windows().find(page => page.url().endsWith('app-preview.html'))
+    await toolbar.locator('#url').focus()
+    await expect(toolbar.locator('#preview-history')).toBeVisible()
+    await expect(toolbar.locator('.history-name')).toHaveText('Test app frontend')
+    await expect(toolbar.locator('.history-port')).toHaveText(`:${port}`)
+    await toolbar.getByRole('button', { name: 'Forget all', exact: true }).click()
+    await expect.poll(async () => JSON.parse(await readFile(historyFile, 'utf8')).entries.length).toBe(0)
     // Closing the owning dashboard must dispose the independent view too.
     await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.getTitle().includes('Local app preview')).destroy())
     await expect.poll(() => desktop.evaluate(({ webContents }) => webContents.getAllWebContents().filter(c => c.getURL().startsWith('http:')).length)).toBe(0)

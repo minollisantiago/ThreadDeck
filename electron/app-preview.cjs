@@ -2,6 +2,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { appIcon } = require('./app-icon.cjs')
 const { existsSync } = require('node:fs')
+const { previewHistory } = require('./preview-history.cjs')
 
 function previewURL(value, dashboardPort) {
   if (typeof value !== 'string' || value.length > 4096) throw new Error('Enter a local port or HTTP(S) URL.')
@@ -19,16 +20,21 @@ function previewURL(value, dashboardPort) {
 }
 
 // The trusted toolbar owns the bridge; app content never does.
-function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardPort }) {
+function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardPort, historyFile }) {
+  const history = previewHistory({ file: historyFile, validateURL: value => previewURL(value, dashboardPort) })
   let generation = 0
   const font = path.join(__dirname, 'JetBrainsMono-Regular.woff2')
   let toolbarHeight = 110
   let window, view, state = { url: '', status: 'Enter the port of an already running app. Its dev server supplies hot reload.', phone: false, connected: false, loading: false,
+    history: history.list(), historyWarning: null,
     fontURL: pathToFileURL(existsSync(font) ? font : path.join(__dirname, '../public/fonts/JetBrainsMono-Regular.woff2')).href }
   const toolbarURL = pathToFileURL(path.join(__dirname, 'app-preview.html')).href
   const trusted = event => window && !window.isDestroyed() && event.sender === window.webContents
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === toolbarURL
-  const publish = () => { if (window && !window.isDestroyed()) window.webContents.send('app-preview-state', state) }
+  const publish = () => {
+    state = { ...state, history: history.list(), historyWarning: history.warning }
+    if (window && !window.isDestroyed()) window.webContents.send('app-preview-state', state)
+  }
   function layout() {
     const [width, height] = window.getContentSize()
     const w = state.phone ? Math.min(390, width) : width
@@ -45,6 +51,7 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
       state = { ...state, url, connected: false, loading: true, status: 'Connecting…' }; layout(); publish()
       await content.loadURL(url)
       if (id !== generation || content.isDestroyed()) return
+      history.remember(content.getURL(), content.getTitle())
       state = { ...state, connected: true, loading: false, status: 'Connected · HMR/live reload comes from your app server; use Reload for static servers.' }; layout(); publish()
     } catch (error) {
       if (id !== undefined && id !== generation) return
@@ -58,7 +65,8 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
     if (action === 'reload' && state.url) void load(state.url)
     if (action === 'phone') { state = { ...state, phone: value === true }; layout(); publish() }
     if (action === 'devtools') view.webContents.openDevTools({ mode: 'detach' })
-    if (action === 'layout' && Number.isInteger(value) && value >= 38 && value <= 300) { toolbarHeight = value; layout() }
+    if (action === 'clear-history') { history.clear(); publish() }
+    if (action === 'layout' && Number.isInteger(value) && value >= 38 && value <= 1000) { toolbarHeight = Math.min(value, window.getContentSize()[1]); layout() }
     if (action === 'minimize') window.minimize()
     if (action === 'maximize') window.isMaximized() ? window.unmaximize() : window.maximize()
     if (action === 'close') window.close()
@@ -87,6 +95,9 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
       view = new WebContentsView({ webPreferences: { partition: `app-preview-${window.id}`, nodeIntegration: false,
         contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false } })
       const content = view.webContents
+      content.on('page-title-updated', (_event, title) => {
+        if (state.connected && !state.loading) { history.updateTitle(content.getURL(), title); publish() }
+      })
       content.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
       content.session.setPermissionCheckHandler(() => false)
       content.session.on('will-download', (_event, item) => item.cancel())

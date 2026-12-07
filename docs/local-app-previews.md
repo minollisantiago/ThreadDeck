@@ -12,7 +12,7 @@ Paths, queries and fragments are supported. Connect again to switch targets;
 **390px viewport** constrains the content width; height follows the window. It does
 not emulate touch, device pixel ratio, Safari, Android WebView, safe areas or an OS.
 This is a working, deliberately small experimental feature, not a native emulator.
-There is no browser-only fallback, saved URL, automatic discovery, process launching,
+There is no browser-only fallback, automatic navigation/discovery, process launching,
 file watcher or server lifecycle management. Closing the preview leaves the app
 server running. Closing the main dashboard destroys the preview and its web contents.
 
@@ -22,6 +22,20 @@ dashboard's current appearance, background and accent, including live theme
 changes. Before connecting (and on connection failure), a ThreadDeck icon and
 instructions are centered in the available content area. The toolbar measures its
 own height so wrapping controls never overlap the app view at smaller window sizes.
+
+Focus the address bar to search **Recently connected** apps by page name, port or
+address. Each suggestion shows the app's page title, a separate port badge and its
+saved URL; missing titles fall back to hostname:port. ↑/↓ and Enter fill the bar
+without navigating; Connect (or a second Enter) opens the selected app. **Forget
+all** clears the history. The list reserves space above the native app view rather
+than disappearing behind it.
+
+The last 20 successful connections are saved locally in `app-preview-history.json`
+inside Electron's user-data directory and survive desktop restarts. Failed attempts
+are not added. Addresses retain their path but omit query strings and fragments
+to avoid retaining URL tokens. Title changes update the saved app name. No
+credentials, browser cookies or app storage are saved in this history; there is no
+server availability check until the developer explicitly connects.
 
 ```text
 Agent edits files → project's watcher/dev server → HMR WebSocket / live reload
@@ -47,7 +61,8 @@ Discord/the browser. The Windows runtime is copied from WSL by
 its own small preload; app content gets **no preload, Node integration or desktop
 bridge**. A `WebContentsView` avoids the dashboard's iframe/CSP/frame-ancestor
 restrictions without weakening them or enabling Electron's discouraged webview tag.
-The runtime copy list includes the shared chrome stylesheet and all five preview assets.
+The runtime copy list includes the shared chrome stylesheet, preview assets and
+the `preview-history.cjs` persistence module.
 
 - Only loopback HTTP(S), no URL credentials, no dashboard port.
 - Main-process IPC checks the sender, main frame and exact toolbar file URL.

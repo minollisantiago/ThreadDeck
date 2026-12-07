@@ -12,6 +12,20 @@ form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0;
 .viewport-toggle { display: inline-flex; align-items: center; gap: 7px; padding: 0 4px 0 8px; font-size: 10px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .viewport-toggle input { accent-color: var(--accent); margin: 0; }
 #connection-status { color: var(--muted); font-size: 10px; margin: 10px 0 0; overflow-wrap: anywhere; }
+#preview-history { margin-top: 8px; max-width: 100%; border: 1px solid var(--rule); border-radius: 9px; background: var(--surface); text-align: left; overflow: hidden; }
+.history-heading { padding: 10px 13px 6px; font-size: 8px; letter-spacing: 1.2px; color: var(--subtle); }
+#preview-history-list { list-style: none; margin: 0; padding: 4px; max-height: min(240px, max(70px, calc(100vh - 260px))); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--row) transparent; }
+.history-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 10px; border-radius: 5px; cursor: pointer; position: relative; }
+.history-option:hover, .history-option[aria-selected=true] { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
+.history-option[aria-selected=true]::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--accent); }
+.history-name { font-size: 11px; color: var(--text); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-port { font-size: 10px; color: var(--accent-ink, var(--accent)); align-self: center; }
+.history-url { grid-column: 1 / -1; font-size: 9px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-footer { padding: 7px 12px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px 12px; color: var(--subtle); font-size: 8px; }
+#clear-history { border: 0; background: none; color: var(--muted); padding: 3px; font-size: 9px; }
+#clear-history:hover { color: var(--text); }
+#history-empty { padding: 8px 13px; color: var(--muted); font-size: 10px; margin: 0; }
+#history-warning { color: var(--warning, var(--accent)); font-size: 10px; margin: 10px 0 0; }
 #empty-state { flex: 1; min-height: 0; display: grid; place-items: center; overflow: auto; padding: 32px 24px; text-align: center; }
 .empty-copy { max-width: 440px; }
 .preview-brand { position: relative; display: grid; place-items: center; width: 100px; height: 100px; margin: 0 auto 28px; color: var(--accent); border: 1px solid var(--rule); border-radius: 24px; background: color-mix(in srgb, var(--accent) 4%, var(--ground)); box-shadow: 0 0 64px color-mix(in srgb, var(--accent) 7%, transparent); }

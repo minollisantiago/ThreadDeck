@@ -168,7 +168,8 @@ app.whenReady().then(async () => {
   installAudioPermissions(window, origin, contents => Boolean(windows.sender({ sender: contents, senderFrame: contents?.mainFrame })))
   const isDashboard = event => event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame
     && event.senderFrame.url.startsWith(`${origin}/`)
-  const preview = appPreview({ BrowserWindow, WebContentsView, ipcMain, owner: window, dashboardPort: port })
+  const preview = appPreview({ BrowserWindow, WebContentsView, ipcMain, owner: window, dashboardPort: port,
+    historyFile: path.join(app.getPath('userData'), 'app-preview-history.json') })
   ipcMain.on('open-app-preview', (event, theme) => { if (windows.dashboard(event)) { preview.setTheme(theme); preview.open() } })
   ipcMain.on('app-preview-theme', (event, theme) => { if (windows.dashboard(event)) preview.setTheme(theme) })
   app.on('before-quit', () => preview.close())
