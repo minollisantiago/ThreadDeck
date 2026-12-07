@@ -22,7 +22,7 @@ export function SessionContextMenu({ sessionId, x, y, unread, markRead, markUnre
     {markUnread && <button role="menuitem" aria-disabled={unread} onClick={() => { close(true); if (!unread) markUnread() }}><Mail aria-hidden="true" />Mark as unread</button>}
     {toggleLater && <button role="menuitem" onClick={() => { close(true); toggleLater() }}>{later ? <BookmarkMinus aria-hidden="true" /> : <Bookmark aria-hidden="true" />}{later ? 'Remove from Later' : 'Save for later'}</button>}
     {togglePin && <button role="menuitem" onClick={() => { close(true); togglePin() }}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}{pinned ? 'Unpin from Active' : 'Pin to Active'}</button>}
-    {openWindow && <button role="menuitem" aria-disabled={opening} aria-busy={opening} onClick={() => void detach()}><AppWindow aria-hidden="true" />Open thread in a separate window</button>}
+    {openWindow && <button role="menuitem" aria-disabled={opening} aria-busy={opening} onClick={() => void detach()}><AppWindow aria-hidden="true" />New window</button>}
     {error && <p role="alert">{error}</p>}
     {rename && <button role="menuitem" onClick={() => { close(); rename() }}><Pencil aria-hidden="true" />Rename…</button>}
   </SidebarContextMenu>
