@@ -30,6 +30,17 @@ window.addEventListener('DOMContentLoaded', () => {
   new MutationObserver(syncAppearance).observe(document.documentElement, { attributes: true, attributeFilter: ['data-appearance', 'data-palette', 'data-light-theme', 'data-dark-theme'] })
 })
 contextBridge.exposeInMainWorld('threaddeckDesktop', {
+  onSnapshot: callback => {
+    const listener = (_event, message) => callback(message)
+    ipcRenderer.on('live-snapshot', listener)
+    ipcRenderer.send('live-snapshot-subscribe')
+    return () => {
+      ipcRenderer.removeListener('live-snapshot', listener)
+      ipcRenderer.send('live-snapshot-unsubscribe')
+    }
+  },
+  conversationChanges: (id, threadId, cursor) => ipcRenderer.invoke('live-changes', id, threadId, cursor),
+  cancelConversationChanges: id => ipcRenderer.send('live-changes-cancel', id),
   openAppPreview: () => ipcRenderer.send('open-app-preview', previewTheme()),
   openThreadWindow: id => ipcRenderer.invoke('open-thread-window', id),
   viewing: id => ipcRenderer.send('desktop-viewing', id),

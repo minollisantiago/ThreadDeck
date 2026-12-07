@@ -11,6 +11,7 @@ import { brandExecutable, brandedWindowsExecutable } from './brand-windows-execu
 import './discord.test.cjs'
 import './review-summary.test.cjs'
 import './thread-windows.test.cjs'
+import './live-transport.test.cjs'
 import './app-preview.test.cjs'
 const require = createRequire(import.meta.url)
 const { externalLink, chatExternalLink, mobileBounds } = require('../electron/policy.cjs')

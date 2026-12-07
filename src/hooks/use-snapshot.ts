@@ -6,6 +6,14 @@ export function useSnapshot() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [transportError, setTransportError] = useState(false)
   useEffect(() => {
+    if (window.threaddeckDesktop?.onSnapshot) {
+      return window.threaddeckDesktop.onSnapshot(message => {
+        if (message.error) { setTransportError(true); return }
+        const parsed = snapshotSchema.safeParse(message.snapshot)
+        if (parsed.success) { setSnapshot(parsed.data); setTransportError(false) }
+        else setTransportError(true)
+      })
+    }
     let cancelled = false, running = false
     let timer: ReturnType<typeof setTimeout> | undefined
     let controller: AbortController | undefined

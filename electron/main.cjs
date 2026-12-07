@@ -15,6 +15,7 @@ const { installDownloadNotifications } = require('./downloads.cjs')
 const { prepareReviewSummary } = require('./review-summary.cjs')
 const { appPreview } = require('./app-preview.cjs')
 const { threadWindows } = require('./thread-windows.cjs')
+const { desktopLive } = require('./live-transport.cjs')
 
 const configFile = process.argv.find(arg => arg.startsWith('--launch-services='))?.slice('--launch-services='.length)
 let config
@@ -156,6 +157,8 @@ app.whenReady().then(async () => {
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true },
   }) })
   windows.register(window)
+  const live = desktopLive({ ipcMain, windows, origin })
+  app.on('before-quit', () => live.stop())
   configureWindow(window, `${origin}/`)
   ipcMain.handle('open-thread-window', (event, id) => windows.open(event, id))
   ipcMain.on('open-discord', (event, url) => {

@@ -26,8 +26,13 @@ Conversation header → preload IPC (session ID only)
 - The main process creates windows; no renderer-supplied URL, preload or window
   options are accepted. Repeat requests focus/restore the existing requested
   session window. Closing it allows reopening it.
-- Each window has its own React root and polls the existing dashboard/chat APIs.
-  There is still only one backend/service supervisor and one notification tray.
+- Each window has its own React root. Desktop live reads use Node networking in
+  the main process: one dashboard event stream fans out to all windows, and
+  conversation long polls use a restricted, cancellable IPC bridge. Neither
+  consumes Chromium's six shared HTTP/1.1 connections, leaving those available
+  for images, history, commands and submissions. Browser-only clients retain
+  the existing HTTP/SSE path. There is still only one backend/service supervisor
+  and one notification tray.
   This avoids React portals into another window, cross-document DOM ownership,
   and duplicating chat/composer implementations.
 - IPC validates registered WebContents, its main frame and the dashboard origin.
@@ -68,3 +73,11 @@ Window geometry is not persisted separately for each thread.
   Verifies transcript/composer, no sidebar, theme sharing, reload, duplicate
   requests, submitting to the correct thread and closing only the detached window.
   The smoke test uses Chromium's headless Ozone backend on Linux.
+- `npm run test:desktop:performance`: real Electron with four and eight windows,
+  idle conversation polls held open, concurrent image/history requests, live
+  message delivery and reload cleanup. Uses an isolated fixture backend and
+  user-data directory, not the live bot. The native stream reconnects after
+  failure and is closed when the last subscriber leaves; navigation/window
+  destruction cancels that renderer's outstanding polls. Renderer IPC accepts
+  only registered dashboard main frames and validated conversation/cursor IDs,
+  never arbitrary URLs, methods, headers or mutations.

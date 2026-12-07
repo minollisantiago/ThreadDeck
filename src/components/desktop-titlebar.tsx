@@ -7,6 +7,9 @@ import type { DesktopPreferences } from '../../shared/desktop'
 declare global {
   interface Window {
     threaddeckDesktop?: {
+      onSnapshot?: (callback: (message: { snapshot?: unknown; error?: boolean }) => void) => () => void
+      conversationChanges?: (id: number, threadId: string, cursor: string) => Promise<{ status: number; body: unknown }>
+      cancelConversationChanges?: (id: number) => void
       openAppPreview?: () => void
       openThreadWindow?: (id: string) => Promise<boolean>
       control: (action: 'minimize' | 'maximize' | 'close') => void

@@ -11,7 +11,7 @@ class Stream extends EventTarget {
   constructor(readonly url: string) { super(); Stream.instances.push(this) }
   snapshot(data: unknown) { this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(data) })) }
 }
-afterEach(() => { cleanup(); Stream.instances = []; vi.unstubAllGlobals(); vi.useRealTimers() })
+afterEach(() => { cleanup(); delete window.threaddeckDesktop; Stream.instances = []; vi.unstubAllGlobals(); vi.useRealTimers() })
 function setup() {
   vi.stubGlobal('EventSource', Stream)
   const fetcher = vi.fn(async () => new Response(JSON.stringify(snapshot)))
@@ -52,4 +52,23 @@ it('uses HTTP when EventSource is unavailable', async () => {
   vi.stubGlobal('fetch', fetcher)
   const { result } = renderHook(useSnapshot)
   await waitFor(() => expect(result.current.snapshot).toEqual(snapshot))
+})
+
+it('uses the shared desktop snapshot stream without opening browser connections', () => {
+  let publish!: (message: { snapshot?: unknown; error?: boolean }) => void
+  const unsubscribe = vi.fn(), fetcher = vi.fn()
+  vi.stubGlobal('fetch', fetcher); vi.stubGlobal('EventSource', Stream)
+  window.threaddeckDesktop = { control: vi.fn(), onMaximized: () => () => {}, onSnapshot: callback => { publish = callback; return unsubscribe } }
+  const { result, unmount } = renderHook(useSnapshot)
+  act(() => publish({ snapshot }))
+  expect(result.current.snapshot).toEqual(snapshot)
+  expect(Stream.instances).toHaveLength(0)
+  expect(fetcher).not.toHaveBeenCalled()
+  act(() => publish({ error: true }))
+  expect(result.current.transportError).toBe(true)
+  act(() => publish({ snapshot: { invalid: true } }))
+  expect(result.current.snapshot).toEqual(snapshot)
+  act(() => publish({ snapshot }))
+  expect(result.current.transportError).toBe(false)
+  unmount(); expect(unsubscribe).toHaveBeenCalledOnce()
 })
