@@ -249,6 +249,8 @@ h1 { font-size: 29px; letter-spacing: -1.3px; line-height: 1.25; margin: 0; font
 .session-attention .session-title { color: var(--text); font-weight: 600; }
 .session-attention-marker { position: absolute; left: -29px; width: 4px; height: 9px; border-radius: 0 3px 3px 0; background: var(--text); }
 .status { background: var(--row); color: var(--muted); font-size: 10px; padding: 4px 8px; border-radius: var(--pill-radius); }.status-dot { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+.status.status-later { color: #b9a3e3; background: color-mix(in srgb, #b9a3e3 14%, transparent); }
+:root[data-appearance=light] .status.status-later { color: #65448e; background: color-mix(in srgb, #b9a3e3 20%, transparent); }
 .status-working { color: var(--working); background: color-mix(in srgb, var(--working) 8%, var(--surface)); }.status-input, .status-permission { color: var(--warning); background: color-mix(in srgb, var(--warning) 9%, var(--surface)); }.status-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--surface)); }.status-unknown { color: var(--warning); background: color-mix(in srgb, var(--warning) 6%, var(--surface)); }
 .browser-link { width: 30px; height: 30px; color: var(--subtle); }.browser-link svg { width: 13px; height: 13px; }
 .project-empty { padding: 16px 25px; font-size: 11px; color: var(--subtle); }
