@@ -114,10 +114,10 @@ it('restores the last chat after the overview has been seen and badges only newl
   expect(screen.queryByRole('heading', { name: 'Pending review' })).toBeNull()
 })
 
-it('keeps mobile sidebar access in the tab strip without adding another summary close control', async () => {
+it('keeps mobile sidebar access in the permanent rail without adding another summary close control', async () => {
   vi.stubGlobal('innerWidth', 390)
   mockHistory()
-  render(<ChatWorkspace snapshot={snapshot}>Manager</ChatWorkspace>)
+  render(<ChatWorkspace snapshot={snapshot}><Dashboard snapshot={snapshot} /></ChatWorkspace>)
   await screen.findByRole('heading', { name: 'Pending review' })
   const toggle = screen.getByRole('button', { name: 'Toggle session sidebar' })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')

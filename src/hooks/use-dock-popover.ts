@@ -12,7 +12,7 @@ export function useDockPopover({ trigger, panel, align, width, focus }: {
     const dock = button.closest('.user-panel') || button
     const position = () => {
       const rect = dock.getBoundingClientRect(), margin = 12, gap = 20
-      const rail = Boolean(button.closest('.collapsed-sidebar'))
+      const rail = Boolean(button.closest('.workspace-rail, .collapsed-sidebar'))
       const availableWidth = Math.min(width, window.innerWidth - margin * 2, rail ? width : rect.width)
       const above = rect.top - gap - margin, below = window.innerHeight - rect.bottom - gap - margin
       const left = rail ? rect.right + gap : align === 'left' ? rect.left : rect.right - availableWidth

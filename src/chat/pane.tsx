@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { z } from 'zod'
 import { ArrowDown } from 'lucide-react'
 import { discordLinks, type Project, type Session } from '../../shared/model'
@@ -20,6 +20,8 @@ import { localOperatorPrompt } from './message-groups'
 import { TooltipHint } from '../components/ui/tooltip'
 import { isPublished, publicationNonce } from './publication'
 import { SessionActions } from './session-actions'
+import { SessionStatus } from '../components/session-status'
+import { WorkspaceControls } from './navigation'
 
 export type ChatTarget = { session: Session; project: Project } | { session?: undefined; project: Project }
 const pendingSchema = z.object({ id: z.uuid(), nonce: z.string().optional(), text: z.string(), files: z.array(z.string()), attachments: z.array(draftFileSchema).optional(), optimistic: z.boolean().optional(), delivery: z.enum(['send', 'queue']).optional(), modelChange: z.boolean().optional() })
@@ -27,6 +29,7 @@ type Pending = z.infer<typeof pendingSchema>
 type Outgoing = Pending & { state: OperationReceipt['state']; messageIds: string[] }
 const scrolls = new Map<string, number>()
 export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarOpen, sidebar, created, markRead }: { target: ChatTarget; focusRequest: number; mobileSidebar: boolean; sidebarOpen: boolean; sidebar: () => void; created: (session: Session, project: Project) => void; markRead: (session: Session) => void }) {
+  const workspace = useContext(WorkspaceControls)
   const { session, project } = target, key = session?.id || `new:${project.id}`, pendingKey = `threaddeck:chat-operation:${key}`
   const [retry, setRetry] = useState(0)
   const draft = useDraft(key), conversation = useConversation(session?.threadId, retry)
@@ -218,7 +221,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const block = bridgeError || conversation.error
   const loading = !block && (!info || conversation.loading)
   return <main className="chat-pane" data-chat-ready>
-    <header className="chat-pane-header">{mobileSidebar && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>{session && <SessionActions session={session} />}</header>
+    <header className="chat-pane-header">{mobileSidebar && !workspace?.railHost && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>{session && <><SessionStatus session={session} verified={Boolean(workspace?.sessionStatusVerified)} className="chat-thread-status" /><SessionActions session={session} /></>}</header>
     {preview ? <HtmlPreview name={preview.name} url={preview.url} close={() => setPreview(null)} /> : <>
       {(!expanded || block || loading) && <div ref={transcript} className={`chat-transcript ${block || loading ? 'chat-transcript-state' : ''}`} tabIndex={0} aria-label="Conversation messages" aria-busy={loading} onScroll={remember}>
         {block ? <ChatState title="Can’t connect to this conversation" detail={block}><button onClick={() => setRetry(value => value + 1)}>Reconnect</button>{links && <a href={links.browser} target="_blank" rel="noreferrer">Continue in Discord ↗</a>}</ChatState> : loading ? session ? <ConversationSkeleton /> : <ChatState loading title="Preparing your workspace" detail="Connecting to Kimaki before your next thread." /> : <>

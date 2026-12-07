@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown, CircleAlert, FolderPlus, Hash, Newspaper, Plus, SearchCode } from 'lucide-react'
 import { BrandLogo } from './components/brand-logo'
 import { TooltipHint } from './components/ui/tooltip'
@@ -30,7 +31,7 @@ import { isActive, isAttention, type Project, type Session, type Snapshot } from
 import { snapshotStaleAfterMs } from '../shared/update-timing'
 import { SelectedSession, WorkspaceControls } from './chat/navigation'
 import { ChatWorkspace } from './chat/workspace'
-import { SidebarToggle } from './chat/sidebar-toggle'
+import { WorkspaceRail } from './chat/workspace-rail'
 import { ScheduleSidebar } from './schedules/sidebar'
 import { WorkspaceSectionsContext, WorkspaceTabs } from './chat/sections'
 import { ProposalSidebar } from './proposals/sidebar'
@@ -153,27 +154,23 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
     setCollapsed(previous => ({ ...previous, ...Object.fromEntries(shown.map(project => [project.id, !allProjectsCollapsed])) }))
   }
   const healthLabel = loading ? 'Connecting' : verified ? 'Connected' : snapshot?.lastSuccessAt ? 'Connection stale' : 'Disconnected'
-  const userPanel = <div className="user-panel" data-collapsed={Boolean(workspace?.collapsedRail)} aria-label="User panel">
-    <ProfileControls showIdentity={!workspace?.collapsedRail} healthLabel={healthLabel} verified={verified} loading={loading} connectionDetails={transportError ? 'Cannot reach the dashboard server.' : snapshot?.message || (snapshot?.lastSuccessAt != null ? `Last updated ${new Date(snapshot.lastSuccessAt).toLocaleTimeString()}` : 'Waiting for the first successful update.')} />
-    {!workspace?.collapsedRail && <ConnectionIndicator snapshot={snapshot} verified={verified} loading={loading} healthLabel={healthLabel} transportError={transportError} />}
-    <HeaderControls appearance={appearance} palette={palette} setAppearance={setAppearance} setPalette={setPalette} lightTheme={lightTheme} setLightTheme={setLightTheme} darkTheme={darkTheme} setDarkTheme={setDarkTheme} />
+  const profile = <ProfileControls showIdentity={!workspace} healthLabel={healthLabel} verified={verified} loading={loading} connectionDetails={transportError ? 'Cannot reach the dashboard server.' : snapshot?.message || (snapshot?.lastSuccessAt != null ? `Last updated ${new Date(snapshot.lastSuccessAt).toLocaleTimeString()}` : 'Waiting for the first successful update.')} />
+  const interfaceControls = <HeaderControls appearance={appearance} palette={palette} setAppearance={setAppearance} setPalette={setPalette} lightTheme={lightTheme} setLightTheme={setLightTheme} darkTheme={darkTheme} setDarkTheme={setDarkTheme} />
+  const userPanel = <div className="user-panel" aria-label="User panel">
+    {profile}
+    <ConnectionIndicator snapshot={snapshot} verified={verified} loading={loading} healthLabel={healthLabel} transportError={transportError} />
+    {interfaceControls}
   </div>
   const reviewLabel = workspace?.catchUp?.unseenCount ? `Review summary (${workspace.catchUp.unseenCount} unseen ${workspace.catchUp.unseenCount === 1 ? 'thread' : 'threads'})` : 'Review summary'
   const catchUpAction = workspace?.catchUp && <TooltipHint label={reviewLabel}><Button variant="outline" size="icon" className="catch-up-trigger" data-active={workspace.catchUp.active} aria-label={reviewLabel} aria-pressed={workspace.catchUp.active} onClick={workspace.catchUp.open}><Newspaper aria-hidden="true" />{workspace.catchUp.unseenCount > 0 && <span className="catch-up-badge" aria-hidden="true">{workspace.catchUp.unseenCount > 99 ? '99+' : workspace.catchUp.unseenCount}</span>}</Button></TooltipHint>
-  if (workspace?.collapsedRail) return <div className="collapsed-sidebar" aria-label="Collapsed sidebar">
-    <TooltipHint label="ThreadDeck"><div className="collapsed-sidebar-brand"><BrandLogo size={25} aria-label="ThreadDeck" role="img" /></div></TooltipHint>
-    <SidebarToggle rail open={false} toggle={() => workspace.toggleSidebar?.()} />
-    {catchUpAction}
-    {userPanel}
-  </div>
+  const rail = workspace?.railHost && createPortal(<WorkspaceRail navigation={sections} sidebarOpen={Boolean(workspace.sidebarOpen)} toggleSidebar={workspace.toggleSidebar} review={catchUpAction} controls={interfaceControls} profile={profile} />, workspace.railHost)
   const searchAction = <TooltipHint label={<>Advanced search — {workspace ? 'fuzzy session finder' : 'search chat logs'} {workspace && <><KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>K</Kbd></KbdGroup> / </>}<Kbd>Double Space</Kbd></>}><Button variant="outline" size="icon" className="advanced-search" aria-label="Advanced search" aria-haspopup="dialog" onClick={openFinder}><SearchCode aria-hidden="true" /></Button></TooltipHint>
-  return <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
+  return <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{rail}{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
     <header className="page-header">
-      <div className="identity"><div className="brand-icon"><BrandLogo aria-hidden="true" /></div><h1>ThreadDeck</h1></div>
-      {workspace?.toggleSidebar && <SidebarToggle open={Boolean(workspace.sidebarOpen)} toggle={workspace.toggleSidebar} />}
+      <div className="identity">{!workspace && <div className="brand-icon"><BrandLogo aria-hidden="true" /></div>}<h1>{workspace ? sections?.section === 'schedules' ? 'Schedules' : sections?.section === 'proposals' ? 'Proposals' : 'Threads' : 'ThreadDeck'}</h1></div>
     </header>
 
-    {sections && <WorkspaceTabs />}
+    {sections && !workspace && <WorkspaceTabs />}
     {sections?.section === 'proposals' ? <ProposalSidebar projects={projects} /> : sections?.section === 'schedules' ? <ScheduleSidebar projects={projects} /> : <><div className="overview">
       <div className="overview-counts">{[
         { kind: 'working', count: working, label: 'working', shortLabel: 'working' },
@@ -181,7 +178,6 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
         { kind: 'projects', count: activeProjects, label: 'active projects', shortLabel: 'active' },
       ].map(({ kind, count, label, shortLabel }) => <span key={kind} className={`overview-pill overview-pill-${kind}`} data-count-state={!verified ? 'unknown' : count > 0 ? 'positive' : 'zero'}><strong>{verified ? count : '—'}</strong><span className="overview-label-full">{label}</span><span className="overview-label-short">{shortLabel}</span></span>)}</div>
       {workspace && <div className="sidebar-actions">
-        {catchUpAction}
         {searchAction}
         {workspace.create && <TooltipHint label={<>Start a new thread / OpenCode session <KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>N</Kbd></KbdGroup> / <KbdGroup><Kbd>⌘</Kbd><Kbd>N</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-create-thread" aria-label="New thread / OpenCode session" aria-keyshortcuts="Control+N Meta+N" onClick={() => workspace.create?.()}><Plus aria-hidden="true" /></Button></TooltipHint>}
         {workspace.discover && <TooltipHint label={<>New channel / discover projects <KbdGroup><Kbd>Ctrl / ⌘</Kbd>+<Kbd>J</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-discover-project" aria-label="New channel / discover projects" aria-keyshortcuts="Control+J Meta+J" onClick={workspace.discover}><FolderPlus aria-hidden="true" /></Button></TooltipHint>}
@@ -208,13 +204,13 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
         {shown.length === 0 && <div className="empty-state"><BrandLogo /><h2>{loading ? 'Finding your conversations…' : narrowed ? 'No matching sessions' : filter === 'active' && projects.length > 0 ? 'No active sessions' : 'No projects to show yet'}</h2><p>{loading ? 'Connecting to Kimaki and OpenCode on this machine.' : narrowed ? 'Try another search or switch back to all sessions.' : filter === 'active' && projects.length > 0 ? 'Idle sessions are hidden. Choose All sessions to see them.' : 'Your registered Kimaki projects will appear here.'}</p>{(narrowed || filter === 'active' && projects.length > 0) && <Button className="empty-state-action" onClick={() => { setQuery(''); setFilter('all') }}>{narrowed ? 'Clear filters' : 'Show all sessions'}</Button>}</div>}
       </div>
     </main></>}
-    <footer className="user-panel-footer">{userPanel}</footer>
+    {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
   </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }
 
-function DetachedThread({ snapshot, sessionId }: { snapshot: Snapshot | null; sessionId: string }) {
+function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Snapshot | null; sessionId: string; transportError: boolean }) {
   useAppearance()
-  return <ChatWorkspace snapshot={snapshot} detachedSession={sessionId} />
+  return <ChatWorkspace snapshot={snapshot} detachedSession={sessionId} transportError={transportError} />
 }
 
 export default function App() {
@@ -222,5 +218,5 @@ export default function App() {
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
   const detachedSession = window.threaddeckDesktop && new URLSearchParams(window.location.search).get('thread-window')
-  return <ProfileProvider>{detachedSession ? <DetachedThread snapshot={snapshot} sessionId={detachedSession} /> : <ChatWorkspace snapshot={snapshot}><Dashboard snapshot={snapshot} transportError={transportError} now={now} /></ChatWorkspace>}</ProfileProvider>
+  return <ProfileProvider>{detachedSession ? <DetachedThread snapshot={snapshot} sessionId={detachedSession} transportError={transportError} /> : <ChatWorkspace snapshot={snapshot} transportError={transportError}><Dashboard snapshot={snapshot} transportError={transportError} now={now} /></ChatWorkspace>}</ProfileProvider>
 }
