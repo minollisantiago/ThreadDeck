@@ -25,7 +25,7 @@ export function WorkspaceRail({ navigation, sidebarOpen, toggleSidebar, review, 
     </div>
     <div className="workspace-rail-bottom">
       {controls}
-      {preview && <TooltipHint label="Local app preview (experimental)"><button type="button" className="workspace-rail-preview" aria-label="Open local app preview" onClick={preview}><Monitor aria-hidden="true" /></button></TooltipHint>}
+      {preview && <TooltipHint label="Local app preview (experimental)"><button type="button" className="workspace-rail-preview" aria-label="Open local app preview" onClick={() => preview()}><Monitor aria-hidden="true" /></button></TooltipHint>}
       {profile}
     </div>
   </nav>
