@@ -1,13 +1,15 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CheckCheck, Mail, Pencil, Pin, PinOff } from 'lucide-react'
+import { Bookmark, BookmarkMinus, CheckCheck, Mail, Pencil, Pin, PinOff } from 'lucide-react'
 
-export function SessionContextMenu({ x, y, unread, markRead, markUnread, close, pinned = false, togglePin, rename }: {
+export function SessionContextMenu({ x, y, unread, markRead, markUnread, close, pinned = false, togglePin, rename, later = false, toggleLater }: {
+  later?: boolean; toggleLater?: () => void
   x: number; y: number; unread: boolean; markRead: () => void; markUnread?: () => void; close: (restoreFocus?: boolean) => void; pinned?: boolean; togglePin?: () => void; rename?: () => void
 }) {
   return <SidebarContextMenu x={x} y={y} close={close} label="Thread actions">
     <button role="menuitem" aria-disabled={!unread} onClick={() => { close(true); if (unread) markRead() }}><CheckCheck aria-hidden="true" />Mark as read</button>
     {markUnread && <button role="menuitem" aria-disabled={unread} onClick={() => { close(true); if (!unread) markUnread() }}><Mail aria-hidden="true" />Mark as unread</button>}
+    {toggleLater && <button role="menuitem" onClick={() => { close(true); toggleLater() }}>{later ? <BookmarkMinus aria-hidden="true" /> : <Bookmark aria-hidden="true" />}{later ? 'Remove from Later' : 'Save for later'}</button>}
     {togglePin && <button role="menuitem" onClick={() => { close(true); togglePin() }}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}{pinned ? 'Unpin from Active' : 'Pin to Active'}</button>}
     {rename && <button role="menuitem" onClick={() => { close(); rename() }}><Pencil aria-hidden="true" />Rename…</button>}
   </SidebarContextMenu>

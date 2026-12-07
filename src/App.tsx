@@ -23,6 +23,7 @@ import { useSnapshot } from './hooks/use-snapshot'
 import { useThreadListMotion } from './hooks/use-thread-list-motion'
 import { useUnread } from './hooks/use-unread'
 import { PinnedSessions, usePinned } from './hooks/use-pinned'
+import { LaterSessions, useLater } from './hooks/use-later'
 import { DesktopTitlebar } from './components/desktop-titlebar'
 import { ConversationSearch } from './components/conversation-search'
 import { isActive, isAttention, type Project, type Session, type Snapshot } from '../shared/model'
@@ -120,6 +121,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const projects = snapshot?.projects ?? []
   const { unread, markRead, markUnread, markAllRead, markProjectRead } = useUnread(projects)
   const pins = usePinned(projects)
+  const later = useLater(projects)
   const selectedProject = projects.find(project => project.sessions.some(session => session.id === selectedSession))?.id
   useEffect(() => {
     if (!selectedProject) return
@@ -140,7 +142,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const working = verified ? workingCount(sessions) : 0
   const attention = verified ? sessions.filter(s => isAttention(s.status) || unread.has(s.id)).length : 0
   const activeProjects = verified ? projects.filter(p => p.sessions.some(s => isActive(s) || unread.has(s.id) || pins.pinned.has(s.id) || s.id === selectedSession)).length : 0
-  const shown = projectOrder(visibleProjects(projects, query, filter, now, verified, unread, pins.pinned, selectedSession), verified, unread)
+  const shown = projectOrder(visibleProjects(projects, query, filter, now, verified, unread, pins.pinned, selectedSession, later.later), verified, unread)
   const groups = stateGroups(shown, verified, unread, pins.pinned)
   const listOrder = grouping === 'state' ? groups.flatMap(group => [group.id, ...group.threads.map(({ session }) => session.id)]) : shown.flatMap(project => [project.id, ...sessionOrder(project.sessions, verified, unread, pins.pinned).map(session => session.id)])
   useThreadListMotion(results, `${grouping}:${filter}:${query}:${listOrder.join(',')}`)
@@ -165,7 +167,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
     {userPanel}
   </div>
   const searchAction = <TooltipHint label={<>Advanced search — {workspace ? 'fuzzy session finder' : 'search chat logs'} {workspace && <><KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>K</Kbd></KbdGroup> / </>}<Kbd>Double Space</Kbd></>}><Button variant="outline" size="icon" className="advanced-search" aria-label="Advanced search" aria-haspopup="dialog" onClick={openFinder}><SearchCode aria-hidden="true" /></Button></TooltipHint>
-  return <PinnedSessions.Provider value={pins}>{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
+  return <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
     <header className="page-header">
       <div className="identity"><div className="brand-icon"><BrandLogo aria-hidden="true" /></div><h1>ThreadDeck</h1></div>
       {workspace?.toggleSidebar && <SidebarToggle open={Boolean(workspace.sidebarOpen)} toggle={workspace.toggleSidebar} />}
@@ -207,7 +209,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
     </main></>}
     <footer className="user-panel-footer">{userPanel}</footer>
-  </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}</PinnedSessions.Provider>
+  </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }
 
 function DetachedThread({ snapshot, sessionId }: { snapshot: Snapshot | null; sessionId: string }) {

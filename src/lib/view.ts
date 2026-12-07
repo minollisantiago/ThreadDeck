@@ -1,6 +1,6 @@
 import { isActive, isAttention, type Project, type Session } from '../../shared/model'
 
-export type Filter = 'active' | 'all' | 'working' | 'attention' | 'recent'
+export type Filter = 'active' | 'all' | 'working' | 'attention' | 'recent' | 'later'
 export type Grouping = 'project' | 'state'
 export const isGrouping = (value: unknown): value is Grouping => value === 'project' || value === 'state'
 
@@ -20,11 +20,12 @@ export function stateGroups(projects: Project[], verified: boolean, unread: Read
   return groups.filter(group => group.threads.length > 0)
 }
 
-export function visibleProjects(projects: Project[], query: string, filter: Filter, now: number, verified: boolean, unread: ReadonlySet<string> = new Set(), pinned: ReadonlySet<string> = new Set(), selectedSession?: string | null) {
+export function visibleProjects(projects: Project[], query: string, filter: Filter, now: number, verified: boolean, unread: ReadonlySet<string> = new Set(), pinned: ReadonlySet<string> = new Set(), selectedSession?: string | null, later: ReadonlySet<string> = new Set()) {
   const search = query.trim().toLocaleLowerCase()
   return projects.map(project => ({ ...project, sessions: project.sessions.filter(session => {
     const matches = !search || `${project.name} ${session.title}`.toLocaleLowerCase().includes(search)
     if (!matches) return false
+    if (filter === 'later') return later.has(session.id)
     if (filter === 'active') return !verified || isActive(session) || unread.has(session.id) || pinned.has(session.id) || session.id === selectedSession
     if (filter === 'working') return verified && session.agentCount > 0
     if (filter === 'attention') return unread.has(session.id) || verified && isAttention(session.status)

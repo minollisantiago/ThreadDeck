@@ -9,6 +9,7 @@ const filters: readonly FilterTabOption<Filter>[] = [
   { value: 'all', label: 'All sessions', shortLabel: 'All' },
   { value: 'working', label: 'Working' }, { value: 'attention', label: 'Attention' },
   { value: 'recent', label: 'Recent activity', shortLabel: 'Recent', icon: <Clock3 />, hint: 'Updated in the last 24 hours' },
+  { value: 'later', label: 'Later', hint: 'Threads you saved for later' },
 ]
 
 export interface FilterTabOption<T extends string> { value: T; label: string; shortLabel?: string; icon?: ReactNode; hint?: ReactNode }

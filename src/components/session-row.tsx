@@ -9,6 +9,7 @@ import { TooltipHint } from './ui/tooltip'
 import { SessionContextMenu } from './session-context-menu'
 import { useSelectedSession, useSessionNavigation } from '../chat/navigation'
 import { PinnedSessions } from '../hooks/use-pinned'
+import { LaterSessions } from '../hooks/use-later'
 import { RenameSessionDialog } from './rename-session-dialog'
 import { SessionUnreadPill } from './session-unread-pill'
 
@@ -20,6 +21,7 @@ export function SessionRow({ session, verified, now, unread, markRead, markUnrea
   const openSession = useSessionNavigation()
   const selected = useSelectedSession() === session.id
   const pins = useContext(PinnedSessions), pinned = Boolean(pins?.pinned.has(session.id))
+  const saved = useContext(LaterSessions), later = Boolean(saved?.later.has(session.id))
   const row = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState(false)
@@ -51,6 +53,7 @@ export function SessionRow({ session, verified, now, unread, markRead, markUnrea
       {openSession ? <button className="session-title" onClick={() => openSession(session)}>{session.title}</button> : <span className="session-title">{session.title}</span>}
     </div>
     <div className="session-flags" ref={flags}>
+      {later && <Badge className="status status-later">Later</Badge>}
       {unread && <SessionUnreadPill session={session} verified={verified} now={now} markRead={markRead} />}
       {(!unread || status !== 'idle') && <TooltipHint label={verified && session.agentCount > 1 ? `${session.agentCount} agents` : undefined}><Badge className={`status status-${status}`}><span className="status-dot" />{status === 'unknown' ? 'Unknown' : labels[status]}</Badge></TooltipHint>}
     </div>
@@ -59,7 +62,7 @@ export function SessionRow({ session, verified, now, unread, markRead, markUnrea
       {pins && <TooltipHint label={pinned ? 'Unpin from Active' : 'Keep this thread in Active'}><button className="session-pin" data-pinned={pinned} aria-label={`${pinned ? 'Unpin' : 'Pin'} ${session.title}`} aria-pressed={pinned} onClick={() => pins.togglePin(session)}><Pin size={13} fill={pinned ? 'currentColor' : 'none'} aria-hidden="true" /></button></TooltipHint>}
       {links && <TooltipHint label="Open in Discord"><Button asChild variant="ghost" size="icon" className="browser-link"><a href={links.browser} target="_blank" rel="noreferrer" aria-label={`Open ${session.title} in Discord`} onClick={() => markRead(session)} onAuxClick={event => { if (event.button === 1) markRead(session) }}><ExternalLink /></a></Button></TooltipHint>}
     </div>
-    {menu && <SessionContextMenu {...menu} unread={unread} markRead={() => markRead(session)} markUnread={markUnread ? () => markUnread(session) : undefined} close={closeMenu} pinned={pinned} togglePin={pins ? () => pins.togglePin(session) : undefined} rename={session.threadId ? () => setRenaming(true) : undefined} />}
+    {menu && <SessionContextMenu {...menu} unread={unread} markRead={() => markRead(session)} markUnread={markUnread ? () => markUnread(session) : undefined} close={closeMenu} pinned={pinned} togglePin={pins ? () => pins.togglePin(session) : undefined} rename={session.threadId ? () => setRenaming(true) : undefined} later={later} toggleLater={saved ? () => saved.toggleLater(session) : undefined} />}
     {renaming && <RenameSessionDialog session={session} close={() => { setRenaming(false); row.current?.focus() }} />}
   </div></TooltipHint>
 }
