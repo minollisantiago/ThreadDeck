@@ -145,6 +145,11 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const listOrder = grouping === 'state' ? groups.flatMap(group => [group.id, ...group.threads.map(({ session }) => session.id)]) : shown.flatMap(project => [project.id, ...sessionOrder(project.sessions, verified, unread, pins.pinned).map(session => session.id)])
   useThreadListMotion(results, `${grouping}:${filter}:${query}:${listOrder.join(',')}`)
   const narrowed = query.trim().length > 0 || filter !== 'all' && filter !== 'active'
+  const isProjectCollapsed = (project: Project) => collapsed[project.id] ?? (narrowed ? false : !project.sessions.some(s => unread.has(s.id) || pins.pinned.has(s.id) || s.id === selectedSession || verified && isActive(s)))
+  const allProjectsCollapsed = shown.length > 0 && shown.every(isProjectCollapsed)
+  function toggleProjects() {
+    setCollapsed(previous => ({ ...previous, ...Object.fromEntries(shown.map(project => [project.id, !allProjectsCollapsed])) }))
+  }
   const healthLabel = loading ? 'Connecting' : verified ? 'Connected' : snapshot?.lastSuccessAt ? 'Connection stale' : 'Disconnected'
   const userPanel = <div className="user-panel" data-collapsed={Boolean(workspace?.collapsedRail)} aria-label="User panel">
     <ProfileControls showIdentity={!workspace?.collapsedRail} healthLabel={healthLabel} verified={verified} loading={loading} connectionDetails={transportError ? 'Cannot reach the dashboard server.' : snapshot?.message || (snapshot?.lastSuccessAt != null ? `Last updated ${new Date(snapshot.lastSuccessAt).toLocaleTimeString()}` : 'Waiting for the first successful update.')} />
@@ -191,12 +196,11 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
 
       <ConnectionNotice visible={!verified && !loading} hasSnapshot={Boolean(snapshot?.lastSuccessAt)} />
-      <div className="section-caption"><span>{grouping === 'project' ? 'PROJECTS' : 'STATES'} <span className="caption-count">{(grouping === 'project' ? shown.length : groups.length).toString().padStart(2, '0')}</span></span><ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} /></div>
+      <div className="section-caption"><span>{grouping === 'project' ? 'PROJECTS' : 'STATES'} <span className="caption-count">{(grouping === 'project' ? shown.length : groups.length).toString().padStart(2, '0')}</span></span><ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} allProjectsCollapsed={allProjectsCollapsed} toggleProjects={toggleProjects} projectControls={shown.map(project => `sessions-${project.id}`).join(' ')} /></div>
       <div className="project-list" ref={results}>
         {grouping === 'state' && <StatePanels groups={groups} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} graphical={false} />}
         {grouping === 'project' && shown.map(project => {
-          const defaultCollapsed = !project.sessions.some(s => unread.has(s.id) || pins.pinned.has(s.id) || s.id === selectedSession || verified && isActive(s))
-          const isCollapsed = collapsed[project.id] ?? (narrowed ? false : defaultCollapsed)
+          const isCollapsed = isProjectCollapsed(project)
           return <ProjectPanel key={project.id} project={project} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} markProjectRead={markProjectRead} collapsed={isCollapsed} toggle={() => setCollapsed(previous => ({ ...previous, [project.id]: !isCollapsed }))} />
         })}
         {shown.length === 0 && <div className="empty-state"><BrandLogo /><h2>{loading ? 'Finding your conversations…' : narrowed ? 'No matching sessions' : filter === 'active' && projects.length > 0 ? 'No active sessions' : 'No projects to show yet'}</h2><p>{loading ? 'Connecting to Kimaki and OpenCode on this machine.' : narrowed ? 'Try another search or switch back to all sessions.' : filter === 'active' && projects.length > 0 ? 'Idle sessions are hidden. Choose All sessions to see them.' : 'Your registered Kimaki projects will appear here.'}</p>{(narrowed || filter === 'active' && projects.length > 0) && <Button className="empty-state-action" onClick={() => { setQuery(''); setFilter('all') }}>{narrowed ? 'Clear filters' : 'Show all sessions'}</Button>}</div>}
