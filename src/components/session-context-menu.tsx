@@ -1,16 +1,29 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Bookmark, BookmarkMinus, CheckCheck, Mail, Pencil, Pin, PinOff } from 'lucide-react'
+import { AppWindow, Bookmark, BookmarkMinus, CheckCheck, Mail, Pencil, Pin, PinOff } from 'lucide-react'
 
-export function SessionContextMenu({ x, y, unread, markRead, markUnread, close, pinned = false, togglePin, rename, later = false, toggleLater }: {
+export function SessionContextMenu({ sessionId, x, y, unread, markRead, markUnread, close, pinned = false, togglePin, rename, later = false, toggleLater }: {
+  sessionId: string; x: number; y: number; unread: boolean; markRead: () => void; markUnread?: () => void; close: (restoreFocus?: boolean) => void; pinned?: boolean; togglePin?: () => void; rename?: () => void
   later?: boolean; toggleLater?: () => void
-  x: number; y: number; unread: boolean; markRead: () => void; markUnread?: () => void; close: (restoreFocus?: boolean) => void; pinned?: boolean; togglePin?: () => void; rename?: () => void
 }) {
+  const openWindow = window.threaddeckDesktop?.openThreadWindow
+  const [opening, setOpening] = useState(false), [error, setError] = useState('')
+  async function detach() {
+    if (!openWindow || opening) return
+    setOpening(true); setError('')
+    try {
+      if (await openWindow(sessionId)) close(true)
+      else setError('Could not open thread window. Try again.')
+    } catch { setError('Could not open thread window. Try again.') }
+    finally { setOpening(false) }
+  }
   return <SidebarContextMenu x={x} y={y} close={close} label="Thread actions">
     <button role="menuitem" aria-disabled={!unread} onClick={() => { close(true); if (unread) markRead() }}><CheckCheck aria-hidden="true" />Mark as read</button>
     {markUnread && <button role="menuitem" aria-disabled={unread} onClick={() => { close(true); if (!unread) markUnread() }}><Mail aria-hidden="true" />Mark as unread</button>}
     {toggleLater && <button role="menuitem" onClick={() => { close(true); toggleLater() }}>{later ? <BookmarkMinus aria-hidden="true" /> : <Bookmark aria-hidden="true" />}{later ? 'Remove from Later' : 'Save for later'}</button>}
     {togglePin && <button role="menuitem" onClick={() => { close(true); togglePin() }}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}{pinned ? 'Unpin from Active' : 'Pin to Active'}</button>}
+    {openWindow && <button role="menuitem" aria-disabled={opening} aria-busy={opening} onClick={() => void detach()}><AppWindow aria-hidden="true" />Open thread in a separate window</button>}
+    {error && <p role="alert">{error}</p>}
     {rename && <button role="menuitem" onClick={() => { close(); rename() }}><Pencil aria-hidden="true" />Rename…</button>}
   </SidebarContextMenu>
 }

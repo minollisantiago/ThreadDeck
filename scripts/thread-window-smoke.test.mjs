@@ -41,7 +41,8 @@ test('native thread window renders chat only and owns its window controls', { ti
     await main.getByRole('button', { name: 'Native thread', exact: true }).click()
     await expect(main.getByRole('textbox', { name: 'Write a prompt' })).toBeVisible()
     const launched = app.waitForEvent('window')
-    await main.getByRole('button', { name: 'Open thread in a separate window' }).click()
+    await main.getByRole('button', { name: 'Native thread', exact: true }).click({ button: 'right' })
+    await main.getByRole('menuitem', { name: 'Open thread in a separate window' }).click()
     const child = await launched
     await expect(child.getByText('Native window transcript', { exact: true })).toBeVisible()
     await expect(child.getByRole('textbox', { name: 'Write a prompt' })).toBeVisible()

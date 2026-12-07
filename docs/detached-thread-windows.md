@@ -1,6 +1,7 @@
 # Detached thread windows
 
-In Electron, use **Open thread in a separate window** in a conversation header.
+In Electron, use **Open thread in a separate window** in a conversation header
+or a sidebar thread's right-click menu (also available with Shift+F10).
 The new window contains the same transcript, session actions, composer, attachments,
 model/command controls and preview UI as the main window's right-hand pane. There
 is no sidebar, collapsed rail, resize divider or sidebar toggle. Browser-only use
