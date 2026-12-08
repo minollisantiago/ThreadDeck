@@ -3,6 +3,7 @@ import { afterEach, expect, it } from 'vitest'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Dashboard } from './App'
 import type { Snapshot } from '../shared/model'
+import { SelectedSession } from './chat/navigation'
 
 afterEach(() => { cleanup(); localStorage.clear() })
 function groupThreads(value: 'project' | 'state') {
@@ -28,36 +29,57 @@ function largeSnapshot(): Snapshot {
     status: 'idle', agentCount: 0, updatedAt: now - i, responseAt: now - i,
   })) }] }
 }
-it('does not mount collapsed rows and pages expanded projects while keeping full unread counts and actions', () => {
+it('caps only All, keeps full unread counts/read scope, and never renders a pagination footer', () => {
   const { container } = render(<Dashboard snapshot={largeSnapshot()} now={now} />)
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(120) // Active is unchanged.
+  fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
   expect(container.querySelectorAll('[data-session-id]')).toHaveLength(50)
   expect(screen.getByText('120 unread')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Show 50 more threads in Alpha' }))
-  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(100)
+  expect(screen.queryByRole('button', { name: /Show .*more/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Alpha 120 sessions/ }))
   expect(container.querySelectorAll('[data-session-id]')).toHaveLength(0)
   fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
   expect(screen.queryByText(/\d+ unread/)).toBeNull()
 }, 15_000)
-it('searches beyond the mounted page and bounds state grouping too', () => {
+it('keeps existing search and applies the same per-project membership before state grouping', () => {
   const { container } = render(<Dashboard snapshot={largeSnapshot()} now={now} />)
+  fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Thread 119' } })
   expect(screen.getByText('Thread 119')).toBeTruthy()
   expect(container.querySelectorAll('[data-session-id]')).toHaveLength(1)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
   groupThreads('state')
   expect(container.querySelectorAll('[data-session-id]')).toHaveLength(50)
-  expect(screen.getByText('120 threads')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Show 50 more needs attention threads' }))
-  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(100)
+  expect(screen.getByText('50 threads')).toBeTruthy()
 }, 15_000)
-it('pages large project inventories rather than mounting every project header', () => {
+it('does not confuse a per-project session limit with a project catalog limit', () => {
   const projects = Array.from({ length: 120 }, (_, i) => ({ id: `project-${i}`, name: `Project ${i}`, directory: `/project-${i}`, sessions: [] }))
   const { container } = render(<Dashboard snapshot={{ ...snapshot, projects }} now={now} />)
   fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
-  expect(container.querySelectorAll('.project-panel')).toHaveLength(50)
-  fireEvent.click(screen.getByRole('button', { name: 'Show 50 more projects' }))
-  expect(container.querySelectorAll('.project-panel')).toHaveLength(100)
+  expect(container.querySelectorAll('.project-panel')).toHaveLength(120)
+}, 15_000)
+it('uses Later/pinned-only overflow, without forgetting saved flags or adding a selected 61st row', () => {
+  const value = largeSnapshot(), sessions = value.projects[0].sessions
+  localStorage.setItem('threaddeck:pinned-threads', JSON.stringify(sessions.slice(55).map(s => `${s.projectId}:${s.threadId}`)))
+  localStorage.setItem('threaddeck:later-threads', JSON.stringify(sessions.slice(55).map(s => `${s.projectId}:${s.threadId}`)))
+  const { container } = render(<SelectedSession.Provider value="thread-119"><Dashboard snapshot={value} now={now} /></SelectedSession.Provider>)
+  fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(60)
+  expect(container.querySelector('[data-session-id="thread-119"]')).toBeNull()
+  expect(JSON.parse(localStorage.getItem('threaddeck:pinned-threads')!)).toHaveLength(65)
+  fireEvent.click(screen.getByRole('button', { name: 'Later' }))
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(65)
+}, 15_000)
+it('budgets each project independently and updates membership on a resumed old session', () => {
+  const value = largeSnapshot(), alpha = value.projects[0]
+  value.projects.push({ ...snapshot.projects[1], sessions: alpha.sessions.map(s => ({ ...s, id: `beta-${s.id}`, projectId: 'beta' })) })
+  const { container, rerender } = render(<Dashboard snapshot={value} now={now} />)
+  fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(100)
+  const next = { ...value, projects: [{ ...alpha, sessions: alpha.sessions.map(s => s.id === 'thread-119' ? { ...s, updatedAt: now + 1 } : s) }, value.projects[1]] }
+  rerender(<Dashboard snapshot={next} now={now} />)
+  expect(container.querySelectorAll('[data-session-id]')).toHaveLength(100)
+  expect(container.querySelector('[data-session-id="thread-119"]')).toBeTruthy()
 }, 15_000)
 it.each(['classic', 'islands'] as const)('marks a project read from its header in %s view, including hidden threads but not other projects', design => {
   localStorage.setItem('threaddeck:design', JSON.stringify(design))

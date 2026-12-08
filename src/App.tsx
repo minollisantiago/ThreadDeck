@@ -18,7 +18,6 @@ import { ProjectCreateButton } from './components/project-create-button'
 import { ProjectActivity } from './components/project-activity'
 import { SessionRow } from './components/session-row'
 import { ProjectCollapse } from './components/project-collapse'
-import { PagedList } from './components/paged-list'
 import { StatePanels } from './components/state-panels'
 import { useAppearance } from './hooks/use-appearance'
 import { useSnapshot } from './hooks/use-snapshot'
@@ -37,6 +36,7 @@ import { ScheduleSidebar } from './schedules/sidebar'
 import { WorkspaceSectionsContext, WorkspaceTabs } from './chat/sections'
 import { ProposalSidebar } from './proposals/sidebar'
 import { isGrouping, projectOrder, sessionOrder, stateGroups, visibleProjects, workingCount, type Filter, type Grouping } from './lib/view'
+import { allThreadWindow } from './lib/thread-window'
 
 const emptyProjects: Project[] = []
 
@@ -45,15 +45,15 @@ function saved<T>(key: string, fallback: T, validate: (value: unknown) => value 
 }
 function persist(key: string, value: unknown) { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* preferences are optional */ } }
 
-function ProjectPanel({ project, collapsed, toggle, verified, now, unread, markRead, markUnread, markProjectRead, scope }: {
-  project: Project; collapsed: boolean; toggle: () => void; verified: boolean; now: number; unread: ReadonlySet<string>; markRead: (session: Session) => void; markUnread: (session: Session) => void; markProjectRead: (projectId: string) => void; scope: string
+function ProjectPanel({ project, rows, collapsed, toggle, verified, now, unread, markRead, markUnread, markProjectRead }: {
+  project: Project; rows: Session[]; collapsed: boolean; toggle: () => void; verified: boolean; now: number; unread: ReadonlySet<string>; markRead: (session: Session) => void; markUnread: (session: Session) => void; markProjectRead: (projectId: string) => void
 }) {
   const working = workingCount(project.sessions)
   const attention = project.sessions.filter(s => isAttention(s.status)).length
   const unreadCount = project.sessions.filter(s => unread.has(s.id)).length
   const pins = useContext(PinnedSessions)
   const selectedSession = useContext(SelectedSession)
-  const ordered = useMemo(() => collapsed ? [] : sessionOrder(project.sessions, verified, unread, pins?.pinned), [collapsed, project.sessions, verified, unread, pins?.pinned])
+  const ordered = useMemo(() => collapsed ? [] : sessionOrder(rows, verified, unread, pins?.pinned), [collapsed, rows, verified, unread, pins?.pinned])
   const active = unreadCount > 0 || verified && project.sessions.some(isActive) || project.sessions.some(session => pins?.pinned.has(session.id) || session.id === selectedSession)
   return <section className={`project-panel ${active ? 'project-active' : ''}`} aria-labelledby={`heading-${project.id}`}>
     <div className="project-heading" data-connected={!collapsed && project.sessions.length > 0}>
@@ -73,7 +73,7 @@ function ProjectPanel({ project, collapsed, toggle, verified, now, unread, markR
     </div>
     <ProjectCollapse id={`sessions-${project.id}`} collapsed={collapsed}>
       <div className="project-sessions">
-        {project.sessions.length ? <PagedList key={scope} items={ordered} itemKey={session => session.id} selectedKey={selectedSession} label={`threads in ${project.name}`}>{session => <SessionRow session={session} verified={verified} now={now} unread={unread.has(session.id)} markRead={markRead} markUnread={markUnread} />}</PagedList>
+        {project.sessions.length ? ordered.map(session => <SessionRow key={session.id} session={session} verified={verified} now={now} unread={unread.has(session.id)} markRead={markRead} markUnread={markUnread} />)
           : <p className="project-empty">No recent Discord sessions.</p>}
       </div>
     </ProjectCollapse>
@@ -150,9 +150,9 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   // Only Recent depends on the clock; other tabs should not re-sort on each tick.
   const recentNow = filter === 'recent' ? now : 0
   const shown = useMemo(() => projectOrder(visibleProjects(projects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later), verified, unread), [projects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later])
-  const groups = useMemo(() => grouping === 'state' ? stateGroups(shown, verified, unread, pins.pinned) : [], [grouping, shown, verified, unread, pins.pinned])
-  const scope = JSON.stringify([filter, query])
-  const listOrder = useMemo(() => grouping === 'state' ? groups.flatMap(group => [group.id, ...group.threads.map(({ session }) => session.id)]).join(',') : shown.flatMap(project => [project.id, ...(collapsed[project.id] ? [] : sessionOrder(project.sessions, verified, unread, pins.pinned).map(session => session.id))]).join(','), [grouping, groups, shown, collapsed, verified, unread, pins.pinned])
+  const windows = useMemo(() => new Map(shown.map(project => [project.id, filter === 'all' ? allThreadWindow(project.sessions, pins.pinned, later.later) : project.sessions])), [shown, filter, pins.pinned, later.later])
+  const groups = useMemo(() => grouping === 'state' ? stateGroups(shown.map(project => ({ ...project, sessions: windows.get(project.id)! })), verified, unread, pins.pinned) : [], [grouping, shown, windows, verified, unread, pins.pinned])
+  const listOrder = useMemo(() => grouping === 'state' ? groups.flatMap(group => [group.id, ...group.threads.map(({ session }) => session.id)]).join(',') : shown.flatMap(project => [project.id, ...(collapsed[project.id] ? [] : sessionOrder(windows.get(project.id)!, verified, unread, pins.pinned).map(session => session.id))]).join(','), [grouping, groups, shown, windows, collapsed, verified, unread, pins.pinned])
   useThreadListMotion(results, `${grouping}:${filter}:${query}:${listOrder}`)
   const narrowed = query.trim().length > 0 || filter !== 'all' && filter !== 'active'
   const isProjectCollapsed = (project: Project) => collapsed[project.id] ?? (narrowed ? false : !project.sessions.some(s => unread.has(s.id) || pins.pinned.has(s.id) || s.id === selectedSession || verified && isActive(s)))
@@ -203,11 +203,11 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       <ConnectionNotice visible={!verified && !loading} hasSnapshot={Boolean(snapshot?.lastSuccessAt)} />
       <div className="section-caption"><span>{grouping === 'project' ? 'PROJECTS' : 'STATES'} <span className="caption-count">{(grouping === 'project' ? shown.length : groups.length).toString().padStart(2, '0')}</span></span><ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} allProjectsCollapsed={allProjectsCollapsed} toggleProjects={toggleProjects} projectControls={shown.length ? 'thread-projects' : ''} /></div>
       <div className="project-list" id="thread-projects" ref={results}>
-        {grouping === 'state' && <StatePanels key={scope} groups={groups} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} graphical={false} />}
-        {grouping === 'project' && <PagedList key={scope} items={shown} itemKey={project => project.id} selectedKey={selectedProject} label="projects">{project => {
+        {grouping === 'state' && <StatePanels groups={groups} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} graphical={false} />}
+        {grouping === 'project' && shown.map(project => {
           const isCollapsed = isProjectCollapsed(project)
-          return <ProjectPanel project={project} scope={scope} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} markProjectRead={markProjectRead} collapsed={isCollapsed} toggle={() => setCollapsed(previous => ({ ...previous, [project.id]: !isCollapsed }))} />
-        }}</PagedList>}
+          return <ProjectPanel key={project.id} project={project} rows={windows.get(project.id)!} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} markProjectRead={markProjectRead} collapsed={isCollapsed} toggle={() => setCollapsed(previous => ({ ...previous, [project.id]: !isCollapsed }))} />
+        })}
         {shown.length === 0 && <div className="empty-state"><BrandLogo /><h2>{loading ? 'Finding your conversations…' : narrowed ? 'No matching sessions' : filter === 'active' && projects.length > 0 ? 'No active sessions' : 'No projects to show yet'}</h2><p>{loading ? 'Connecting to Kimaki and OpenCode on this machine.' : narrowed ? 'Try another search or switch back to all sessions.' : filter === 'active' && projects.length > 0 ? 'Idle sessions are hidden. Choose All sessions to see them.' : 'Your registered Kimaki projects will appear here.'}</p>{(narrowed || filter === 'active' && projects.length > 0) && <Button className="empty-state-action" onClick={() => { setQuery(''); setFilter('all') }}>{narrowed ? 'Clear filters' : 'Show all sessions'}</Button>}</div>}
       </div>
     </main></>}

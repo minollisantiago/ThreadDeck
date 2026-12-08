@@ -1,11 +1,11 @@
 import path from 'node:path'
-import { reconciliationIntervalMs } from '../shared/update-timing.ts'
+import { inventoryReconciliationIntervalMs, reconciliationIntervalMs } from '../shared/update-timing.ts'
 import type { Project, Session, Snapshot } from '../shared/model.ts'
-import type { Connection, RawSession, Registration, Source } from './source.ts'
+import type { Connection, RawSession, Registration, Source, SourceEvent } from './source.ts'
 
 function relevantEvent(type: string) {
   return type.startsWith('form.') || type.startsWith('permission.')
-    || /^session\.(created|deleted|forked|moved|renamed|metadata\.updated|model\.selected|agent\.selected|status|idle|execution\.(started|succeeded|failed|interrupted))$/.test(type)
+    || /^session\.(created|deleted|forked|moved|renamed|archived|unarchived|metadata\.updated|model\.selected|agent\.selected|status|idle|execution\.(started|succeeded|failed|interrupted))$/.test(type)
 }
 
 // Limit simultaneous requests without dropping active sessions from the result.
@@ -22,15 +22,20 @@ async function mapLimit<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<
   return result
 }
 
-export function projectFor(session: RawSession, projects: Registration[]) {
-  const channel = session.metadata?.kimaki?.channelId
-  if (channel) return projects.find(p => p.channelId === channel)
-  const directory = path.resolve(session.location.directory)
-  return [...projects].sort((a, b) => b.directory.length - a.directory.length).find(p => {
-    const root = path.resolve(p.directory)
-    return directory === root || directory.startsWith(root + path.sep)
-  })
+function projectResolver(projects: Registration[]) {
+  const channels = new Map(projects.map(project => [project.channelId, project]))
+  const roots = projects.map(project => ({ project, root: path.resolve(project.directory) })).sort((a, b) => b.root.length - a.root.length)
+  const directories = new Map<string, Registration | undefined>()
+  return (session: RawSession) => {
+    const channel = session.metadata?.kimaki?.channelId
+    if (channel) return channels.get(channel)
+    const directory = path.resolve(session.location.directory)
+    if (!directories.has(directory)) directories.set(directory, roots.find(({ root }) => directory === root || directory.startsWith(root + path.sep))?.project)
+    return directories.get(directory)
+  }
 }
+
+export function projectFor(session: RawSession, projects: Registration[]) { return projectResolver(projects)(session) }
 
 export function groupSessions(
   registrations: Registration[], sessions: RawSession[], active: Set<string>,
@@ -39,6 +44,8 @@ export function groupSessions(
   const groups = registrations.map(p => ({
     id: p.channelId, name: path.basename(p.directory), directory: p.directory, sessions: [] as Session[],
   }))
+  const resolveProject = projectResolver(registrations)
+  const groupsById = new Map(groups.map(group => [group.id, group]))
   const byId = new Map(sessions.map(s => [s.id, s]))
   const threads = new Map<string, { session: RawSession; agents: Set<string>; input: boolean; permission: boolean }>()
   function owner(raw: RawSession) {
@@ -65,8 +72,8 @@ export function groupSessions(
   }
   for (const { session: raw, agents, input, permission } of threads.values()) {
     if (raw.time.archived && !agents.size) continue
-    const project = projectFor(raw, registrations)
-    const group = groups.find(p => p.id === project?.channelId)
+    const project = resolveProject(raw)
+    const group = project && groupsById.get(project.channelId)
     if (!group || !project) continue
     group.sessions.push({
       id: raw.id, projectId: group.id, title: raw.title || 'Untitled session',
@@ -79,7 +86,7 @@ export function groupSessions(
   }
   // Stable by creation ID, not continually changing activity timestamps.
   for (const group of groups) group.sessions.sort((a, b) => b.id.localeCompare(a.id))
-  return groups.sort((a, b) => a.name.localeCompare(b.name))
+  return groups.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 }
 
 export class Monitor {
@@ -87,14 +94,19 @@ export class Monitor {
   private stopWatching: (() => void) | undefined
   private registrations: Registration[] = []
   private registrationTime = -Infinity
-  private recent: RawSession[] = []
+  private inventory = new Map<string, RawSession>()
   private recentTime = -Infinity
+  private changed = new Set<string>()
+  private deleted = new Set<string>()
+  private activeIds = new Set<string>()
+  private attention = new Map<string, { checkedAt: number; input: string[]; permission: string[] }>()
   private limited = false
   private links = new Map<string, string>()
   private guilds = new Map<string, { guildId: string | null; checkedAt: number }>()
   private endpoint: Connection | undefined
   private responses = new Map<string, { updatedAt: number; responseAt: number | null }>()
   private pending: Promise<Snapshot> | undefined
+  private fullRequested = false
   private snapshot: Snapshot = {
     projects: [], health: 'disconnected', checkedAt: 0, lastSuccessAt: null,
     attentionAvailable: false, inventoryLimited: false, message: 'Connecting to local services…',
@@ -128,7 +140,7 @@ export class Monitor {
       running = false
       if (dirty) schedule()
     }
-    const reconcile = setInterval(() => schedule(true), reconciliationIntervalMs)
+    const reconcile = setInterval(() => schedule(), reconciliationIntervalMs)
     const watch = async () => {
       let backoff = 1_000
       while (!controller.signal.aborted) {
@@ -136,7 +148,7 @@ export class Monitor {
           for await (const event of this.source.events(controller.signal)) {
             if (controller.signal.aborted) break
             if (event.type === 'server.connected') { backoff = 1_000; schedule(true) }
-            else if (relevantEvent(event.type)) schedule(true)
+            else if (relevantEvent(event.type)) schedule(this.invalidate(event))
           }
         } catch { /* Rediscover the service and credentials on the next attempt. */ }
         if (controller.signal.aborted) break
@@ -162,8 +174,24 @@ export class Monitor {
 
   stop() { this.stopWatching?.(); this.stopWatching = undefined }
 
+  // Return true only when the event cannot be reconciled by session identity.
+  private invalidate(event: SourceEvent) {
+    const id = event.data?.sessionID
+    if (!id) return true
+    if (event.type === 'session.deleted') { this.changed.delete(id); this.deleted.add(id) }
+    else { this.deleted.delete(id); this.changed.add(id) }
+    return false
+  }
+
   refresh(full = false): Promise<Snapshot> {
-    if (this.pending) return this.pending
+    if (this.pending) {
+      if (!full) return this.pending
+      this.fullRequested = true
+      return this.pending.then(() => {
+        if (this.fullRequested) { this.fullRequested = false; return this.refresh(true) }
+        return this.pending ?? this.snapshot
+      })
+    }
     if (full) this.recentTime = -Infinity
     this.pending = this.update().then(snapshot => {
       for (const listener of this.listeners) listener(snapshot)
@@ -172,8 +200,17 @@ export class Monitor {
     return this.pending
   }
 
+  refreshSession(id: string) {
+    this.changed.add(id)
+    return this.pending ? this.pending.then(() => this.refresh()) : this.refresh()
+  }
+
   private async update(): Promise<Snapshot> {
     const now = this.clock()
+    // Swap queues before awaiting: events during this refresh belong to the next
+    // pass, and must not be cleared when this pass publishes its snapshot.
+    const changed = this.changed, deleted = this.deleted
+    this.changed = new Set(); this.deleted = new Set()
     try {
       if (now - this.registrationTime >= 60_000) {
         this.registrations = await this.source.projects()
@@ -182,9 +219,17 @@ export class Monitor {
       // Re-discover on each refresh so service restarts and rotated credentials recover.
       this.endpoint = await this.source.connect()
       const activeIds = await this.endpoint.active()
-      if (now - this.recentTime >= 30_000) {
+      const resolveProject = projectResolver(this.registrations)
+      const changedDirectories = new Set([...changed, ...deleted, ...this.activeIds, ...activeIds].flatMap(id => {
+        const row = this.inventory.get(id)
+        return row ? [row.location.directory] : []
+      }))
+      if (now - this.recentTime >= inventoryReconciliationIntervalMs) {
         const page = await this.endpoint.recent()
-        this.recent = page.sessions; this.limited = page.limited; this.recentTime = now
+        // Only complete sweeps may remove entries. Bounded/legacy sources can
+        // augment the index, but omission must never be interpreted as deletion.
+        this.inventory = new Map([...(page.limited ? this.inventory.values() : []), ...page.sessions].map(row => [row.id, row]))
+        this.limited = page.limited; this.recentTime = now
         if (this.source.threads) {
           try { this.links = new Map((await this.source.threads()).map(row => [row.sessionId, row.threadId])) }
           catch { this.limited = true } // Retain known links; metadata-only discovery is incomplete for legacy sessions.
@@ -195,40 +240,60 @@ export class Monitor {
         const threadId = this.links.get(row.id)
         sessions.set(row.id, threadId ? { ...row, metadata: { ...row.metadata, kimaki: { ...row.metadata?.kimaki, threadId } } } : row)
       }
-      for (const row of this.recent) remember(row)
-      const activeRows = await mapLimit(activeIds, id => this.endpoint!.get(id))
-      for (const row of activeRows) remember(row)
-      const relevant = new Set([...activeIds, ...[...sessions.values()].filter(s => s.metadata?.kimaki?.threadId).map(s => s.id)])
-      // Fetch missing ancestors so delegated work lights up the parent thread too.
+      for (const row of this.inventory.values()) if (!deleted.has(row.id)) remember(row)
+      // Refresh running sessions, sessions that just settled, and explicit event
+      // targets. Historical idle rows are served from the metadata index.
+      const refreshIds = new Set([...activeIds, ...this.activeIds, ...changed])
+      for (const id of deleted) refreshIds.delete(id)
+      for (const { id, row } of await mapLimit([...refreshIds], async id => ({ id, row: await this.endpoint!.get(id) }))) {
+        if (!row) { sessions.delete(id); continue }
+        remember(row); changedDirectories.add(row.location.directory)
+      }
+      const relevant = new Set([...refreshIds, ...[...sessions.values()].filter(s => s.metadata?.kimaki?.threadId).map(s => s.id)])
+      // Refresh affected ancestors too: a finishing child can update the parent
+      // conversation's response timestamp even though the parent was not active.
+      const fetched = new Set(refreshIds)
+      const absent = new Set<string>(deleted)
       for (let depth = 0; depth < 12; depth++) {
         const missing = [...new Set([...relevant].flatMap(id => {
           const parent = sessions.get(id)?.parentID
-          return parent && !sessions.has(parent) ? [parent] : []
+          return parent && !absent.has(parent) && (!sessions.has(parent) || refreshIds.has(id) && !fetched.has(parent)) ? [parent] : []
         }))]
         if (!missing.length) break
-        for (const row of await mapLimit(missing, id => this.endpoint!.get(id))) {
-          remember(row); relevant.add(row.id)
+        for (const { id, row } of await mapLimit(missing, async id => ({ id, row: await this.endpoint!.get(id) }))) {
+          fetched.add(id)
+          if (!row) { absent.add(id); continue }
+          remember(row); relevant.add(row.id); refreshIds.add(row.id); changedDirectories.add(row.location.directory)
         }
       }
-      // Refresh linked rows between inventory sweeps (titles, outcomes and last update).
-      const linkedIds = [...sessions.values()].filter(s => s.metadata?.kimaki?.threadId && !activeIds.includes(s.id)).map(s => s.id)
-      for (const row of await mapLimit(linkedIds, id => this.endpoint!.get(id))) remember(row)
-
       const directories = [...new Set([...sessions.values()]
-        .filter(s => relevant.has(s.id) && projectFor(s, this.registrations))
+        .filter(s => relevant.has(s.id) && resolveProject(s))
         .map(s => s.location.directory))]
       const attention = await mapLimit(directories, async directory => {
-        try { return await this.endpoint!.attention(directory) } catch { return null }
+        const cached = this.attention.get(directory)
+        if (cached && now - cached.checkedAt < reconciliationIntervalMs && !changedDirectories.has(directory)) return cached
+        try {
+          const next = await this.endpoint!.attention(directory)
+          this.attention.set(directory, { ...next, checkedAt: now })
+          return next
+        } catch { return null }
       })
+      const visibleDirectories = new Set(directories)
+      for (const directory of this.attention.keys()) if (!visibleDirectories.has(directory)) this.attention.delete(directory)
       const inputs = new Set(attention.flatMap(a => a?.input ?? []))
       const permissions = new Set(attention.flatMap(a => a?.permission ?? []))
       // Some Kimaki registrations omit guildId. Resolve through the supported CLI,
       // once per project, rather than handing Discord credentials to the browser.
+      const examples = new Map<string, RawSession>()
+      for (const session of sessions.values()) {
+        const project = session.metadata?.kimaki?.threadId && resolveProject(session)
+        if (project && !examples.has(project.channelId)) examples.set(project.channelId, session)
+      }
       const registrations = await mapLimit(this.registrations, async project => {
         if (project.guildId) return project
         const cached = this.guilds.get(project.channelId)
         if (cached?.guildId || cached && now - cached.checkedAt < 60_000) return { ...project, guildId: cached.guildId }
-        const example = [...sessions.values()].find(s => s.metadata?.kimaki?.threadId && projectFor(s, [project]))
+        const example = examples.get(project.channelId)
         if (!example) return project
         let guildId: string | null = null
         try { guildId = await this.source.guild(example.id) } catch { /* links can recover on the next discovery */ }
@@ -236,14 +301,14 @@ export class Monitor {
         return { ...project, guildId }
       })
       const projects = groupSessions(registrations, [...sessions.values()], new Set(activeIds), inputs, permissions)
-      await mapLimit(projects.flatMap(p => p.sessions), async session => {
+      await mapLimit(projects.flatMap(project => project.sessions), async session => {
         if (session.agentCount > 0) return
         const cached = this.responses.get(session.id)
         if (cached?.updatedAt === session.updatedAt) { session.responseAt = cached.responseAt; return }
         try {
           session.responseAt = await this.endpoint!.response(session.id)
           this.responses.set(session.id, { updatedAt: session.updatedAt, responseAt: session.responseAt })
-        } catch { session.responseAt = cached?.responseAt ?? null } // Retry without losing live status.
+        } catch { session.responseAt = cached?.responseAt ?? null }
       })
       const visibleIds = new Set(projects.flatMap(p => p.sessions.map(s => s.id)))
       for (const id of this.responses.keys()) if (!visibleIds.has(id)) this.responses.delete(id)
@@ -252,8 +317,14 @@ export class Monitor {
         health: 'connected', checkedAt: this.clock(), lastSuccessAt: this.clock(),
         attentionAvailable: attention.every(Boolean), inventoryLimited: this.limited, message: null,
       }
-      this.recent = [...sessions.values()]
+      this.inventory = sessions
+      this.registrations = registrations
+      this.activeIds = new Set(activeIds)
     } catch {
+      // Do not lose invalidations on transient upstream errors. A later event
+      // for the same ID wins over the failed pass's older queued operation.
+      for (const id of changed) if (!this.deleted.has(id)) this.changed.add(id)
+      for (const id of deleted) if (!this.changed.has(id)) this.deleted.add(id)
       this.snapshot = {
         ...this.snapshot, health: this.snapshot.lastSuccessAt === null ? 'disconnected' : 'stale',
         checkedAt: this.clock(), message: 'Local source unavailable. Retrying automatically.',

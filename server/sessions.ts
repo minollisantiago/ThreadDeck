@@ -24,7 +24,7 @@ export async function renameSession(threadId: string, title: string) {
   if (typeof result !== 'object' || result === null || !('title' in result) || result.title !== title) throw new Error('Kimaki rename could not be confirmed')
 }
 
-export function sessionHandler(port: number, monitor: Pick<Monitor, 'read' | 'refresh'>, rename = renameSession) {
+export function sessionHandler(port: number, monitor: Pick<Monitor, 'read' | 'refresh'> & Partial<Pick<Monitor, 'refreshSession'>>, rename = renameSession) {
   return (request: IncomingMessage, response: ServerResponse) => {
     const match = /^\/api\/sessions\/([^/?]+)\/rename$/.exec(request.url || '')
     if (!match) return false
@@ -50,7 +50,7 @@ export function sessionHandler(port: number, monitor: Pick<Monitor, 'read' | 're
         return json(503, { error: 'Rename could not be confirmed. The session title may have changed, but Discord may not be synchronized. Check the current name before retrying.' })
       } finally {
         // Native rename writes OpenCode first; even failures can change its title.
-        await monitor.refresh(true).catch(() => {})
+        await (monitor.refreshSession ? monitor.refreshSession(match[1]) : monitor.refresh(true)).catch(() => {})
       }
       json(200, { title })
     })().catch(() => json(400, { error: 'Enter a single-line name of 1–100 characters.' }))

@@ -497,5 +497,3 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-i
   .conversation-search-message { margin-top: 18px; padding: 15px; }
   .conversation-search-excerpt { font-size: 11px; }
 }
-.paged-list-items { display: contents; }
-.paged-list-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; font-size: 12px; color: var(--muted); }

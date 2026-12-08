@@ -62,7 +62,10 @@ const server = createServer((request, response) => {
 server.listen(port, '127.0.0.1', () => console.log(`ThreadDeck listening on http://localhost:${port}`))
 monitor.start()
 search.start()
+let shuttingDown = false
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
+  if (shuttingDown) return
+  shuttingDown = true
   clearInterval(uploadCleanup)
   monitor.stop()
   void search.stop()

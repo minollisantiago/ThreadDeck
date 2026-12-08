@@ -2,8 +2,9 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useSnapshot } from './use-snapshot'
+import type { Snapshot } from '../../shared/model'
 
-const snapshot = { projects: [], health: 'connected', checkedAt: 123, lastSuccessAt: 123, attentionAvailable: true, inventoryLimited: false, message: null }
+const snapshot: Snapshot = { projects: [], health: 'connected', checkedAt: 123, lastSuccessAt: 123, attentionAvailable: true, inventoryLimited: false, message: null }
 class Stream extends EventTarget {
   static instances: Stream[] = []
   onerror: (() => void) | null = null

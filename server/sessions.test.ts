@@ -9,9 +9,9 @@ afterEach(async () => {
   vi.clearAllMocks()
   await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => server.close(() => resolve()))))
 })
-async function fixture() {
+async function fixture(targeted = false) {
   const snapshot: Snapshot = { projects: [{ id: 'p', name: 'Project', directory: '/project', sessions: [{ id: 'ses_test', projectId: 'p', threadId: '100000000000000001', guildId: null, title: 'Original', status: 'working', agentCount: 1, updatedAt: 1 }] }], health: 'connected', checkedAt: 1, lastSuccessAt: 1, attentionAvailable: true, inventoryLimited: false, message: null }
-  const monitor = { read: () => snapshot, refresh: vi.fn(async () => snapshot) }, rename = vi.fn(async (_id: string, _title: string) => {})
+  const monitor = { read: () => snapshot, refresh: vi.fn(async () => snapshot), refreshSession: targeted ? vi.fn(async (_id: string) => snapshot) : undefined }, rename = vi.fn(async (_id: string, _title: string) => {})
   const server = createServer(); servers.push(server)
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const port = (server.address() as AddressInfo).port
@@ -25,6 +25,12 @@ it('renames the linked working conversation and refreshes the shared inventory',
   expect((await post({ title: '  New name  ' })).status).toBe(200)
   expect(rename).toHaveBeenCalledExactlyOnceWith('100000000000000001', 'New name')
   expect(monitor.refresh).toHaveBeenCalledWith(true)
+})
+it('uses a targeted session refresh when available instead of rescanning all historical pages', async () => {
+  const { post, monitor } = await fixture(true)
+  expect((await post({ title: 'New name' })).status).toBe(200)
+  expect(monitor.refreshSession).toHaveBeenCalledExactlyOnceWith('ses_test')
+  expect(monitor.refresh).not.toHaveBeenCalled()
 })
 it.each(['', '   ', 'a'.repeat(101), 'two\nlines', '\0'])('rejects invalid name %j', async title => {
   const { post, rename } = await fixture()

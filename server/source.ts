@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { OpenCode } from '@opencode/client'
+import { isSessionNotFoundError, OpenCode } from '@opencode/client'
 import { Service } from '@opencode/client/service'
 import { z } from 'zod'
 import { sessionModelSchema } from '../shared/model.ts'
@@ -23,6 +23,8 @@ export const rawSessionSchema = z.object({
 })
 export type RawSession = z.infer<typeof rawSessionSchema>
 
+export type SourceEvent = { type: string; data?: { sessionID?: string; [key: string]: unknown } }
+
 const responseSchema = z.object({
   type: z.literal('assistant'), time: z.object({ completed: z.number() }),
   finish: z.enum(['stop', 'length']), error: z.unknown().optional(),
@@ -36,7 +38,7 @@ export function completedResponseAt(message: unknown) {
 }
 
 export interface Source {
-  events(signal: AbortSignal): AsyncIterable<{ type: string }>
+  events(signal: AbortSignal): AsyncIterable<SourceEvent>
   projects(): Promise<Registration[]>
   connect(): Promise<Connection>
   guild(sessionId: string): Promise<string | null>
@@ -45,7 +47,7 @@ export interface Source {
 export interface Connection {
   recent(): Promise<{ sessions: RawSession[]; limited: boolean }>
   active(): Promise<string[]>
-  get(id: string): Promise<RawSession>
+  get(id: string): Promise<RawSession | null>
   attention(directory: string): Promise<{ input: string[]; permission: string[] }>
   response(id: string): Promise<number | null>
 }
@@ -94,7 +96,8 @@ export const source: Source = {
         const sessions = new Map<string, RawSession>(), cursors = new Set<string>()
         let cursor: string | undefined
         do {
-          const page = await client.session.list({ limit: 300, order: 'desc', cursor }, options())
+          // A continuation cursor already contains its ordering.
+          const page = await client.session.list(cursor ? { limit: 300, cursor } : { limit: 300, order: 'desc' }, options())
           for (const session of z.array(rawSessionSchema).parse(page.data)) sessions.set(session.id, session)
           cursor = page.cursor.next ?? undefined
           if (cursor && cursors.has(cursor)) throw new Error('Repeated session inventory cursor')
@@ -103,7 +106,10 @@ export const source: Source = {
         return { sessions: [...sessions.values()], limited: false }
       },
       async active() { return Object.keys(await client.session.active(options())) },
-      async get(id) { return rawSessionSchema.parse(await client.session.get({ sessionID: id }, options())) },
+      async get(id) {
+        try { return rawSessionSchema.parse(await client.session.get({ sessionID: id }, options())) }
+        catch (error) { if (isSessionNotFoundError(error)) return null; throw error }
+      },
       async response(id) {
         const page = await client.message.list({ sessionID: id, type: 'assistant', order: 'desc', limit: 1 }, options())
         return completedResponseAt(page.data[0])
