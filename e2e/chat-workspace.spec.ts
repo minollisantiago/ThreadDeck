@@ -14,7 +14,7 @@ test('rounded workspace keeps its icon rail while the browser collapses and show
   await expect(rail).toHaveCSS('border-radius', '14px')
   await expect(sidebar).toHaveCSS('border-radius', '14px')
   const buttons = await rail.locator('.workspace-rail-bottom > button, .workspace-rail-bottom > .header-controls > button').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
-  expect(buttons).toEqual(['Switch to light mode', 'App controls', 'Open local app preview', 'Profile and preferences'])
+  expect(buttons).toEqual(['Plugins', 'Switch to light mode', 'App controls', 'Open local app preview', 'Profile and preferences'])
   await rail.getByRole('button', { name: 'Open local app preview', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-preview-opened', 'true')
   await expect(page.locator('.chat-pane-header .chat-thread-status')).toHaveText('Input requested')

@@ -43,6 +43,12 @@ with a lightweight Node.js backend. Node 24+ is required.
 
 ## Interface
 
+- **Plugins → Calendar** enables an optional, lazy-loaded agent-activity calendar.
+  Browse Sunday–Saturday or any 1–7-day range, inspect activity and open native
+  threads. It reuses an installed WeekTrace engine without changing its CLI or
+  scheduled reports. Agents can generate the same immutable app snapshots through
+  `npm run calendar`. See [Calendar setup, agent commands and plugin architecture](docs/calendar.md).
+
 - **Desktop local app preview (experimental):** the title bar's monitor button opens
   a separate Electron window for an already-running local app. Enter its port or
   loopback URL; existing dev-server HMR updates it as files change. Includes Reload,

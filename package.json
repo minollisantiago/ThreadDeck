@@ -21,6 +21,8 @@
     "prototype:proposals-sidebar": "node scripts/proposals-sidebar-prototype.mjs",
     "prototype:proposal-empty": "node scripts/proposal-empty-prototype.mjs",
     "proposals": "tsx scripts/proposals.ts",
+    "plugins": "tsx scripts/plugins.ts",
+    "calendar": "tsx scripts/calendar.ts",
     "prototype:schedules": "node scripts/schedules-prototype.mjs",
     "prototype:schedules-sidebar": "node scripts/schedules-sidebar-prototype.mjs",
     "test:desktop": "node --test scripts/desktop.test.mjs",

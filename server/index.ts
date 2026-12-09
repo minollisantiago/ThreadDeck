@@ -14,6 +14,8 @@ import { ProposalStore } from './proposal-store.ts'
 import { proposalHandler } from './proposals.ts'
 import { UploadStore } from './upload-store.ts'
 import { homedir } from 'node:os'
+import { createPluginHost } from './plugins/index.ts'
+import { pluginHandler } from './plugins/http.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const port = Number(process.env.PORT ?? 43127)
@@ -33,6 +35,8 @@ const sessions = sessionHandler(port, monitor)
 const schedules = scheduleHandler(port)
 const proposalStore = new ProposalStore()
 const proposals = proposalHandler(port, proposalStore, monitor)
+const pluginHost = createPluginHost()
+const plugins = pluginHandler(port, pluginHost)
 const vite = production ? null : await (await import('vite')).createServer({
   root, server: { middlewareMode: true, hmr: { port: port + 1, host: '127.0.0.1' } }, appType: 'spa',
 })
@@ -42,6 +46,7 @@ const server = createServer((request, response) => {
   if (sessions(request, response)) return
   if (schedules(request, response)) return
   if (proposals(request, response)) return
+  if (plugins(request, response)) return
   if (api(request, response)) return
   if (vite) { vite.middlewares(request, response); return }
   void (async () => {
@@ -72,5 +77,6 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
   clearInterval(uploadCleanup)
   monitor.stop()
   void search.stop()
+  void pluginHost.dispose()
   server.close(); server.closeAllConnections(); void vite?.close()
 })

@@ -1,0 +1,15 @@
+.plugin-document { padding: clamp(22px, 4vw, 48px); max-width: 960px; overflow: auto; }
+.plugin-document > h2 { font-size: 24px; line-height: 1.3; margin: 12px 0; letter-spacing: -.6px; }
+.plugin-document p { font-size: 13px; color: var(--muted); line-height: 1.7; }
+.plugin-kicker { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--accent-ink); letter-spacing: .07em; }
+.plugin-card { margin-top: 28px; border: 1px solid var(--rule); border-radius: 12px; padding: 22px; background: var(--surface); }
+.plugin-card-heading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.plugin-card-heading > svg { color: var(--accent-ink); }
+.plugin-card h3 { font-size: 16px; margin: 0 0 4px; }
+.plugin-card-heading span, .plugin-footnote { font-size: 11px; color: var(--muted); }
+.plugin-enable { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.plugin-enable input { width: 16px; height: 16px; accent-color: var(--accent); }
+.plugin-document .plugin-error { color: var(--text); padding: 12px; border: 1px solid var(--rule); border-radius: 8px; }
+.plugin-document a { text-decoration: underline; }
+.plugin-document :is(button, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.plugin-footnote { margin-top: 24px; }

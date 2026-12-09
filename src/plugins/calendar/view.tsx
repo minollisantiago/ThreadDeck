@@ -1,0 +1,94 @@
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { CalendarRange, ChevronLeft, ChevronRight, Copy, MessageSquare, RefreshCw, X } from 'lucide-react'
+import { calendarRequestSchema, currentWeek, dateInZone, shiftDate, type CalendarReport, type CalendarRequest, type CalendarSession } from '../../../shared/calendar'
+import type { Session } from '../../../shared/model'
+import { Button } from '../../components/ui/button'
+import type { PluginViewProps } from '../views'
+import { useCalendar } from './use-calendar'
+import './calendar.css'
+
+const selectionKey = 'threaddeck:plugin:calendar:selection'
+const hours = (value: number) => `${Math.floor(Math.round(value * 60) / 60)}h ${Math.round(value * 60) % 60}m`
+const compact = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+function initialRequest(timezone: string): CalendarRequest {
+  try { const saved = calendarRequestSchema.safeParse(JSON.parse(sessionStorage.getItem(selectionKey) || 'null')); if (saved.success) return saved.data } catch { /* Optional navigation state. */ }
+  return { ...currentWeek(timezone), timezone, projects: [] }
+}
+export function calendarConversation(session: CalendarSession, projects: PluginViewProps['projects']): Session | undefined {
+  const known = projects.flatMap(p => p.sessions).find(s => s.id === session.id || session.thread && s.threadId === session.thread && s.guildId === session.guild)
+  if (known) return known
+  const candidates = projects.filter(p => p.directory === (session.projectDirectory || session.directory))
+  if (candidates.length !== 1 || !session.thread || !/^\d{17,20}$/.test(session.thread)) return
+  return { id: session.id, title: session.title, projectId: candidates[0].id, threadId: session.thread, guildId: /^\d{17,20}$/.test(session.guild) ? session.guild : null, status: 'idle', updatedAt: 0, agentCount: 0 }
+}
+type Block = CalendarReport['data']['blocks'][number]
+function ActivityDetails({ session, block, report, projects, open, close }: { session: CalendarSession; block: Block; report: CalendarReport; projects: PluginViewProps['projects']; open: PluginViewProps['open']; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null), conversation = calendarConversation(session, projects)
+  const clock = new Intl.DateTimeFormat(undefined, { timeZone: report.data.timezone, dateStyle: 'medium', timeStyle: 'short' })
+  useLayoutEffect(() => {
+    const previous = document.activeElement, panel = dialog.current
+    panel?.showModal()
+    return () => { panel?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
+  }, [])
+  const discord = session.thread && /^\d{17,20}$/.test(session.thread) && /^\d{17,20}$/.test(session.guild) ? `https://discord.com/channels/${session.guild}/${session.thread}` : null
+  return <dialog ref={dialog} className="calendar-details" aria-labelledby="calendar-detail-title" onCancel={event => { event.preventDefault(); close() }}><header><div><span className="calendar-kicker">{session.project}</span><h2 id="calendar-detail-title">{session.title}</h2></div><Button variant="ghost" size="icon" aria-label="Close activity details" onClick={close}><X size={18} /></Button></header><div className="calendar-detail-body"><p>{clock.format(block.start)} – {clock.format(block.end)}<br />{report.data.timezone} · {block.duration ? hours(block.duration / 60) : 'Duration unknown'}</p><div className="calendar-detail-facts"><span>{session.models.join(', ') || 'Model unavailable'}</span><span>{session.status}</span><span>{block.usage?.recorded ? `${compact(block.usage.total)} event tokens${block.usage.missing ? ' · partial' : ''}` : 'Event tokens unavailable'}</span></div><h3>First recorded request</h3><p className="calendar-excerpt">{session.prompt}</p><h3>Recorded outcome</h3><p className="calendar-excerpt">{session.outcome}</p><h3>Confirmed commits</h3>{session.commits.length ? <ul>{session.commits.map(commit => <li key={commit.hash}><code>{commit.hash.slice(0, 7)}</code> {commit.subject}</li>)}</ul> : <p>No linked commits. This does not imply unfinished work.</p>}{session.possible.length > 0 && <p>{session.possible.length} repository/time-only matches are possible, not confirmed.</p>}<details><summary>Source details</summary><p>{session.directory}<br />{session.id}<br />Collected {new Date(report.generatedAt).toLocaleString()}</p><p>Outcomes describe retained evidence at the reporting cutoff, not a current completion audit.</p></details></div><footer>{conversation ? <Button onClick={() => { close(); open(conversation) }}><MessageSquare size={14} />Open thread</Button> : discord ? <a href={discord} target="_blank" rel="noreferrer">Open original Discord thread ↗</a> : <span>Conversation unavailable in the local inventory.</span>}<Button variant="outline" onClick={close}>Close</Button></footer></dialog>
+}
+
+export default function CalendarView({ projects, open, timezone }: PluginViewProps) {
+  const [request, setRequest] = useState(() => initialRequest(timezone))
+  const [form, setForm] = useState(request), [formError, setFormError] = useState('')
+  const [savedId, setSavedId] = useState(() => new URLSearchParams(window.location.search).get('calendar-report'))
+  const state = useCalendar(request, savedId), report = state.report
+  const [project, setProject] = useState(''), [selected, setSelected] = useState<Block | null>(null)
+  const [copied, setCopied] = useState(''), [now, setNow] = useState(Date.now)
+  const scroll = useRef<HTMLDivElement>(null)
+  useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(timer) }, [])
+  useEffect(() => { try { sessionStorage.setItem(selectionKey, JSON.stringify(request)) } catch { /* Optional navigation state. */ } }, [request])
+  useEffect(() => { setSelected(null); setProject(''); setCopied('') }, [report?.id])
+  useEffect(() => { if (savedId && report) setForm(report.request) }, [savedId, report?.id])
+  useLayoutEffect(() => {
+    const element = scroll.current
+    if (!element || !report) return
+    const key = `threaddeck:calendar-scroll:${report.request.from}:${report.request.to}`
+    try { element.scrollTop = Number(sessionStorage.getItem(key) || 7 * 52) } catch { element.scrollTop = 7 * 52 }
+    const remember = () => { try { sessionStorage.setItem(key, String(element.scrollTop)) } catch { /* Optional scroll state. */ } }
+    element.addEventListener('scroll', remember)
+    return () => element.removeEventListener('scroll', remember)
+  }, [report?.id])
+  function browse(value: CalendarRequest) {
+    setRequest(value); setForm(value); setFormError(''); setSavedId(null)
+    const url = new URL(window.location.href); url.searchParams.delete('calendar-report'); window.history.replaceState(null, '', url)
+  }
+  function apply(event: React.FormEvent) {
+    event.preventDefault()
+    const parsed = calendarRequestSchema.safeParse(form)
+    if (!parsed.success) { setFormError(parsed.error.issues.map(issue => issue.message).join('; ')); return }
+    browse(parsed.data)
+  }
+  const data = report?.data, displayZone = data?.timezone || request.timezone, today = dateInZone(displayZone, now)
+  const sessions = new Map(data?.sessions.map(session => [session.id, session]) || [])
+  const shown = data?.blocks.filter(block => !project || sessions.get(block.session)?.projectDirectory === project || sessions.get(block.session)?.directory === project) || []
+  const chosenProject = data?.projects.find(p => p.directory === project)
+  const activeSession = selected && sessions.get(selected.session)
+  const dateLabel = (date: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T12:00:00Z`))
+  const clock = new Intl.DateTimeFormat(undefined, { timeZone: displayZone, hour: '2-digit', minute: '2-digit' })
+  const range = report?.request || request
+  return <main className="chat-pane calendar-pane"><header className="chat-pane-header"><div><span className="chat-channel-name"><CalendarRange size={13} />AGENT ACTIVITY</span><strong className="chat-thread-title">Calendar</strong></div><Button variant="ghost" size="icon" aria-label="Refresh calendar" disabled={state.refreshing || Boolean(savedId)} onClick={state.refresh}><RefreshCw size={15} /></Button></header>
+    <div className="calendar-toolbar"><div className="calendar-week-nav"><Button variant="ghost" size="icon" aria-label="Previous week" onClick={() => browse({ ...range, from: shiftDate(range.from, -7), to: shiftDate(range.to, -7) })}><ChevronLeft size={16} /></Button><Button variant="outline" onClick={() => browse({ ...range, ...currentWeek(displayZone), timezone: displayZone })}>This week</Button><Button variant="ghost" size="icon" aria-label="Next week" onClick={() => browse({ ...range, from: shiftDate(range.from, 7), to: shiftDate(range.to, 7) })}><ChevronRight size={16} /></Button><strong>{dateLabel(range.from)} – {dateLabel(range.to)}</strong></div><label className="calendar-project-filter"><span className="sr-only">Filter calendar project</span><select aria-label="Filter calendar project" value={project} onChange={event => setProject(event.target.value)}><option value="">All report projects</option>{data?.projects.map(p => <option key={p.directory} value={p.directory}>{p.name}</option>)}</select></label></div>
+    <details className="calendar-range-picker"><summary>Dates and reporting timezone</summary><form onSubmit={apply}><label>From<input type="date" required value={form.from} aria-invalid={Boolean(formError)} aria-describedby="calendar-range-help calendar-range-error" onChange={event => setForm({ ...form, from: event.target.value })} /></label><label>To<input type="date" required value={form.to} aria-invalid={Boolean(formError)} aria-describedby="calendar-range-help calendar-range-error" onChange={event => setForm({ ...form, to: event.target.value })} /></label><label>Reporting timezone<input required value={form.timezone} aria-invalid={Boolean(formError)} aria-describedby="calendar-range-help calendar-range-error" onChange={event => setForm({ ...form, timezone: event.target.value })} /></label><Button variant="outline" type="submit">Show range</Button><p id="calendar-range-help">1–7 inclusive calendar days. Default week: Sunday–Saturday.</p><p id="calendar-range-error" role={formError ? 'alert' : undefined}>{formError}</p></form></details>
+    <div className="calendar-status" role="status">{state.loading ? 'Loading calendar…' : state.refreshing ? 'Collecting activity… You can keep using conversations.' : report ? `${displayZone} · Updated ${new Date(report.generatedAt).toLocaleString()}${savedId ? ' · Saved snapshot' : ''}` : 'No cached report yet.'}{savedId && <span> · Use This week or choose dates to return to browsing.</span>}</div>
+    {state.error && <div className="calendar-error" role="alert">{state.error} {report && 'Showing the last collected report.'}<Button variant="outline" disabled={state.refreshing || Boolean(savedId)} onClick={state.refresh}>Retry</Button></div>}
+    {data && report && <div className="calendar-body"><section className="calendar-schedule" aria-label="Recorded activity calendar"><div className="calendar-scroll" ref={scroll} tabIndex={0} aria-label="Scrollable activity timeline"><div className="calendar-grid" style={{ '--calendar-days': data.dates.length } as CSSProperties}><div className="calendar-time-heading" />{data.dates.map((date, index) => {
+      const day = dateInZone(displayZone, date), weekday = new Intl.DateTimeFormat(undefined, { timeZone: displayZone, weekday: 'short' }).format(date)
+      const activity = project ? `${new Set(shown.filter(block => block.day === index).map(block => block.session)).size} sessions` : hours(data.daily[index])
+      return <div className="calendar-day-heading" data-today={day === today} key={day}><span>{weekday} {new Intl.DateTimeFormat(undefined, { timeZone: displayZone, day: 'numeric' }).format(date)}</span><small>{day === today ? 'Today' : day > today ? 'Upcoming' : activity}</small></div>
+    })}<div className="calendar-hours">{Array.from({ length: 24 }, (_, hour) => <span key={hour}>{String(hour).padStart(2, '0')}:00</span>)}</div>{data.dates.map((date, day) => <div className="calendar-day-column" key={date} aria-label={dateInZone(displayZone, date)}>{shown.filter(block => block.day === day).map((block, index) => {
+      const session = sessions.get(block.session)
+      if (!session) return null
+      return <button className="calendar-block" key={`${block.session}:${block.start}:${index}`} style={{ top: block.minute / 60 * 52, height: Math.max(28, block.duration) / 60 * 52, left: `calc(${block.lane / block.lanes * 100}% + 2px)`, width: `calc(${100 / block.lanes}% - 4px)`, '--project-color': session.color } as CSSProperties} aria-label={`${session.title}, ${clock.format(block.start)} to ${clock.format(block.end)}, ${session.project}`} onClick={() => setSelected(block)}><strong>{session.title}</strong><span>{clock.format(block.start)} · {session.project}</span>{block.duration > 90 && <small>{block.usage?.recorded ? `${compact(block.usage.total)} tokens` : 'Tokens unavailable'}</small>}</button>
+    })}</div>)}</div></div>{shown.length === 0 && <p className="calendar-no-activity">No recorded activity in this selection. Check coverage before interpreting this as an empty period.</p>}</section>
+      <aside className="calendar-summary" aria-label="Activity report summary"><section><span className="calendar-kicker">ESTIMATED SESSION ACTIVITY</span><strong className="calendar-total">{hours(chosenProject?.hours ?? data.hours)}</strong><p>{chosenProject ? chosenProject.name : 'Parallel intervals counted once.'} Agent-session estimates, not human working hours.</p></section><section><h2>Projects</h2>{data.projects.map(p => <button className="calendar-project-row" key={p.directory} aria-pressed={project === p.directory} onClick={() => setProject(project === p.directory ? '' : p.directory)}><span><i style={{ background: p.color }} />{p.name}</span><strong>{hours(p.hours)}</strong></button>)}</section><section><h2>Recorded tokens</h2><strong>{(chosenProject?.usage || data.usage)?.recorded ? compact((chosenProject?.usage || data.usage)!.total) : 'Unavailable'}</strong><p>{(chosenProject?.usage || data.usage)?.missing ? 'Partial recorded usage. Some calls have no token counts.' : 'Provider-reported model-call usage, including repeated context.'}</p></section><section><h2>Report notes</h2>{data.summary.lines.map((line, index) => <p key={index}>{line}</p>)}</section><section><details><summary>Coverage and method</summary>{data.notes.map((note, index) => <p key={index}>{note}</p>)}<p>{data.method}</p></details></section><section><Button variant="outline" onClick={async () => { try { const url = new URL(window.location.origin); url.searchParams.set('calendar-report', report.id); await navigator.clipboard.writeText(url.href); setCopied('Report link copied. Opens this exact local snapshot.') } catch { setCopied('Could not copy the report link.') } }}><Copy size={13} />Copy report link</Button><p role="status">{copied}</p></section></aside></div>}
+    {!report && !state.loading && <div className="calendar-empty"><CalendarRange size={32} /><h2>{state.refreshing ? 'Building your calendar' : 'Your activity, week by week'}</h2><p>{state.refreshing ? 'Reading retained sessions and Git evidence. This runs separately from chat and does not call a model.' : 'Refresh to collect activity for this range. Existing WeekTrace commands and scheduled reports remain unchanged.'}</p></div>}
+    {selected && activeSession && report && <ActivityDetails session={activeSession} block={selected} report={report} projects={projects} open={open} close={() => setSelected(null)} />}
+  </main>
+}

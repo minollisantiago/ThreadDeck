@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
+import type { PluginId } from '../../shared/plugins'
 
-export type WorkspaceSection = 'threads' | 'schedules' | 'proposals'
+export type WorkspaceSection = 'threads' | 'schedules' | 'proposals' | 'plugins' | `plugin:${PluginId}`
 export type WorkspaceSections = { section: WorkspaceSection; setSection: (value: WorkspaceSection) => void }
 export const WorkspaceSectionsContext = createContext<WorkspaceSections | null>(null)
 export function WorkspaceTabs() {
