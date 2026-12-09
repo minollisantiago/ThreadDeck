@@ -22,6 +22,10 @@ export function ConversationSearch({ close, onSelect, titleSearch }: { close: ()
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState(0)
   const [revision, setRevision] = useState(0)
+  const [unavailable, setUnavailable] = useState(false)
+  function openResult(hit: SearchHit) {
+    setUnavailable(onSelect?.(hit) === false)
+  }
   useEffect(() => {
     const previous = document.activeElement
     if (dialog.current?.showModal) dialog.current.showModal()
@@ -31,7 +35,7 @@ export function ConversationSearch({ close, onSelect, titleSearch }: { close: ()
   }, [])
   useEffect(() => {
     const controller = new AbortController()
-    setLoading(true); setSelected(0); setError(false)
+    setLoading(true); setSelected(0); setError(false); setUnavailable(false)
     const timer = setTimeout(() => {
       void fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal })
         .then(async response => {
@@ -66,19 +70,20 @@ export function ConversationSearch({ close, onSelect, titleSearch }: { close: ()
     }
     if (event.key === 'Enter' && event.target === input.current) {
       event.preventDefault()
-      if (!loading) list.current?.querySelector<HTMLAnchorElement>(`[data-index="${selected}"] a`)?.click()
+      if (!loading) list.current?.querySelector<HTMLElement>(`[data-index="${selected}"] button, [data-index="${selected}"] a`)?.click()
     }
   }}>
     <div className="conversation-search-heading"><h2 id="conversation-search-title">Search conversations</h2><button aria-label="Close conversation search" onClick={close}><X /></button></div>
     <div className="conversation-search-input"><Search aria-hidden="true" /><input ref={input} aria-label="Search conversation history" placeholder="Remember a phrase, topic, or thread title…" value={query} onChange={event => setQuery(event.target.value)} aria-controls="conversation-search-results" /><kbd>Esc</kbd></div>
     <p className="conversation-search-status" role="status">{error ? 'Search unavailable. Retrying…' : loading ? 'Searching…' : `${data?.indexed ?? 0} conversations indexed · ${query.trim() ? `${hits.length} results` : 'Recent conversations'}`}{data?.indexing ? ' · Indexing history…' : ''}</p>
     {data?.error && <p className="conversation-search-status" role="alert">{data.error}</p>}
+    {unavailable && <p className="conversation-search-status" role="alert">This thread’s project is unavailable or ambiguous. Choose another thread.</p>}
     <div className="conversation-search-results" id="conversation-search-results" ref={list} aria-busy={loading}>
       {hits.map((hit, index) => {
         const links = discordLinks(hit)
         return <article key={hit.id} data-index={index} data-selected={selected === index} onMouseMove={() => setSelected(index)} onFocus={() => setSelected(index)} onClick={() => setSelected(index)}>
           <p className="conversation-search-meta"><span>{hit.project}</span><span aria-hidden="true">·</span><time dateTime={new Date(hit.updatedAt).toISOString()}>{new Date(hit.updatedAt).toLocaleDateString()}</time></p>
-          <div className="conversation-search-result-title">{links ? <a href={links.app} onClick={event => { if (onSelect && !event.ctrlKey && !event.metaKey && !event.shiftKey && onSelect(hit)) event.preventDefault() }}><Highlight text={hit.title} query={resultQuery} /></a> : <strong><Highlight text={hit.title} query={resultQuery} /></strong>}{links && <a className="conversation-search-browser" href={links.browser} target="_blank" rel="noreferrer" aria-label={`Open ${hit.title} in browser`}>↗</a>}</div>
+          <div className="conversation-search-result-title">{onSelect ? <button type="button" className="conversation-search-open" onClick={() => openResult(hit)}><Highlight text={hit.title} query={resultQuery} /></button> : links ? <a href={links.app}><Highlight text={hit.title} query={resultQuery} /></a> : <strong><Highlight text={hit.title} query={resultQuery} /></strong>}{!onSelect && links && <a className="conversation-search-browser" href={links.browser} target="_blank" rel="noreferrer" aria-label={`Open ${hit.title} in browser`}>↗</a>}</div>
           {selected === index && hit.excerpt && <div className="conversation-search-message"><p className="conversation-search-message-label">From the conversation</p><p className="conversation-search-excerpt"><Highlight text={hit.excerpt} query={resultQuery} /></p></div>}
         </article>
       })}

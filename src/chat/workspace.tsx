@@ -275,10 +275,10 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {newThread && <SessionFinder initialNewThread currentProject={target?.project} sessions={sessions} projects={projects} select={open} create={start} close={() => setNewThread(false)} history={() => {}} />}
     {discovering && <ProjectDiscovery close={() => setDiscovering(false)} create={start} />}
     {historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} titleSearch={find} onSelect={hit => {
-      const known = sessions.find(session => session.id === hit.id)
+      const known = sessions.find(session => session.id === hit.id || session.threadId === hit.threadId)
       if (known) { open(known); return true }
       const candidates = projects.filter(project => project.name === hit.project)
-      if (candidates.length !== 1) return false // Preserve the existing Discord fallback when project names are ambiguous.
+      if (candidates.length !== 1) return false // Keep unavailable or ambiguous results inside the app too.
       open({ id: hit.id, threadId: hit.threadId, guildId: hit.guildId, title: hit.title, projectId: candidates[0].id, updatedAt: hit.updatedAt, status: 'idle', agentCount: 0 }); return true
     }} />}
   </div></WorkspaceControls.Provider></SessionNavigation.Provider></SelectedSession.Provider></SchedulesContext.Provider></ProposalsContext.Provider></WorkspaceSectionsContext.Provider>
