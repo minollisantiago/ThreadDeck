@@ -40,6 +40,7 @@ export const calendarDataSchema = z.object({
   }).passthrough()),
   blocks: z.array(z.object({ session: z.string(), day: z.number().int().min(0).max(6), start: z.number(), end: z.number(), minute: z.number(), duration: z.number(), lane: z.number(), lanes: z.number(), usage: usage.optional() }).passthrough()),
   notes: z.array(z.string()), method: z.string(), usage: usage.optional(),
+  repositoryActivity: z.array(z.object({ directory: z.string(), days: z.array(z.object({ available: z.boolean(), commits: z.number().nonnegative() }).passthrough()) })).optional(),
   summary: z.object({ lines: z.array(z.string()), followups: z.array(z.object({ id: z.string(), text: z.string() })) }),
 }).passthrough()
 export const calendarReportSchema = z.object({
