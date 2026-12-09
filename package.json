@@ -26,6 +26,7 @@
     "test:desktop": "node --test scripts/desktop.test.mjs",
     "test:desktop:thread-window": "npm run build && node --test scripts/thread-window-smoke.test.mjs",
     "test:desktop:performance": "npm run build && node --test scripts/multi-window-performance.test.mjs",
+    "test:search:app": "npm run build && node --import tsx --test scripts/search-worker-app.test.mjs",
     "test:preview": "node --test scripts/app-preview.test.cjs",
     "test:preview:electron": "node --test scripts/app-preview-smoke.test.mjs",
     "dev": "tsx watch server/index.ts",

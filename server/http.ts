@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Monitor } from './monitor.ts'
-import type { ConversationSearch } from './search.ts'
+import type { SearchResponse } from '../shared/search.ts'
+
+export type SearchReader = { search(query: string, signal?: AbortSignal): SearchResponse | Promise<SearchResponse> }
 
 export function trustedRequest(request: IncomingMessage, port: number) {
   const hosts = [`localhost:${port}`, `127.0.0.1:${port}`, `[::1]:${port}`]
@@ -10,7 +12,7 @@ export function trustedRequest(request: IncomingMessage, port: number) {
   return !origin || origin === `http://${host}`
 }
 
-export function apiHandler(monitor: Pick<Monitor, 'read' | 'subscribe'>, port: number, search?: Pick<ConversationSearch, 'search'>) {
+export function apiHandler(monitor: Pick<Monitor, 'read' | 'subscribe'>, port: number, search?: SearchReader) {
   return (request: IncomingMessage, response: ServerResponse): boolean => {
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Referrer-Policy', 'no-referrer')
@@ -27,8 +29,17 @@ export function apiHandler(monitor: Pick<Monitor, 'read' | 'subscribe'>, port: n
     const pathname = request.url.split('?')[0]
     if (pathname === '/api/search' && search) {
       const query = new URL(request.url, 'http://localhost').searchParams.get('q') ?? ''
-      try { response.writeHead(200).end(JSON.stringify(search.search(query))) }
-      catch { response.writeHead(503).end(JSON.stringify({ error: 'Search unavailable' })) }
+      const controller = new AbortController()
+      const cancel = () => controller.abort()
+      response.once('close', cancel)
+      void (async () => {
+        try {
+          const result = await search.search(query, controller.signal)
+          if (!response.destroyed) response.writeHead(200).end(JSON.stringify(result))
+        } catch {
+          if (!response.destroyed) response.writeHead(503).end(JSON.stringify({ error: 'Search unavailable' }))
+        } finally { response.removeListener('close', cancel) }
+      })()
       return true
     }
     if (pathname === '/api/events') {

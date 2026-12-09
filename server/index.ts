@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { Monitor } from './monitor.ts'
 import { source } from './source.ts'
 import { apiHandler } from './http.ts'
-import { createConversationSearch } from './search.ts'
+import { createSearch } from './search-worker.ts'
 import { chatHandler } from './chat.ts'
 import { projectHandler } from './projects.ts'
 import { sessionHandler } from './sessions.ts'
@@ -20,7 +20,7 @@ const port = Number(process.env.PORT ?? 43127)
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid PORT')
 const production = process.argv.includes('--production')
 const monitor = new Monitor(source)
-const search = createConversationSearch()
+const search = createSearch()
 const api = apiHandler(monitor, port, search)
 const chat = chatHandler(port)
 const uploadStore = new UploadStore(process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck'))
@@ -59,7 +59,10 @@ const server = createServer((request, response) => {
   })()
 })
 // Loopback only: this dashboard contains private session titles and is not a public service.
-server.listen(port, '127.0.0.1', () => console.log(`ThreadDeck listening on http://localhost:${port}`))
+server.listen(port, '127.0.0.1', () => {
+  console.log(`ThreadDeck listening on http://localhost:${port}`)
+  console.log(`Conversation search mode: ${process.env.THREADDECK_SEARCH_MODE ?? 'worker'}`)
+})
 monitor.start()
 search.start()
 let shuttingDown = false

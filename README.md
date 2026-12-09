@@ -107,6 +107,11 @@ with a lightweight Node.js backend. Node 24+ is required.
   a successful sweep. Tool output, reasoning and attachments are not indexed. Cached
   results remain searchable during service outages. No external search service is used.
 
+  Search and history indexing run by default in a persistent backend Node worker,
+  keeping synchronous SQLite/ranking work off the HTTP thread. The database and
+  results are unchanged. See
+  [worker architecture, limits and emergency rollback](docs/search-worker.md).
+
 - One column of project panels, with active projects first and inactive groups
   initially collapsed. Manual collapse, search, filters and scroll survive refresh.
 - **By project / By state** switches grouping and remembers your choice locally.

@@ -65,3 +65,64 @@ it('walks historical session and message pages, skips unchanged history and reco
   await store.refresh()
   expect(store.search('').indexed).toBe(0)
 })
+
+it('retains cached conversations after a partially failed sync and prunes only after a complete sweep', async () => {
+  const store = setup(); store.replace(thread, ['keepcachedkeyword'])
+  vi.spyOn(source, 'projects').mockResolvedValue([{ directory: '/project', channelId: 'channel', guildId: thread.guildId }])
+  vi.spyOn(Service, 'discover').mockResolvedValue({ url: 'http://localhost' } as Awaited<ReturnType<typeof Service.discover>>)
+  vi.spyOn(Service, 'headers').mockReturnValue({ authorization: 'test' })
+  const sessions = vi.fn().mockResolvedValue({ data: [{ id: 'changed', title: 'Changed', location: { directory: '/project' }, time: { updated: 2 }, metadata: { kimaki: { threadId: thread.threadId } } }], cursor: {} })
+  vi.spyOn(OpenCode, 'make').mockReturnValue({ session: { list: sessions }, message: { list: vi.fn().mockRejectedValue(new Error('busy')) } } as unknown as ReturnType<typeof OpenCode.make>)
+  await store.refresh()
+  expect(store.search('keepcachedkeyword').hits[0]?.id).toBe('old')
+  expect(store.search('').error).toContain('Some conversations could not sync')
+  sessions.mockResolvedValue({ data: [], cursor: {} })
+  await store.refresh()
+  expect(store.search('').indexed).toBe(0)
+})
+
+it('aborts in-flight history fetches on stop and closes idempotently', async () => {
+  const store = setup()
+  vi.spyOn(source, 'projects').mockResolvedValue([{ directory: '/project', channelId: 'channel', guildId: thread.guildId }])
+  vi.spyOn(Service, 'discover').mockResolvedValue({ url: 'http://localhost' } as Awaited<ReturnType<typeof Service.discover>>)
+  vi.spyOn(Service, 'headers').mockReturnValue({ authorization: 'test' })
+  let signal: AbortSignal | undefined
+  const messages = vi.fn((_input, options: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+    signal = options.signal
+    signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+  }))
+  vi.spyOn(OpenCode, 'make').mockReturnValue({ session: { list: vi.fn().mockResolvedValue({ data: [{ id: 'old', title: thread.title, location: { directory: '/project' }, time: { updated: 1 }, metadata: { kimaki: { threadId: thread.threadId } } }], cursor: {} }) }, message: { list: messages } } as unknown as ReturnType<typeof OpenCode.make>)
+  const refresh = store.refresh()
+  await vi.waitFor(() => expect(messages).toHaveBeenCalledOnce())
+  const closing = store.stop()
+  expect(store.stop()).toBe(closing)
+  expect(signal?.aborted).toBe(true)
+  await closing; await refresh
+})
+
+it('yields between bounded pruning transactions so searches can run during cleanup', async () => {
+  const store = setup()
+  for (let i = 0; i < 40; i++) store.replace({ ...thread, id: `old-${i}` }, [`cached message ${i}`])
+  vi.spyOn(source, 'projects').mockResolvedValue([])
+  vi.spyOn(Service, 'discover').mockResolvedValue({ url: 'http://localhost' } as Awaited<ReturnType<typeof Service.discover>>)
+  vi.spyOn(Service, 'headers').mockReturnValue({ authorization: 'test' })
+  vi.spyOn(OpenCode, 'make').mockReturnValue({ session: { list: vi.fn().mockResolvedValue({ data: [], cursor: {} }) } } as unknown as ReturnType<typeof OpenCode.make>)
+  const refresh = store.refresh()
+  await new Promise(resolve => setImmediate(resolve))
+  const during = store.search('')
+  expect(during.indexing).toBe(true)
+  expect(during.indexed).toBeGreaterThan(0)
+  expect(during.indexed).toBeLessThan(40)
+  await refresh
+  expect(store.search('').indexed).toBe(0)
+})
+
+it('passes shutdown cancellation to upstream CLI discovery too', async () => {
+  const store = setup()
+  const projects = vi.spyOn(source, 'projects').mockImplementation(signal => new Promise((_resolve, reject) => {
+    signal!.addEventListener('abort', () => reject(new Error('aborted CLI')), { once: true })
+  }))
+  const refresh = store.refresh()
+  expect(projects).toHaveBeenCalledWith(expect.any(AbortSignal))
+  await store.stop(); await refresh
+})

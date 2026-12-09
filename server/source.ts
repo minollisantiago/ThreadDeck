@@ -39,9 +39,9 @@ export function completedResponseAt(message: unknown) {
 
 export interface Source {
   events(signal: AbortSignal): AsyncIterable<SourceEvent>
-  projects(): Promise<Registration[]>
+  projects(signal?: AbortSignal): Promise<Registration[]>
   connect(): Promise<Connection>
-  guild(sessionId: string): Promise<string | null>
+  guild(sessionId: string, signal?: AbortSignal): Promise<string | null>
   threads?(): Promise<{ threadId: string; sessionId: string }[]>
 }
 export interface Connection {
@@ -72,15 +72,15 @@ export const source: Source = {
       yield* client.event.subscribe({ signal: AbortSignal.any([signal, controller.signal]), onActivity: activity })
     } finally { clearTimeout(timer) }
   },
-  async guild(sessionId) {
+  async guild(sessionId, signal) {
     const { stdout } = await exec('kimaki', ['session', 'url', sessionId], {
-      timeout: 8_000, maxBuffer: 4096,
+      timeout: 8_000, maxBuffer: 4096, signal,
     })
     return stdout.trim().match(/^https:\/\/discord\.com\/channels\/(\d{17,20})\/\d{17,20}$/)?.[1] ?? null
   },
-  async projects() {
+  async projects(signal) {
     const { stdout } = await exec('kimaki', ['project', 'list', '--json'], {
-      timeout: 8_000, maxBuffer: 2 * 1024 * 1024,
+      timeout: 8_000, maxBuffer: 2 * 1024 * 1024, signal,
     })
     return z.array(registrationSchema).parse(JSON.parse(stdout))
   },

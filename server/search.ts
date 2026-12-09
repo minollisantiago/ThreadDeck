@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { homedir } from 'node:os'
+import { setImmediate as yieldToRequests } from 'node:timers/promises'
 import { OpenCode } from '@opencode/client'
 import { Service } from '@opencode/client/service'
 import { z } from 'zod'
@@ -26,6 +27,8 @@ export class ConversationSearch {
   private pending?: Promise<void>
   private indexing = false
   private error: string | null = null
+  private controller = new AbortController()
+  private closing?: Promise<void>
 
   constructor(filename: string) {
     this.db = new DatabaseSync(filename)
@@ -73,6 +76,7 @@ export class ConversationSearch {
   }
 
   start() {
+    if (this.timer || this.stopped) return
     void this.refresh()
     this.timer = setInterval(() => { void this.refresh() }, 60_000)
   }
@@ -86,11 +90,11 @@ export class ConversationSearch {
   private async update() {
     this.indexing = true
     try {
-      const registrations = await source.projects()
+      const registrations = await source.projects(this.controller.signal)
       const endpoint = await Service.discover({ file: process.env.KIMAKI_OPENCODE_SERVICE_FILE })
       if (!endpoint) throw new Error('Unavailable')
       const client = OpenCode.make({ baseUrl: endpoint.url, headers: Service.headers(endpoint) })
-      const options = () => ({ signal: AbortSignal.timeout(15_000) })
+      const options = () => ({ signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(15_000)]) })
       let cursor: string | undefined
       const seen = new Set<string>()
       const guilds = new Map<string, string | null>()
@@ -107,7 +111,7 @@ export class ConversationSearch {
           try {
             let guildId = project.guildId ?? guilds.get(project.channelId) ?? null
             if (!guildId && !guilds.has(project.channelId)) {
-              guildId = await source.guild(raw.id).catch(() => null)
+              guildId = await source.guild(raw.id, this.controller.signal).catch(() => null)
               guilds.set(project.channelId, guildId)
             }
             const cached = this.db.prepare('SELECT updatedAt, guildId FROM threads WHERE id = ?').get(raw.id)
@@ -123,15 +127,27 @@ export class ConversationSearch {
               messageCursor = messages.cursor.next ?? undefined
             } while (messageCursor)
             this.replace({ id: raw.id, title: raw.title || 'Untitled session', project: path.basename(project.directory), threadId, guildId, updatedAt: raw.time.updated }, texts)
+            // One conversation remains atomic; service search messages between
+            // conversations rather than building up an indexing write queue.
+            await yieldToRequests()
           } catch { incomplete = true } // A missing/busy session must not bury older history forever.
         }
         cursor = page.cursor.next ?? undefined
       } while (cursor && !this.stopped)
       if (!this.stopped && !incomplete) {
         // Reconcile only after a complete successful sweep; outages retain cached history.
-        for (const row of this.db.prepare('SELECT id FROM threads').all()) if (!seen.has(String(row.id))) {
-          this.db.prepare('DELETE FROM messages WHERE session = ?').run(row.id)
-          this.db.prepare('DELETE FROM threads WHERE id = ?').run(row.id)
+        const removed = this.db.prepare('SELECT id FROM threads').all().filter(row => !seen.has(String(row.id)))
+        for (let offset = 0; offset < removed.length; offset += 16) {
+          if (this.stopped) return
+          this.db.exec('BEGIN')
+          try {
+            for (const row of removed.slice(offset, offset + 16)) {
+              this.db.prepare('DELETE FROM messages WHERE session = ?').run(row.id)
+              this.db.prepare('DELETE FROM threads WHERE id = ?').run(row.id)
+            }
+            this.db.exec('COMMIT')
+          } catch (error) { this.db.exec('ROLLBACK'); throw error }
+          await yieldToRequests()
         }
       }
       this.error = incomplete ? 'Some conversations could not sync. Showing available history; retrying automatically.' : null
@@ -139,7 +155,12 @@ export class ConversationSearch {
     finally { this.indexing = false }
   }
 
-  async stop() { this.stopped = true; clearInterval(this.timer); await this.pending; this.db.close() }
+  stop() {
+    if (this.closing) return this.closing
+    this.stopped = true; clearInterval(this.timer); this.controller.abort()
+    this.closing = (async () => { await this.pending; this.db.close() })()
+    return this.closing
+  }
 }
 
 export function createConversationSearch() {
