@@ -1,0 +1,37 @@
+.calendar-loading { position: relative; flex: 1; min-height: 300px; isolation: isolate; overflow: hidden; display: flex; align-items: center; container-type: inline-size; opacity: 0; }
+.calendar-loading[data-visible=true] { opacity: 1; transition: opacity 150ms var(--motion-ease); }
+.calendar-loom-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
+.calendar-loading[data-engine=webgl] .calendar-loom-canvas { opacity: 1; }
+.calendar-loading-copy { position: relative; z-index: 1; margin-left: 9%; width: min(46%, 400px); padding: 36px 0 90px; }
+.calendar-loading-mark { color: var(--accent-ink); margin-bottom: 26px; }
+.calendar-loading-kicker { color: var(--accent-ink); text-transform: uppercase; font-size: 9px; letter-spacing: 1.5px; margin-bottom: 14px; }
+.calendar-loading-copy h2 { font-size: 28px; font-weight: 500; line-height: 1.35; letter-spacing: -.9px; margin: 0 0 13px; }
+.calendar-loading-copy p { font-size: 12px; line-height: 1.8; color: var(--muted); margin: 0; max-width: 340px; }
+.calendar-loading-copy .calendar-loading-help { font-size: 10px; margin-top: 22px; }
+.calendar-loading-days { position: absolute; top: 27%; bottom: 25%; right: 8%; display: flex; flex-direction: column; justify-content: space-between; font-size: 8px; color: var(--muted); text-transform: uppercase; pointer-events: none; }
+.calendar-loading-footer { position: absolute; bottom: 0; inset-inline: 0; border-top: 1px solid var(--rule); min-height: 48px; padding: 7px 20px; display: flex; justify-content: space-between; gap: 10px; align-items: center; color: var(--muted); font-size: 9px; z-index: 2; }
+.calendar-loading-footer > span { display: flex; align-items: center; gap: 7px; }
+.calendar-loading-footer i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); animation: calendar-loading-breathe 1.8s ease-in-out infinite; }
+.calendar-loading-footer button { font-size: 10px; }
+.calendar-loom-fallback { position: absolute; left: 51%; right: 6%; top: 13%; bottom: 16%; overflow: hidden; pointer-events: none; mask-image: linear-gradient(90deg, transparent, #000 20%, #000 80%, transparent); }
+.calendar-loom-fallback svg { width: 100%; height: 100%; fill: none; stroke: var(--accent); stroke-width: .6; opacity: .32; }
+.calendar-loom-fallback::after { content: ''; position: absolute; top: 0; bottom: 0; width: 1px; left: 15%; background: var(--accent); opacity: .45; animation: calendar-loading-scan 3.6s linear infinite; }
+.calendar-loading[data-engine=webgl] .calendar-loom-fallback { visibility: hidden; }
+.calendar-loading[data-paused=true] .calendar-loom-fallback::after, .calendar-loading[data-paused=true] .calendar-loading-footer i { animation-play-state: paused; }
+@keyframes calendar-loading-breathe { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes calendar-loading-scan { to { transform: translateX(220px); } }
+@container (max-width:650px) {
+  .calendar-loading-copy { margin-left: 8%; width: 62%; padding-bottom: 100px; }
+  .calendar-loading-copy h2 { font-size: 24px; max-width: 210px; }
+  .calendar-loading-copy p { font-size: 11px; max-width: 200px; }
+  .calendar-loading-copy .calendar-loading-help { font-size: 9px; }
+  .calendar-loading-mark { width: 30px; height: 30px; margin-bottom: 22px; }
+  .calendar-loading-kicker { font-size: 8px; letter-spacing: 1px; }
+  .calendar-loading-days { right: 5%; font-size: 7px; }
+  .calendar-loading-footer { padding-inline: 12px; flex-wrap: wrap; font-size: 8px; }
+  .calendar-loading-footer button { font-size: 9px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .calendar-loading[data-visible=true] { transition: none; }
+  .calendar-loom-fallback::after, .calendar-loading-footer i { animation: none; }
+}

@@ -36,6 +36,14 @@ There is no registry download, marketplace or arbitrary plugin-code installer.
   There is no periodic background collection. Refresh requests for the same range
   share a job; only one range is collected at a time. Leaving Calendar stops UI
   polling but lets an already requested job finish. Disabling the plugin cancels it.
+- While an uncached report is collected, the native loading view shows **Building
+  calendar** and explains that session history and Git commits are being read.
+  Its woven animation is decorative, not a percentage or a claim about collection
+  stages. Pause animation does not cancel collection. Reduced motion renders a
+  still frame; unavailable or lost WebGL falls back to a CSS/SVG weave. The shader
+  is loaded only after a short wait, shares one bounded context, caps drawing at
+  30fps, and stops drawing when hidden, offscreen, paused or unmounted. Cached
+  reports remain readable during refresh instead of being replaced by the loader.
 - Activity blocks open keyboard-accessible details. **Open thread** uses native
   navigation, including historical linked sessions in known projects where possible.
   Otherwise details retain an original Discord link when available. Missing links

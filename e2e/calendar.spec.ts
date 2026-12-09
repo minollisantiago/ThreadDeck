@@ -4,8 +4,9 @@ import { currentWeek, type CalendarReport, type CalendarRequest } from '../share
 import type { Snapshot } from '../shared/model'
 import { reportData } from '../server/plugins/fixtures.test-support'
 
-async function fixture(page: Page, initiallyEnabled = false, dense = false) {
+async function fixture(page: Page, initiallyEnabled = false, dense = false, holdCollection = false) {
   let enabled = initiallyEnabled, report: CalendarReport | null = null, refreshing = false
+  let heldReport: CalendarReport | null = null, failure: string | null = null
   const reports = new Map<string, CalendarReport>()
   const operations: string[] = [], chunks: string[] = []
   const calendarData = (request: CalendarRequest) => {
@@ -40,11 +41,14 @@ async function fixture(page: Page, initiallyEnabled = false, dense = false) {
     if (!enabled) return route.fulfill({ status: 409, json: { error: 'Calendar is disabled' } })
     if (operation === 'refresh') {
       const request = route.request().postDataJSON() as CalendarRequest
+      heldReport = reports.get(JSON.stringify(request)) || null; failure = null
       report = { id: randomUUID(), generatedAt: Date.now(), request, data: calendarData(request) }
       reports.set(JSON.stringify(request), report)
       refreshing = true
-      return route.fulfill({ json: { report: null, refreshing, error: null } })
+      return route.fulfill({ json: { report: heldReport, refreshing, error: null } })
     }
+    if (operation === 'read' && failure) return route.fulfill({ json: { report: heldReport, refreshing: false, error: failure } })
+    if (operation === 'read' && holdCollection && refreshing) return route.fulfill({ json: { report: heldReport, refreshing: true, error: null } })
     refreshing = false
     if (operation === 'read') report = reports.get(JSON.stringify(route.request().postDataJSON())) || null
     if (operation === 'saved' && !report) {
@@ -57,7 +61,14 @@ async function fixture(page: Page, initiallyEnabled = false, dense = false) {
     localStorage.setItem('threaddeck:appearance', JSON.stringify('dark'))
     localStorage.setItem('threaddeck:read-receipts:v1', '{}')
   })
-  return { operations, chunks, plugins }
+  return { operations, chunks, plugins, hold: () => { holdCollection = true }, finish: () => { holdCollection = false }, fail: (error: string) => {
+    failure = error; holdCollection = false
+    if (report) {
+      const key = JSON.stringify(report.request)
+      if (heldReport) reports.set(key, heldReport); else reports.delete(key)
+    }
+    report = heldReport
+  } }
 }
 test('Calendar stays unloaded until enabled and opened; disabling removes its contribution', async ({ page }) => {
   const { operations, chunks } = await fixture(page)
@@ -143,9 +154,110 @@ test('compact events hide all overflowing text but keep accessible details and e
 })
 test('saved report links show the exact snapshot without triggering collection', async ({ page }) => {
   const { operations } = await fixture(page, true)
+  const shaderChunks: string[] = []
+  page.on('request', request => { if (/\/assets\/loom-[^/]+\.js/.test(request.url())) shaderChunks.push(request.url()) })
   await page.goto(`/?calendar-report=${randomUUID()}`)
   await expect(page.locator('.calendar-block')).toHaveCount(1)
   await expect(page.locator('.calendar-status')).toContainText('Saved snapshot')
   await expect(page.getByRole('button', { name: 'Refresh calendar', exact: true })).toBeDisabled()
   expect(operations).toEqual(['saved'])
+  expect(shaderChunks).toEqual([])
+})
+
+for (const width of [430, 1600]) test(`thread-loom loader reports real collection, supports pause and keeps cached data during refresh at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 1000 })
+  const collection = await fixture(page, true, false, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar', exact: true }).click()
+  const loader = page.getByRole('region', { name: 'Calendar loading' })
+  await expect(loader).toHaveAttribute('data-visible', 'true')
+  await expect(loader.getByRole('heading')).toHaveText('Building calendar')
+  await expect(loader).toContainText('Reading session history and Git commits for the selected dates.')
+  await expect(loader).toContainText('You can keep using threads while this runs.')
+  await expect(loader.locator('.calendar-loading-days span')).toHaveCount(7)
+  await expect(page.locator('.calendar-pane')).toHaveAttribute('aria-busy', 'true')
+  await loader.getByRole('button', { name: 'Pause loading animation' }).click()
+  await expect(loader).toHaveAttribute('data-paused', 'true')
+  await expect(loader.locator('.calendar-loading-footer i')).toHaveCSS('animation-play-state', 'paused')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: `artifacts/calendar-loader-production-${width}.png`, animations: 'disabled' })
+  collection.finish()
+  await expect(page.locator('.calendar-block')).toHaveCount(1)
+  await expect(loader).toHaveCount(0)
+  collection.hold()
+  await page.getByRole('button', { name: 'Refresh calendar', exact: true }).click()
+  await expect.poll(() => collection.operations.filter(operation => operation === 'refresh').length).toBe(2)
+  await expect(page.locator('.calendar-block')).toHaveCount(1)
+  await expect(loader).toHaveCount(0)
+  await expect(page.locator('.calendar-status')).toContainText('Collecting activity')
+  collection.fail('Session source unavailable')
+  await expect(page.locator('.calendar-error')).toContainText('Session source unavailable')
+  await expect(page.locator('.calendar-block')).toHaveCount(1)
+})
+test('shader motion freezes on pause and reduced motion, and context loss preserves the loading UI', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  // Explicitly permit SwiftShader here to exercise the actual GLSL branch in GPU-less CI.
+  // The shipping renderer refuses software-only contexts and uses the same DOM fallback instead.
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, name: string, options?: object) {
+      const context = original.call(this, name, name === 'webgl' ? { ...options, failIfMajorPerformanceCaveat: false } : options)
+      if (name === 'webgl' && context) {
+        const gl = context as WebGLRenderingContext, draw = gl.drawArrays.bind(gl)
+        gl.drawArrays = (...args) => { document.documentElement.dataset.loomDraws = String(Number(document.documentElement.dataset.loomDraws || '0') + 1); draw(...args) }
+        window.addEventListener('calendar-test-context-loss', () => gl.getExtension('WEBGL_lose_context')?.loseContext(), { once: true })
+      }
+      return context
+    } as typeof original
+  })
+  const collection = await fixture(page, true, false, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  const loader = page.locator('.calendar-loading')
+  await expect(loader).toHaveAttribute('data-engine', 'webgl')
+  await expect.poll(() => page.evaluate(() => Number(document.documentElement.dataset.loomDraws || 0))).toBeGreaterThan(2)
+  await page.screenshot({ path: 'artifacts/calendar-loader-production-shader.png' })
+  await loader.getByRole('button', { name: 'Pause loading animation' }).click()
+  const paused = await page.evaluate(() => document.documentElement.dataset.loomDraws)
+  await page.waitForTimeout(150)
+  expect(await page.evaluate(() => document.documentElement.dataset.loomDraws)).toBe(paused)
+  await loader.getByRole('button', { name: 'Resume loading animation' }).click()
+  await expect.poll(() => page.evaluate(() => Number(document.documentElement.dataset.loomDraws || 0))).toBeGreaterThan(Number(paused))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  const reduced = await page.evaluate(() => document.documentElement.dataset.loomDraws)
+  await page.waitForTimeout(150)
+  expect(await page.evaluate(() => document.documentElement.dataset.loomDraws)).toBe(reduced)
+  await page.evaluate(() => window.dispatchEvent(new Event('calendar-test-context-loss')))
+  await expect(loader).toHaveAttribute('data-engine', 'fallback')
+  await expect(loader.locator('.calendar-loom-fallback')).toBeVisible()
+  collection.finish()
+  await expect(page.locator('.calendar-block')).toHaveCount(1)
+})
+test('no-GPU loading stays usable, exits on failure and stops polling after leaving Calendar', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, name: string, options?: object) { return name === 'webgl' ? null : original.call(this, name, options) } as typeof original
+  })
+  const collection = await fixture(page, true, false, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  const loader = page.locator('.calendar-loading')
+  await expect(loader).toHaveAttribute('data-visible', 'true')
+  await expect(loader).toHaveAttribute('data-engine', 'fallback')
+  await page.getByRole('button', { name: 'Switch to light mode', exact: true }).click()
+  await expect(loader.locator('.calendar-loom-fallback')).toBeVisible()
+  await page.screenshot({ path: 'artifacts/calendar-loader-production-fallback-light.png' })
+  collection.fail('Cannot read retained sessions')
+  await expect(page.locator('.calendar-error')).toContainText('Cannot read retained sessions')
+  await expect(loader).toHaveCount(0)
+  collection.hold()
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(loader.getByRole('heading')).toHaveText('Building calendar')
+  await page.getByRole('button', { name: 'Threads', exact: true }).click()
+  const requests = collection.operations.length
+  await page.waitForTimeout(1400)
+  expect(collection.operations).toHaveLength(requests)
 })
