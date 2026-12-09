@@ -5,6 +5,11 @@ import './slash.css'
 
 export function ModelPicker({ threadId, command, arguments: args, close, apply }: { threadId: string; command: string; arguments: string; close: () => void; apply: (text: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const backdropPress = useRef(false)
+  const outside = (event: { currentTarget: HTMLDialogElement; clientX: number; clientY: number }) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom
+  }
   const variantsOnly = !['models', 'model'].includes(command)
   const [catalog, setCatalog] = useState<ModelCatalog | null>(null), [error, setError] = useState(''), [retry, setRetry] = useState(0)
   const [query, setQuery] = useState(''), [selected, setSelected] = useState(''), [variant, setVariant] = useState('default')
@@ -29,7 +34,11 @@ export function ModelPicker({ threadId, command, arguments: args, close, apply }
   }, [threadId, retry])
   const model = catalog?.models.find(model => `${model.providerID}/${model.id}` === selected)
   const matches = catalog?.models.filter(model => `${model.name} ${model.providerID}/${model.id}`.toLowerCase().includes(query.toLowerCase())) || []
-  return <dialog className="model-picker" ref={dialog} onCancel={event => { event.preventDefault(); close() }} aria-label={variantsOnly ? 'Switch model variant' : 'Switch session model'}>
+  return <dialog className="model-picker" ref={dialog} onCancel={event => { event.preventDefault(); close() }} onPointerDown={event => { backdropPress.current = event.target === event.currentTarget && outside(event) }} onClick={event => {
+    const dismiss = backdropPress.current && event.target === event.currentTarget && outside(event)
+    backdropPress.current = false
+    if (dismiss) close()
+  }} aria-label={variantsOnly ? 'Switch model variant' : 'Switch session model'}>
     <header><strong>{variantsOnly ? 'Switch model variant' : 'Switch session model'}</strong><button aria-label="Close model picker" onClick={close}>×</button></header>
     <p>Applies to this session only, from its next step. Does not send a prompt or interrupt the agent. The change is recorded in the conversation.</p>
     {!variantsOnly && catalog && !error && <input autoFocus type="search" aria-label="Find a model" placeholder="Search models and providers…" value={query} onChange={event => setQuery(event.target.value)} />}
