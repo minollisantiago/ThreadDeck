@@ -2,14 +2,14 @@ import { expect, test, type Page } from '@playwright/test'
 import { modelControls } from '../shared/slash'
 
 const projectId = '100000000000000001', threadId = '100000000000000002'
-async function fixture(page: Page) {
+async function fixture(page: Page, { controls = true, knownModel = true, working = false } = {}) {
   const now = Date.now(), submissions: Record<string, unknown>[] = []
   let model = { providerID: 'openai', id: 'gpt-6.1-sol', variant: 'medium' }
   await page.route('**/api/events', route => route.abort())
-  await page.route('**/api/snapshot', route => route.fulfill({ json: { health: 'connected', checkedAt: now, lastSuccessAt: now, attentionAvailable: true, inventoryLimited: false, message: null, projects: [{ id: projectId, name: 'ThreadDeck', directory: '/fixture/threaddeck', sessions: [{ id: 'ses_slash', threadId, projectId, guildId: '100000000000000099', title: 'Slash commands', status: 'input', agentCount: 0, updatedAt: now, responseAt: now, model }] }] } }))
+  await page.route('**/api/snapshot', route => route.fulfill({ json: { health: 'connected', checkedAt: now, lastSuccessAt: now, attentionAvailable: true, inventoryLimited: false, message: null, projects: [{ id: projectId, name: 'ThreadDeck', directory: '/fixture/threaddeck', sessions: [{ id: 'ses_slash', threadId, projectId, guildId: '100000000000000099', title: 'Slash commands', status: working ? 'working' : 'input', agentCount: working ? 1 : 0, updatedAt: now, responseAt: now, ...(knownModel && { model }) }] }] } }))
   await page.route('**/api/chat/**', route => {
     const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/info')) return route.fulfill({ json: { protocol: 1, kimakiVersion: '1.4.0', actor: 'local-operator', capabilities: ['history', 'changes', 'prompt', 'queue', 'create', 'files', 'catalog', 'abort', 'project-catalog', 'initial-invocation', 'model-controls'] } })
+    if (path.endsWith('/info')) return route.fulfill({ json: { protocol: 1, kimakiVersion: '1.4.0', actor: 'local-operator', capabilities: ['history', 'changes', 'prompt', 'queue', 'create', 'files', 'catalog', 'abort', 'project-catalog', 'initial-invocation', ...(controls ? ['model-controls'] : [])] } })
     if (path.endsWith('/catalog')) return route.fulfill({ json: { entries: [...(path.includes('/threads/') ? modelControls : []), { kind: 'skill', name: 'research', description: 'Investigate primary sources' }, { kind: 'command', name: 'docs:find', description: 'Find MCP documentation' }, ...Array.from({ length: 30 }, (_, index) => ({ kind: 'command', name: `review-${index}`, description: 'Review project changes' }))] } })
     if (path.endsWith('/models')) return route.fulfill({ json: { current: model, models: [{ providerID: 'openai', id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', variants: ['low', 'medium', 'high'] }] } })
     if (path.endsWith('/changes')) return
@@ -70,6 +70,106 @@ test('models and effort open real pickers and submit durable controls rather tha
   await variants.getByRole('button', { name: 'Cancel' }).click()
   await expect(input).toHaveValue('/effort')
   expect(submissions).toHaveLength(1)
+})
+
+for (const width of [430, 1440]) test(`composer model shortcuts preserve drafts and focus at ${width}px`, async ({ page }) => {
+  const submissions = await fixture(page), input = page.getByRole('textbox', { name: 'Write a prompt' })
+  await page.setViewportSize({ width, height: 900 })
+  await input.fill('Keep this prompt intact')
+  const ghostVariant = page.getByRole('button', { name: 'Change session variant', exact: true })
+  await expect(ghostVariant).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(ghostVariant).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)')
+  const trigger = page.getByRole('button', { name: 'Change session model', exact: true })
+  await trigger.click()
+  const picker = page.getByRole('dialog', { name: 'Switch session model' })
+  await expect(picker.getByRole('button', { name: 'medium', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await picker.getByRole('button', { name: 'high', exact: true }).click()
+  await picker.getByRole('button', { name: 'Apply to session' }).click()
+  await expect.poll(() => submissions.length).toBe(1)
+  expect(submissions[0]).toMatchObject({ threadId, kind: 'control', name: 'models', text: 'openai/gpt-6.1-sol high', files: [], delivery: 'send' })
+  await expect(input).toHaveValue('Keep this prompt intact')
+  const variant = page.getByRole('button', { name: 'Change session variant', exact: true })
+  await expect(variant).toContainText('high')
+  await variant.click()
+  const variants = page.getByRole('dialog', { name: 'Switch model variant' })
+  await expect(variants.getByRole('searchbox')).toHaveCount(0)
+  await variants.getByRole('button', { name: 'low', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(variant).toBeFocused()
+  await expect(variant).toContainText('high')
+  await expect(input).toHaveValue('Keep this prompt intact')
+  expect(submissions).toHaveLength(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('model controls apply with an empty draft and keep the expanded editor open', async ({ page }) => {
+  const submissions = await fixture(page)
+  await page.getByRole('button', { name: 'Expand composer', exact: true }).click()
+  await page.getByRole('button', { name: 'Change session variant', exact: true }).click()
+  const variants = page.getByRole('dialog', { name: 'Switch model variant' })
+  await variants.getByRole('button', { name: 'Default variant', exact: true }).click()
+  await variants.getByRole('button', { name: 'Apply to session' }).click()
+  await expect.poll(() => submissions.length).toBe(1)
+  expect(submissions[0]).toMatchObject({ kind: 'control', text: 'openai/gpt-6.1-sol', files: [] })
+  await expect(page.getByRole('button', { name: 'Restore compact composer', exact: true })).toBeVisible()
+  await expect(page.locator('.cm-content')).toHaveText('')
+})
+
+test('model changes never submit or remove staged attachments', async ({ page }) => {
+  const submissions = await fixture(page)
+  await page.route('**/api/chat/files?*', route => route.fulfill({ json: { id: '11111111-1111-4111-8111-111111111111', name: 'notes.txt' } }))
+  await page.route('**/api/chat/files/drafts', route => route.fulfill({ json: { ok: true } }))
+  await page.locator('input[type=file]').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep me') })
+  await expect(page.getByRole('button', { name: 'Remove notes.txt' })).toBeVisible()
+  await page.getByRole('button', { name: 'Change session model', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply to session' }).click()
+  await expect.poll(() => submissions.length).toBe(1)
+  expect(submissions[0].files).toEqual([])
+  await expect(page.getByRole('button', { name: 'Remove notes.txt' })).toBeVisible()
+})
+
+test('direct model controls do not depend on the slash catalog', async ({ page }) => {
+  await fixture(page)
+  await page.route('**/api/chat/threads/*/catalog', route => route.fulfill({ status: 503, json: { error: 'Catalog unavailable' } }))
+  await page.reload()
+  const input = page.getByRole('textbox', { name: 'Write a prompt' })
+  await input.fill('/unfinished command')
+  await page.getByRole('button', { name: 'Change session model', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply to session' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Change session model', exact: true })).toBeEnabled()
+  await expect(input).toHaveValue('/unfinished command')
+  await expect(page.locator('.chat-operation')).toHaveCount(0)
+})
+
+test('unknown models still expose selection and working agents are not interrupted', async ({ page }) => {
+  const submissions = await fixture(page, { knownModel: false, working: true })
+  await expect(page.getByRole('button', { name: 'Change session variant', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Change session model', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply to session' }).click()
+  await expect.poll(() => submissions.length).toBe(1)
+  expect(submissions[0]).toMatchObject({ kind: 'control', name: 'models', delivery: 'send' })
+  await expect(page.getByRole('button', { name: 'Change session variant', exact: true })).toContainText('medium')
+  await expect(page.getByRole('status', { name: 'Agent activity', exact: true })).toBeVisible()
+})
+
+test('older bridges retain a read-only model status', async ({ page }) => {
+  await fixture(page, { controls: false })
+  await expect(page.getByRole('button', { name: 'Change session model', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('status', { name: 'Session model', exact: true })).toHaveText('gpt-6.1-sol · medium')
+})
+
+test('rejected model changes preserve the draft and retain the delivery guard', async ({ page }) => {
+  await fixture(page)
+  await page.route('**/api/chat/submit', route => route.fulfill({ status: 400, json: { error: 'Model unavailable', code: 'invalid' } }))
+  await page.route('**/api/chat/operations/*', route => route.fulfill({ json: { id: new URL(route.request().url()).pathname.split('/').at(-1), state: 'failed', messageIds: [], updatedAt: Date.now() } }))
+  const input = page.getByRole('textbox', { name: 'Write a prompt' })
+  await input.fill('Keep my prompt after failure')
+  await page.getByRole('button', { name: 'Change session model', exact: true }).click()
+  await page.getByRole('button', { name: 'Apply to session' }).click()
+  await expect(page.locator('.chat-operation')).toContainText('Model unavailable')
+  await expect(input).toHaveValue('Keep my prompt after failure')
+  await expect(page.getByRole('button', { name: 'Change session model', exact: true })).toBeDisabled()
 })
 for (const viewport of [{ width: 759, height: 905 }, { width: 430, height: 600 }, { width: 900, height: 420 }]) test(`model picker only scrolls options at ${viewport.width}×${viewport.height}`, async ({ page }) => {
   await fixture(page)

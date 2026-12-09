@@ -31,6 +31,14 @@ it.each(['thinking', 'variants', 'effort', 'model-variant'])('uses the current m
   expect((await screen.findByRole('button', { name: 'high' })).getAttribute('aria-pressed')).toBe('true')
   expect(screen.queryByRole('searchbox')).toBeNull()
 })
+it('preserves the current variant when reselecting the same model', async () => {
+  const apply = vi.fn()
+  render(<ModelPicker threadId="100000000000000001" command="models" arguments="" close={() => {}} apply={apply} />)
+  fireEvent.click(await screen.findByRole('button', { name: /First model/ }))
+  expect(screen.getByRole('button', { name: 'medium' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Apply to session' }))
+  expect(apply).toHaveBeenCalledWith('test/one medium')
+})
 it('preserves cancellation and supports retry after discovery fails', async () => {
   const close = vi.fn(), apply = vi.fn()
   vi.mocked(chatRequest).mockRejectedValueOnce(new Error('Models unavailable'))

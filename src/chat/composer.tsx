@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { vim, getCM } from '@replit/codemirror-vim'
-import { Cpu, Expand, Paperclip, Square, ArrowUp } from 'lucide-react'
+import { Cpu, ChevronDown, Expand, Paperclip, Square, ArrowUp } from 'lucide-react'
 import { type ChatCatalog, chatFileSchema } from '../../shared/chat'
 import { chatRequest } from './api'
 import type { Draft } from './drafts'
@@ -17,11 +17,12 @@ import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
 import { UploadStorage } from './upload-storage'
 
-export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, audioEnabled = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
+export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, audioEnabled = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
   draftOwner?: string
   draft: Draft; change: (patch: Partial<Draft>) => void; expanded: boolean; toggle: () => void
   enabled: boolean; busy: boolean; pending: boolean; catalog: ChatCatalog; submit: (delivery: 'send' | 'queue') => void; stop: () => void
   model?: Session['model']
+  selectModel?: (mode: 'model' | 'variant') => void
   audioEnabled?: boolean
   onBusyChange?: (busy: boolean) => void
   catalogLoading?: boolean; catalogError?: string; retryCatalog?: () => void
@@ -128,7 +129,10 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       {draft.files.some(file => file.audioPrompt) && <p className="chat-audio-notice">Kimaki transcribes and runs your audio when you send. Recording and transcript are published to Discord.</p>}
       <div className="chat-composer-tools"><button aria-label="Attach files" disabled={!enabled || uploading || draft.files.length >= 10} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></button><input hidden ref={fileInput} type="file" multiple onChange={async event => {
         const files = [...(event.target.files || [])]; event.target.value = ''; await uploadFiles(files)
-      }} />{model && <TooltipHint label={`${model.providerID}/${model.id}${model.variant ? ` · ${model.variant}` : ''}`}><span className="chat-model" role="status" aria-label="Session model"><Cpu size={13} aria-hidden="true" /><span className="chat-model-name">{uploading ? 'Uploading…' : `${model.id}${model.variant ? ` · ${model.variant}` : ''}`}</span></span></TooltipHint>}<div className="chat-tool-spacer" />{expanded && <>{vimEnabled && <span className="chat-vim-mode" role="status" aria-label="Vim mode">{mode}</span>}<button className="chat-vim" onClick={() => { localStorage.setItem('threaddeck:vim', String(!vimEnabled)); setVim(value => !value) }}>Vim {vimEnabled ? 'on' : 'off'}</button></>}
+      }} />{selectModel ? <div className="chat-model-controls">
+        <TooltipHint label={`${model ? `${model.providerID}/${model.id} — ` : ''}Change model for this session`}><button className="chat-model-select" aria-label="Change session model" aria-haspopup="dialog" disabled={!enabled || pending || uploading || recording} onClick={() => selectModel('model')}><Cpu size={13} aria-hidden="true" /><span className="chat-model-name">{model?.id || 'Select model…'}</span><ChevronDown size={11} aria-hidden="true" /></button></TooltipHint>
+        {model && <TooltipHint label={`${model.variant || 'Default'} — Change variant / thinking effort for this session`}><button className="chat-variant-select" aria-label="Change session variant" aria-haspopup="dialog" disabled={!enabled || pending || uploading || recording} onClick={() => selectModel('variant')}><span className="chat-model-name">{!model.variant || model.variant === 'default' ? 'Default' : model.variant}</span><ChevronDown size={11} aria-hidden="true" /></button></TooltipHint>}
+      </div> : model && <TooltipHint label={`${model.providerID}/${model.id}${model.variant ? ` · ${model.variant}` : ''}`}><span className="chat-model" role="status" aria-label="Session model"><Cpu size={13} aria-hidden="true" /><span className="chat-model-name">{model.id}{model.variant ? ` · ${model.variant}` : ''}</span></span></TooltipHint>}{uploading && <span role="status">Uploading…</span>}<div className="chat-tool-spacer" />{expanded && <>{vimEnabled && <span className="chat-vim-mode" role="status" aria-label="Vim mode">{mode}</span>}<button className="chat-vim" onClick={() => { localStorage.setItem('threaddeck:vim', String(!vimEnabled)); setVim(value => !value) }}>Vim {vimEnabled ? 'on' : 'off'}</button></>}
       <TooltipHint label={<>{expanded ? 'Restore compact composer' : 'Expand composer'} <kbd>Ctrl P · P</kbd></>}><button aria-label={expanded ? 'Restore compact composer' : 'Expand composer'} onClick={toggle}><Expand size={16} /></button></TooltipHint>
       {busy && <button onClick={stop}><Square size={12} />Stop</button>}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
     </div>

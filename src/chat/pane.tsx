@@ -41,7 +41,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const [expanded, setExpanded] = useState(false), [info, setInfo] = useState<ChatInfo | null>(null), [bridgeError, setBridgeError] = useState('')
   const [catalog, setCatalog] = useState<ChatCatalog>({ entries: [] }), [preview, setPreview] = useState<{ name: string; url: string } | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true), [catalogError, setCatalogError] = useState(''), [catalogRetry, setCatalogRetry] = useState(0)
-  const [modelPicker, setModelPicker] = useState<{ name: string; arguments: string } | null>(null)
+  const [modelPicker, setModelPicker] = useState<{ name: string; arguments: string; draft?: string } | null>(null)
   const [renamePicker, setRenamePicker] = useState<{ title: string; draft: string } | null>(null)
   const [selectedModel, setSelectedModel] = useState<Session['model']>()
   useEffect(() => { setSelectedModel(undefined) }, [session?.model?.providerID, session?.model?.id, session?.model?.variant])
@@ -166,27 +166,30 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
     timer = setTimeout(inspect, 1200)
     return () => { abort.abort(); clearTimeout(timer) }
   }, [pending?.id])
-  async function submit(delivery: 'send' | 'queue', modelText?: string) {
-    if (inputBusy.current || forwarding || draft.current.current.files.some(file => file.audioPrompt) && !info?.capabilities.includes('audio-prompt')) return
-    if (!info || bridgeError || conversation.error || conversation.loading || submissionLock.current || pending || preview || draft.conflict || conversation.stale || draft.current.current.files.some(file => file.available === false) || !draft.current.current.text.trim() && !draft.current.current.files.length) return
+  async function submit(delivery: 'send' | 'queue', modelText?: string, modelDraft?: string) {
+    const modelChange = modelText !== undefined
+    if (inputBusy.current || forwarding || !modelChange && draft.current.current.files.some(file => file.audioPrompt) && !info?.capabilities.includes('audio-prompt')) return
+    if (!info || bridgeError || conversation.error || conversation.loading || submissionLock.current || pending || preview || draft.conflict || conversation.stale) return
+    if (!modelChange && (draft.current.current.files.some(file => file.available === false) || !draft.current.current.text.trim() && !draft.current.current.files.length)) return
     const current = draft.current.current
-    const invocation = modelText !== undefined ? { kind: 'control' as const, name: 'models', arguments: modelText } : parseInvocation(current.text, catalog.entries)
-    if (current.text.trimStart().startsWith('/') && (catalogLoading || catalogError)) { setOperationError(catalogError || 'Wait for the command catalog to load.'); return }
+    const files = modelChange ? [] : current.files
+    const invocation = modelChange ? { kind: 'control' as const, name: 'models', arguments: modelText } : parseInvocation(current.text, catalog.entries)
+    if (!modelChange && current.text.trimStart().startsWith('/') && (catalogLoading || catalogError)) { setOperationError(catalogError || 'Wait for the command catalog to load.'); return }
     if (invocation?.kind === 'skill' && delivery === 'queue') { setOperationError('Skills cannot be queued. Choose Send now.'); return }
     if (invocation?.kind === 'control') {
       if (invocation.name === 'rename') {
         if (!session || delivery === 'queue' || current.files.length) { setOperationError('Rename requires an existing conversation, Send now, and no attachments.'); return }
         setRenamePicker({ title: invocation.arguments.trim() || session.title, draft: current.text }); return
       }
-      if (!session || !info.capabilities.includes('model-controls') || delivery === 'queue' || current.files.length) { setOperationError('Model controls require an existing conversation, Send now, and no attachments.'); return }
-      if (modelText === undefined) { setModelPicker({ name: invocation.name, arguments: invocation.arguments }); return }
+      if (!session || !info.capabilities.includes('model-controls') || delivery === 'queue' || files.length) { setOperationError('Model controls require an existing conversation, Send now, and no attachments.'); return }
+      if (!modelChange) { setModelPicker({ name: invocation.name, arguments: invocation.arguments, draft: current.text }); return }
     }
     if (!session && current.text.trimStart().startsWith('/') && !info.capabilities.includes('initial-invocation')) { setOperationError('Update the Kimaki bridge to start a conversation with a command or skill.'); return }
-    const id = crypto.randomUUID(), operation: Pending = { id, text: modelText !== undefined ? `/models ${modelText}` : current.text, files: current.files.map(file => file.id), attachments: current.files, optimistic: true, delivery, ...(modelText !== undefined && { modelChange: true }) }
+    const id = crypto.randomUUID(), operation: Pending = { id, text: modelChange ? `/models ${modelText}` : current.text, files: files.map(file => file.id), attachments: files, optimistic: true, delivery, ...(modelChange && { modelChange: true }) }
     try { localStorage.setItem(pendingKey, JSON.stringify(operation)) } catch { setOperationError('Cannot durably record delivery status. Enable local storage before sending.'); return }
     submissionLock.current = true; setPending(operation); setReceipt(null); setOperationError('')
     setOutgoing(previous => [...previous, { ...operation, state: 'accepted', messageIds: [] }])
-    draft.save({ text: '', head: 0, anchor: 0, files: [] }); setExpanded(false)
+    if (!modelChange) { draft.save({ text: '', head: 0, anchor: 0, files: [] }); setExpanded(false) }
     try {
       const nonce = await publicationNonce(id).catch(() => undefined)
       const correlated = { ...operation, nonce }
@@ -195,13 +198,15 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
       setOutgoing(previous => previous.map(item => item.id === id ? { ...item, nonce } : item))
       const response = await chatRequest('submit', receiptSchema, jsonRequest({ requestId: id, ...(session ? { threadId: session.threadId } : { projectId: project.id }),
         ...(invocation ? { kind: invocation.kind, name: invocation.name, text: invocation.arguments } : { text: current.text }),
-        files: current.files.map(({ id, name, audioPrompt }) => ({ id, name, ...(audioPrompt && { audioPrompt }) })), delivery }))
+        files: files.map(({ id, name, audioPrompt }) => ({ id, name, ...(audioPrompt && { audioPrompt }) })), delivery }))
+      // Consume only the slash invocation that opened the picker, never a composed prompt.
+      if (modelChange && modelDraft !== undefined && latest.current.draft.current.current.text === modelDraft) latest.current.draft.save({ text: '', head: 0, anchor: 0 })
       setReceipt(previous => previous?.id === response.id && previous.state === 'submitted' ? previous : response)
       setOutgoing(previous => previous.map(item => item.id === response.id && item.state !== 'submitted' ? { ...item, state: response.state, messageIds: response.messageIds } : item))
     } catch (error) {
       const rejected = error instanceof ChatRequestError && ['invalid', 'unlinked', 'unsupported'].includes(error.code)
       setOutgoing(previous => previous.map(item => item.id === id ? { ...item, state: rejected ? 'failed' : 'unknown' } : item))
-      setOperationError(`${error instanceof Error ? error.message : 'Submission interrupted'} ${rejected ? 'Your prompt is saved below. Restore it before resolving the delivery guard.' : 'Reconcile this operation; do not automatically resend.'}`)
+      setOperationError(`${error instanceof Error ? error.message : 'Submission interrupted'} ${rejected ? modelChange ? 'Your draft is unchanged. Resolve the delivery guard before trying again.' : 'Your prompt is saved below. Restore it before resolving the delivery guard.' : 'Reconcile this operation; do not automatically resend.'}`)
     }
   }
   useEffect(() => {
@@ -270,8 +275,10 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
       {draft.conflict && <div className="chat-error" role="alert">This draft changed in another window. <button onClick={draft.keep}>Keep my draft</button><button onClick={draft.reload}>Load saved draft</button></div>}
       {draft.storageError && <p className="chat-error">Draft is in memory only: browser storage is unavailable.</p>}
       {aboveLatest && !expanded && !block && !loading && <div className="chat-scroll-anchor"><TooltipHint label="Scroll to latest message"><button className="chat-jump-latest" aria-label="Scroll to latest message" onClick={() => { if (transcript.current) { transcript.current.scrollTop = transcript.current.scrollHeight; remember() } }}><ArrowDown size={16} /></button></TooltipHint></div>}
-      <PromptComposer draftOwner={draft.owner} model={selectedModel || session?.model} audioEnabled={Boolean(info?.capabilities.includes('audio-prompt'))} onBusyChange={value => { inputBusy.current = value }} draft={draft.draft} change={draft.save} expanded={expanded && !block && !loading} toggle={() => { remember(); setExpanded(value => !value) }} enabled={!loading && !block && !forwarding && !conversation.stale && !draft.conflict} busy={busy && !loading && !block && !conversation.stale} pending={Boolean(pending)} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} retryCatalog={() => setCatalogRetry(value => value + 1)} submit={submit} stop={() => { if (session && confirm('Stop the current turn and clear its queued prompts?')) void chatRequest(`threads/${session.threadId}/abort`, z.object({ stopped: z.boolean() }), jsonRequest({})).catch(error => setOperationError(error.message)) }} />
-      {modelPicker && session && <ModelPicker threadId={session.threadId} command={modelPicker.name} arguments={modelPicker.arguments} close={() => setModelPicker(null)} apply={text => { setModelPicker(null); void submit('send', text) }} />}
+      <PromptComposer draftOwner={draft.owner} model={selectedModel || session?.model}
+        selectModel={session && info?.capabilities.includes('model-controls') ? mode => setModelPicker({ name: mode === 'model' ? 'models' : 'effort', arguments: '' }) : undefined}
+        audioEnabled={Boolean(info?.capabilities.includes('audio-prompt'))} onBusyChange={value => { inputBusy.current = value }} draft={draft.draft} change={draft.save} expanded={expanded && !block && !loading} toggle={() => { remember(); setExpanded(value => !value) }} enabled={!loading && !block && !forwarding && !conversation.stale && !draft.conflict} busy={busy && !loading && !block && !conversation.stale} pending={Boolean(pending)} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} retryCatalog={() => setCatalogRetry(value => value + 1)} submit={submit} stop={() => { if (session && confirm('Stop the current turn and clear its queued prompts?')) void chatRequest(`threads/${session.threadId}/abort`, z.object({ stopped: z.boolean() }), jsonRequest({})).catch(error => setOperationError(error.message)) }} />
+      {modelPicker && session && <ModelPicker threadId={session.threadId} command={modelPicker.name} arguments={modelPicker.arguments} close={() => setModelPicker(null)} apply={text => { setModelPicker(null); void submit('send', text, modelPicker.draft) }} />}
       {renamePicker && session && <RenameSessionDialog session={session} initialTitle={renamePicker.title} close={() => { setRenamePicker(null); requestAnimationFrame(() => window.dispatchEvent(new Event('threaddeck:composer-focus'))) }} saved={() => { if (draft.current.current.text === renamePicker.draft) draft.save({ text: '', head: 0, anchor: 0 }) }} />}
       {(operationError || receipt?.state === 'transcribing' || pending && ['unknown', 'failed'].includes(receipt?.state || '')) && <div className="chat-operation" role="status"><strong>{receipt?.state === 'transcribing' ? 'Kimaki is transcribing your audio…' : receipt?.state || 'Submission needs attention'}</strong>{receipt?.state === 'unknown' && <span>{receipt.error || 'Delivery uncertain. Your prompt was saved. Inspect Discord before deciding to send again.'}</span>}{operationError && <span>{operationError}</span>}{pending && <small>Operation {pending.id}</small>}{pending && receipt?.state !== 'transcribing' && <button onClick={() => { if (confirm('This does not undo the submission. Only clear the delivery guard after checking Discord and confirming it is safe to submit again.')) { localStorage.removeItem(pendingKey); setPending(null); setReceipt(null); submissionLock.current = false } }}>Resolve delivery guard…</button>}</div>}
     </>}
