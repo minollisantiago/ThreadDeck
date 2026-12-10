@@ -3,9 +3,13 @@
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readFile } from 'node:fs/promises'
+import { throttleCalendarCommands } from './calendar-throttle.mjs'
 
-process.once('message', async ({ directory, request }) => {
+process.once('message', async ({ directory, request, scratch }) => {
+  let throttle
+  const start = Date.now()
   try {
+    throttle = await throttleCalendarCommands(directory, scratch)
     const load = file => import(pathToFileURL(path.join(directory, 'dist', file)).href)
     const [{ collect, buildReport }, { resolveConfig }] = await Promise.all([load('index.js'), load('config.js')])
     const config = await resolveConfig({ cwd: directory, options: {
@@ -27,8 +31,11 @@ process.once('message', async ({ directory, request }) => {
     }
     const report = buildReport({ evidence, summary, colors, theme: config.theme })
     if (report instanceof Error) throw report
-    process.send({ data: report.data }, () => process.exit(0))
+    const collection = { ...throttle.stats, durationMs: Date.now() - start }
+    await throttle.close(); throttle = null
+    process.send({ data: report.data, collection }, () => process.exit(0))
   } catch (error) {
+    await throttle?.close()
     process.send({ error: error instanceof Error ? error.message.slice(0, 2000) : 'WeekTrace collection failed.' }, () => process.exit(1))
   }
 })

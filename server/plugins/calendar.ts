@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
@@ -8,32 +9,42 @@ import { calendarDataSchema, calendarReportSchema, calendarRequestSchema, type C
 import { atomicJson, PluginError, type PluginRuntime } from './host.ts'
 
 export type CalendarCollector = (request: CalendarRequest, signal: AbortSignal) => Promise<unknown>
-export function collectCalendar(directory: string): CalendarCollector {
-  return (request, signal) => new Promise((resolve, reject) => {
-    const child = fork(fileURLToPath(new URL('./calendar-runner.mjs', import.meta.url)), [], {
-      execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], detached: process.platform !== 'win32',
-      env: { ...process.env, PATH: `${path.join(process.env.HOME || '', '.opencode/bin')}${path.delimiter}${process.env.PATH || ''}` },
-    })
-    let result: unknown, failure = '', settled = false
-    const stop = () => terminate(child)
-    const timer = setTimeout(() => { failure = 'Calendar collection timed out. The last cached report is still available.'; stop() }, 180_000)
-    signal.addEventListener('abort', stop, { once: true })
-    child.stderr?.on('data', () => { /* Drain engine diagnostics; structured errors use IPC. */ })
-    child.on('message', (message: { data?: unknown; error?: string }) => {
-      if (message.error) failure = message.error
-      else result = message.data
-    })
-    const finish = (error?: Error) => {
-      if (settled) return
-      settled = true; clearTimeout(timer); signal.removeEventListener('abort', stop)
-      if (error || signal.aborted || failure || result === undefined) reject(error || new Error(signal.aborted ? 'Calendar collection cancelled.' : failure || 'WeekTrace exited without a report.'))
-      else resolve(result)
-    }
-    child.on('error', finish)
-    child.on('exit', code => finish(code && !failure ? new Error(`WeekTrace exited with code ${code}.`) : undefined))
-    child.send({ directory, request })
-    if (signal.aborted) stop()
-  })
+export type CalendarCollectionStats = { requests: number; maxConcurrent: number; gapMs: number; durationMs: number }
+export function collectCalendar(directory: string, observe?: (stats: CalendarCollectionStats) => void): CalendarCollector {
+  return async (request, signal) => {
+    if (signal.aborted) throw new Error('Calendar collection cancelled.')
+    const scratch = await mkdtemp(path.join(tmpdir(), 'threaddeck-calendar-gate-'))
+    try {
+      return await new Promise((resolve, reject) => {
+        const child = fork(fileURLToPath(new URL('./calendar-runner.mjs', import.meta.url)), [], {
+          execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'], detached: process.platform !== 'win32',
+          env: { ...process.env, PATH: `${path.join(process.env.HOME || '', '.opencode/bin')}${path.delimiter}${process.env.PATH || ''}` },
+        })
+        let result: unknown, failure = '', settled = false
+        const stop = () => terminate(child)
+        const timer = setTimeout(() => { failure = 'Calendar collection timed out. The last cached report is still available.'; stop() }, 180_000)
+        signal.addEventListener('abort', stop, { once: true })
+        child.stderr?.on('data', () => { /* Drain engine diagnostics; structured errors use IPC. */ })
+        child.on('message', (message: { data?: unknown; error?: string; collection?: CalendarCollectionStats }) => {
+          if (message.error) failure = message.error
+          else {
+            result = message.data
+            if (message.collection) { try { observe?.(message.collection) } catch { /* Diagnostics cannot fail collection. */ } }
+          }
+        })
+        const finish = (error?: Error) => {
+          if (settled) return
+          settled = true; clearTimeout(timer); signal.removeEventListener('abort', stop)
+          if (error || signal.aborted || failure || result === undefined) reject(error || new Error(signal.aborted ? 'Calendar collection cancelled.' : failure || 'WeekTrace exited without a report.'))
+          else resolve(result)
+        }
+        child.on('error', finish)
+        child.on('exit', code => finish(code && !failure ? new Error(`WeekTrace exited with code ${code}.`) : undefined))
+        child.send({ directory, request, scratch })
+        if (signal.aborted) stop()
+      })
+    } finally { await rm(scratch, { recursive: true, force: true }) }
+  }
 }
 function terminate(child: ChildProcess) {
   try {

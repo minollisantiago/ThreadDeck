@@ -36,6 +36,15 @@ There is no registry download, marketplace or arbitrary plugin-code installer.
   There is no periodic background collection. Refresh requests for the same range
   share a job; only one range is collected at a time. Leaving Calendar stops UI
   polling but lets an already requested job finish. Disabling the plugin cancels it.
+- Local OpenCode V2 page reads now pass through a collector-only FIFO gate: **one
+  active CLI read**, with a **200ms quiet gap after it finishes**. This covers
+  message-history, session-inventory and schema reads, without changing WeekTrace's
+  source, standalone CLI, schedules or the app's chat/status requests. WeekTrace
+  can still schedule three session paginators internally; their actual CLI reads
+  are serialized. Kimaki metadata and Git commands keep their existing behavior.
+  Explicit legacy HTTP source overrides do not use this CLI gate. This first pass
+  does not introduce an incremental cache or claim priority inside OpenCode itself.
+  Collection may take longer; the existing three-minute deadline still applies.
 - While an uncached report is collected, the native loading view shows **Building
   calendar** and explains that session history and Git commits are being read.
   Its woven animation is decorative, not a percentage or a claim about collection
@@ -56,6 +65,33 @@ intervals are unioned by WeekTrace. Git-only matches do not establish session
 activity or completion; missing evidence/usage is not zero. The renderer preserves
 the engine's report notes, factual/curated summaries and detailed report data.
 No model is invoked by opening or refreshing Calendar.
+
+### Checking responsiveness during a real collection
+
+With an already healthy ThreadDeck backend running:
+
+```sh
+node --import tsx scripts/calendar-responsiveness.ts
+node --import tsx scripts/calendar-responsiveness.ts --from 2026-12-06 --to 2026-12-12 --project /absolute/registered/project
+```
+
+This generates report data in the separate collector without replacing saved app
+reports or WeekTrace artifacts. It samples dashboard, chat-info and upstream
+OpenCode-active reads before, during and after collection, recording latency,
+errors, stale snapshots and gate diagnostics in the ignored
+`artifacts/calendar-responsiveness.json` (override with `--output PATH`). It does
+not send a chat prompt, change configuration or restart services. Use the user's
+requested dates/projects; no date flags selects the current Sunday–Saturday in
+the configured reporting timezone. Exit status is nonzero for collection failures,
+probe failures or unhealthy/stale snapshots. It is not an automated UI-interaction
+test or proof that every chat operation stays responsive.
+
+A December 10, 2026 check with the local installation collected 46 sessions and
+92 blocks in 86.3 seconds, through 196 gated CLI reads. Across 83 during-collection
+samples, dashboard p95 was 10ms, chat-info p95 was 12ms, and upstream active-session
+p95 was 192ms (worst 979ms). No probe failed or snapshot became unhealthy. This is
+a successful throttled run, not a controlled before/after comparison with the old
+collector under otherwise identical load.
 
 ## Agent interface
 
