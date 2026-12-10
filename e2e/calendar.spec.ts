@@ -4,7 +4,7 @@ import { currentWeek, type CalendarReport, type CalendarRequest } from '../share
 import type { Snapshot } from '../shared/model'
 import { reportData } from '../server/plugins/fixtures.test-support'
 
-async function fixture(page: Page, initiallyEnabled = false, dense = false, holdCollection = false) {
+async function fixture(page: Page, initiallyEnabled = false, dense = false, holdCollection = false, withEvidence = false) {
   let enabled = initiallyEnabled, report: CalendarReport | null = null, refreshing = false
   let heldReport: CalendarReport | null = null, failure: string | null = null
   const reports = new Map<string, CalendarReport>()
@@ -16,7 +16,10 @@ async function fixture(page: Page, initiallyEnabled = false, dense = false, hold
       data.blocks[0].duration = 28
       data.blocks[0].end = data.blocks[0].start + 28 * 60_000
     }
-    return { ...data, repositoryActivity: [{ directory: '/fixture/threaddeck', days: data.dates.map((_, index) => ({ available: index !== 2, commits: index === 0 ? 4 : 0 })) }] }
+    return { ...data, ...(withEvidence && {
+      sessions: [{ ...data.sessions[0], status: '2 linked commits', models: ['test-model', 'review-model'], commits: [{ hash: 'abc123456789', subject: 'Add calendar hover previews', files: ['view.tsx'] }, { hash: 'def456789012', subject: 'Cover keyboard and pointer previews', files: ['calendar.spec.ts'] }] }],
+      blocks: [{ ...data.blocks[0], usage: { total: 123_456, recorded: 2, missing: 1 } }],
+    }), repositoryActivity: [{ directory: '/fixture/threaddeck', days: data.dates.map((_, index) => ({ available: index !== 2, commits: index === 0 ? 4 : 0 })) }] }
   }
   const project = { id: '100000000000000010', name: 'ThreadDeck', directory: '/fixture/threaddeck', sessions: [{ id: 'ses_calendar', title: 'Calendar integration', projectId: '100000000000000010', threadId: '1580231103979978864', guildId: '1526236793048141935', status: 'idle' as const, agentCount: 0, updatedAt: Date.now() }] }
   const snapshot: Snapshot = { health: 'connected', checkedAt: Date.now(), lastSuccessAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null, projects: [project] }
@@ -201,6 +204,81 @@ test('saved report links show the exact snapshot without triggering collection',
   await expect(page.getByRole('button', { name: 'Refresh calendar', exact: true })).toBeDisabled()
   expect(operations).toEqual(['saved'])
   expect(shaderChunks).toEqual([])
+})
+
+test('event hover previews expose clipped information, remain hoverable, and dismiss on Escape and scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await fixture(page, true, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  const event = page.locator('.calendar-block'), card = page.locator('.calendar-event-hover')
+  await expect(event).toHaveAttribute('data-text-fits', 'false')
+  await event.hover()
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('A very long calendar event title')
+  await expect(card).toContainText('UTC · 0h 28m estimated activity')
+  await expect(card).toContainText('Event tokens unavailable')
+  await expect(card).toContainText('No linked commits does not imply unfinished work.')
+  await expect(card).toContainText('Build a calendar.')
+  await expect(card).toContainText('Calendar report prepared.')
+  const bounds = (await card.boundingBox())!
+  expect(bounds.x).toBeGreaterThanOrEqual(12)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(1588)
+  expect(bounds.y).toBeGreaterThanOrEqual(12)
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(988)
+  await card.hover()
+  await expect(card).toBeVisible()
+  await page.screenshot({ path: 'artifacts/calendar-event-hover.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(card).toBeHidden()
+  await page.mouse.move(800, 20)
+  await event.focus()
+  await expect(card).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(card).toBeHidden()
+  await expect(event).toBeFocused()
+  await page.keyboard.press('Tab')
+  await event.hover()
+  await expect(card).toBeVisible()
+  await page.locator('.calendar-scroll').evaluate(element => { element.scrollTop += 60 })
+  await expect(card).toBeHidden()
+  await event.click()
+  await expect(page.getByRole('dialog', { name: /A very long calendar event title/ })).toBeVisible()
+  await expect(card).toBeHidden()
+})
+
+test('event previews show block tokens, partial coverage and confirmed commit evidence', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await fixture(page, true, false, false, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  await page.locator('.calendar-block').evaluate(element => { Object.assign(element.style, { position: 'fixed', top: 'auto', bottom: '14px', left: 'auto', right: '14px', width: '60px', height: '24px' }) })
+  await page.locator('.calendar-block').hover()
+  const card = page.locator('.calendar-event-hover')
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('123.5K event tokens · partial')
+  await expect(card).toContainText('test-model, review-model')
+  await expect(card).toContainText('abc1234')
+  await expect(card).toContainText('Add calendar hover previews')
+  await expect(card.locator('li')).toHaveCount(2)
+  const bounds = (await card.boundingBox())!
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(1588)
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(988)
+})
+
+test('touch opens full event details without a hover card', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 430, height: 940 }, hasTouch: true, isMobile: true })
+  const page = await context.newPage()
+  try {
+    await fixture(page, true)
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Calendar', exact: true }).tap()
+    await expect(page.locator('.calendar-block')).toHaveCount(1)
+    await page.getByRole('button', { name: 'Toggle session sidebar', exact: true }).tap()
+    await page.locator('.calendar-block').tap()
+    await expect(page.getByRole('dialog', { name: 'Calendar integration', exact: true })).toBeVisible()
+    await expect(page.locator('.calendar-event-hover')).toHaveCount(0)
+  } finally { await context.close() }
 })
 
 for (const width of [430, 1600]) test(`thread-loom loader reports real collection, supports pause and keeps cached data during refresh at ${width}px`, async ({ page }) => {

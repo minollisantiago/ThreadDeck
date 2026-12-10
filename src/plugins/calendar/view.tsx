@@ -4,10 +4,12 @@ import { CalendarRange, ChevronLeft, ChevronRight, Copy, MessageSquare, RefreshC
 import { calendarRequestSchema, currentWeek, dateInZone, shiftDate, type CalendarReport, type CalendarRequest, type CalendarSession } from '../../../shared/calendar'
 import type { Session } from '../../../shared/model'
 import { Button } from '../../components/ui/button'
+import { TooltipProvider } from '../../components/ui/tooltip'
 import type { PluginViewProps } from '../views'
 import { useCalendar } from './use-calendar'
 import { CalendarSummary } from './summary'
 import { CalendarLoading } from './loading'
+import { EventHoverCard } from './event-hover-card'
 import './calendar.css'
 
 const selectionKey = 'threaddeck:plugin:calendar:selection'
@@ -105,15 +107,15 @@ export default function CalendarView({ projects, open, timezone, sidebarHost }: 
     <span className="calendar-status sr-only" role="status">{status}</span>
     {showLoader && <CalendarLoading from={range.from} to={range.to} collecting={state.refreshing} saved={Boolean(savedId)} />}
     {state.error && <div className="calendar-error" role="alert">{state.error} {report && 'Showing the last collected report.'}<Button variant="outline" disabled={state.refreshing || Boolean(savedId)} onClick={state.refresh}>Retry</Button></div>}
-    {data && report && <div className="calendar-body"><section className="calendar-schedule" aria-label="Recorded activity calendar"><div className="calendar-scroll" ref={scroll} tabIndex={0} aria-label="Scrollable activity timeline"><div className="calendar-grid" style={{ '--calendar-days': data.dates.length } as CSSProperties}><div className="calendar-time-heading" />{data.dates.map((date, index) => {
+    {data && report && <div className="calendar-body"><TooltipProvider delayDuration={250}><section className="calendar-schedule" aria-label="Recorded activity calendar"><div className="calendar-scroll" ref={scroll} tabIndex={0} aria-label="Scrollable activity timeline"><div className="calendar-grid" style={{ '--calendar-days': data.dates.length } as CSSProperties}><div className="calendar-time-heading" />{data.dates.map((date, index) => {
       const day = dateInZone(displayZone, date), weekday = new Intl.DateTimeFormat(undefined, { timeZone: displayZone, weekday: 'short' }).format(date)
       const activity = project ? `${new Set(shown.filter(block => block.day === index).map(block => block.session)).size} sessions` : hours(data.daily[index])
       return <div className="calendar-day-heading" data-today={day === today} key={day}><span>{weekday} {new Intl.DateTimeFormat(undefined, { timeZone: displayZone, day: 'numeric' }).format(date)}</span><small>{day === today ? 'Today' : day > today ? 'Upcoming' : activity}</small></div>
     })}<div className="calendar-hours">{Array.from({ length: 24 }, (_, hour) => <span key={hour}>{String(hour).padStart(2, '0')}:00</span>)}</div>{data.dates.map((date, day) => <div className="calendar-day-column" key={date} aria-label={dateInZone(displayZone, date)}>{shown.filter(block => block.day === day).map((block, index) => {
       const session = sessions.get(block.session)
       if (!session) return null
-      return <button className="calendar-block" data-unlinked={!session.commits.length} key={`${block.session}:${block.start}:${index}`} style={{ top: block.minute / 60 * 52, height: Math.max(28, block.duration) / 60 * 52, left: `calc(${block.lane / block.lanes * 100}% + 2px)`, width: `calc(${100 / block.lanes}% - 4px)`, '--project-color': session.color } as CSSProperties} aria-label={`${session.title}, ${clock.format(block.start)} to ${clock.format(block.end)}, ${session.project}`} onClick={() => setSelected(block)}><div className="calendar-block-content"><strong>{session.title}</strong><span>{clock.format(block.start)} · {session.project}</span>{block.duration > 90 && <small>{block.usage?.recorded ? `${compact(block.usage.total)} tokens` : 'Tokens unavailable'}</small>}</div></button>
-    })}</div>)}</div></div>{shown.length === 0 && <p className="calendar-no-activity">No recorded activity in this selection. Check coverage before interpreting this as an empty period.</p>}</section>
+      return <EventHoverCard key={`${block.session}:${block.start}:${index}`} session={session} block={block} timezone={displayZone} disabled={Boolean(selected) || settingsOpen}><button className="calendar-block" data-unlinked={!session.commits.length} style={{ top: block.minute / 60 * 52, height: Math.max(28, block.duration) / 60 * 52, left: `calc(${block.lane / block.lanes * 100}% + 2px)`, width: `calc(${100 / block.lanes}% - 4px)`, '--project-color': session.color } as CSSProperties} aria-label={`${session.title}, ${clock.format(block.start)} to ${clock.format(block.end)}, ${session.project}`} onClick={() => setSelected(block)}><div className="calendar-block-content"><strong>{session.title}</strong><span>{clock.format(block.start)} · {session.project}</span>{block.duration > 90 && <small>{block.usage?.recorded ? `${compact(block.usage.total)} tokens` : 'Tokens unavailable'}</small>}</div></button></EventHoverCard>
+    })}</div>)}</div></div>{shown.length === 0 && <p className="calendar-no-activity">No recorded activity in this selection. Check coverage before interpreting this as an empty period.</p>}</section></TooltipProvider>
       </div>}
     {!report && !showLoader && <div className="calendar-empty"><CalendarRange size={32} /><h2>No calendar report</h2><p>Refresh to collect activity for this range. Existing WeekTrace commands and scheduled reports remain unchanged.</p></div>}
     {selected && activeSession && report && <ActivityDetails session={activeSession} block={selected} report={report} projects={projects} open={open} close={() => setSelected(null)} />}
