@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactElement } from 'react'
 import type { CalendarReport, CalendarSession } from '../../../shared/calendar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip'
+import { SessionChanges } from './diff-stats'
 
 type Block = CalendarReport['data']['blocks'][number]
 const compact = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
@@ -28,6 +29,7 @@ function EventPreview({ session, block, timezone }: EventInfo) {
         <strong className="calendar-event-title">{session.title}</strong>
         <p className="calendar-event-time">{date.format(block.start)} · {clock.format(block.start)} – {clock.format(block.end)}<br />{timezone} · {duration}</p>
         <div className="calendar-event-metrics"><span>{session.models.join(', ') || 'Model unavailable'}</span><span>{block.usage?.recorded ? `${compact(block.usage.total)} event tokens${block.usage.missing ? ' · partial' : ''}` : 'Event tokens unavailable'}</span></div>
+        <SessionChanges session={session} />
         <p className="calendar-event-evidence">{session.status}{session.possible.length > 0 && ` · ${session.possible.length} possible repository/time matches (not confirmed)`}</p>
         {session.prompt && <div className="calendar-event-excerpt"><span>First recorded request</span><p>{session.prompt}</p></div>}
         {session.outcome && <div className="calendar-event-excerpt"><span>Recorded outcome</span><p>{session.outcome}</p></div>}

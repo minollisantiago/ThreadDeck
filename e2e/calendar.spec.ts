@@ -17,9 +17,14 @@ async function fixture(page: Page, initiallyEnabled = false, dense = false, hold
       data.blocks[0].end = data.blocks[0].start + 28 * 60_000
     }
     return { ...data, ...(withEvidence && {
-      sessions: [{ ...data.sessions[0], status: '2 linked commits', models: ['test-model', 'review-model'], commits: [{ hash: 'abc123456789', subject: 'Add calendar hover previews', files: ['view.tsx'] }, { hash: 'def456789012', subject: 'Cover keyboard and pointer previews', files: ['calendar.spec.ts'] }] }],
+      sessions: [{ ...data.sessions[0], status: '2 linked commits', models: ['test-model', 'review-model'], commits: [{ hash: 'abc123456789', subject: 'Add calendar hover previews', files: ['view.tsx'], stats: { added: 120, deleted: 35, binary: 1 } }, { hash: 'def456789012', subject: 'Cover keyboard and pointer previews', files: ['calendar.spec.ts'] }] }],
       blocks: [{ ...data.blocks[0], usage: { total: 123_456, recorded: 2, missing: 1 } }],
-    }), repositoryActivity: [{ directory: '/fixture/threaddeck', days: data.dates.map((_, index) => ({ available: index !== 2, commits: index === 0 ? 4 : 0 })) }] }
+      usage: { total: 1_250_000, recorded: 10, missing: 2, input: 500_000, output: 100_000, reasoning: 25_000, cache: { read: 600_000, write: 50_000 }, delegated: 3 },
+      projects: [{ ...data.projects[0], usage: { total: 1_250_000, recorded: 10, missing: 2, delegated: 3 } }],
+      dailyUsage: data.dates.map((_, index) => ({ total: index === 0 ? 1_250_000 : 0, recorded: index === 0 ? 10 : 0, missing: index === 0 ? 2 : 0 })),
+      branches: [{ project: 'ThreadDeck', name: 'feature/calendar', commits: 2 }], unattributedBranchCommits: 1,
+      summary: { ...data.summary, followups: [{ id: 'ses_calendar', text: 'Inspect calendar evidence' }] },
+    }), repositoryActivity: [{ directory: '/fixture/threaddeck', days: data.dates.map((_, index) => ({ available: index !== 2, commits: index === 0 ? 4 : 0, ...(withEvidence ? { files: index === 0 ? 7 : 0, added: index === 0 ? 450 : 0, deleted: index === 0 ? 80 : 0, binary: index === 0 ? 1 : 0, missingStats: index === 0 ? 1 : 0 } : {}) })) }] }
   }
   const project = { id: '100000000000000010', name: 'ThreadDeck', directory: '/fixture/threaddeck', sessions: [{ id: 'ses_calendar', title: 'Calendar integration', projectId: '100000000000000010', threadId: '1580231103979978864', guildId: '1526236793048141935', status: 'idle' as const, agentCount: 0, updatedAt: Date.now() }] }
   const snapshot: Snapshot = { health: 'connected', checkedAt: Date.now(), lastSuccessAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null, projects: [project] }
@@ -106,7 +111,7 @@ for (const width of [430, 1600]) test(`Calendar uses native styling, accessible 
   await expect(page.locator('.calendar-day-heading[data-today=true]')).toHaveCount(1)
   await expect(page.locator('#session-manager .calendar-summary')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Activity by day' })).toBeVisible()
-  await expect(page.locator('.calendar-bar')).toHaveCount(7)
+  await expect(page.locator('.calendar-bars:not(.calendar-token-bars) .calendar-bar')).toHaveCount(7)
   await expect(page.getByRole('cell', { name: /4 commits/ })).toHaveCount(1)
   await expect(page.getByRole('cell', { name: /Git evidence unavailable/ })).toHaveCount(1)
   if (width === 1600) expect(await page.evaluate(() => document.querySelector('.calendar-summary')!.getBoundingClientRect().right <= document.querySelector('.calendar-pane')!.getBoundingClientRect().left)).toBe(true)
@@ -261,9 +266,74 @@ test('event previews show block tokens, partial coverage and confirmed commit ev
   await expect(card).toContainText('abc1234')
   await expect(card).toContainText('Add calendar hover previews')
   await expect(card.locator('li')).toHaveCount(2)
+  await expect(card.getByLabel('120 lines added', { exact: true })).toHaveText('+120')
+  await expect(card.getByLabel('35 lines deleted', { exact: true })).toHaveText('-35')
+  await expect(card).toContainText('2 files changed')
+  await expect(card).toContainText('Partial')
   const bounds = (await card.boundingBox())!
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(1588)
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(988)
+})
+
+test('WeekTrace summary includes token breakdown, daily usage, delegated calls and branch evidence', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await fixture(page, true, false, false, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  const summary = page.locator('.calendar-summary')
+  await expect(summary.getByRole('heading', { name: 'Token usage', exact: true })).toBeVisible()
+  await expect(summary.locator('.calendar-token-total')).toHaveText('1.3M tokens · partial')
+  await summary.locator('.calendar-token-breakdown summary').click()
+  await expect(summary.locator('.calendar-token-breakdown')).toContainText('Cache read600K')
+  await expect(summary.locator('.calendar-token-bars .calendar-bar')).toHaveCount(7)
+  await expect(summary.getByRole('heading', { name: 'Delegated calls' })).toBeVisible()
+  await expect(summary).toContainText('3 calls')
+  await expect(summary.getByRole('heading', { name: 'Branches worked on' })).toBeVisible()
+  await expect(summary).toContainText('feature/calendar')
+  await expect(summary).toContainText('1 linked commit has no confirmed historical branch')
+  await summary.getByRole('heading', { name: 'Branches worked on' }).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: 'artifacts/calendar-summary-weektrace.png', animations: 'disabled' })
+  await summary.getByRole('button', { name: 'Inspect calendar evidence', exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Calendar integration', exact: true })
+  await expect(details).toBeVisible()
+  await expect(details.locator('.calendar-detail-commits').getByLabel('120 lines added')).toBeVisible()
+  await expect(details.locator('.calendar-detail-commits')).toContainText('Line statistics unavailable')
+})
+
+test('repository heatmap uses WeekTrace hover formatting, diff colors and keyboard/click details', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 })
+  await fixture(page, true, false, false, true)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+  const square = page.locator('.calendar-repo-square').first(), card = page.locator('.calendar-repository-hover')
+  await square.hover()
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('4 commits · 7 unique files')
+  await expect(card.getByLabel('450 lines added')).toHaveText('+450')
+  await expect(card.getByLabel('80 lines deleted')).toHaveText('-80')
+  await expect(card).toContainText('1 binary')
+  await expect(card).toContainText('Partial')
+  await expect(card.locator('.calendar-diff-added')).toHaveCSS('color', 'rgb(87, 212, 138)')
+  await expect(card.locator('.calendar-diff-deleted')).toHaveCSS('color', 'rgb(255, 128, 133)')
+  await page.screenshot({ path: 'artifacts/calendar-heatmap-evidence-hover.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(card).toBeHidden()
+  await square.focus()
+  await expect(card).toBeVisible()
+  await page.keyboard.press('Enter')
+  const details = page.locator('.calendar-repository-dialog')
+  await expect(details).toBeVisible()
+  await expect(details).toContainText('450')
+  await expect(card).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(square).toBeFocused()
+  await page.locator('.calendar-repo-square').nth(2).hover()
+  await expect(card).toContainText('Git evidence unavailable')
+  await expect(card.locator('.calendar-diff-added')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Switch to light mode', exact: true }).click()
+  await square.hover()
+  await expect(card.locator('.calendar-diff-added')).toHaveCSS('color', 'rgb(22, 116, 58)')
+  await expect(card.locator('.calendar-diff-deleted')).toHaveCSS('color', 'rgb(197, 43, 59)')
 })
 
 test('touch opens full event details without a hover card', async ({ browser, baseURL }) => {
@@ -278,6 +348,11 @@ test('touch opens full event details without a hover card', async ({ browser, ba
     await page.locator('.calendar-block').tap()
     await expect(page.getByRole('dialog', { name: 'Calendar integration', exact: true })).toBeVisible()
     await expect(page.locator('.calendar-event-hover')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close activity details', exact: true }).tap()
+    await page.getByRole('button', { name: 'Toggle session sidebar', exact: true }).tap()
+    await page.locator('.calendar-repo-square').first().tap()
+    await expect(page.locator('.calendar-repository-dialog')).toBeVisible()
+    await expect(page.locator('.calendar-repository-hover')).toHaveCount(0)
   } finally { await context.close() }
 })
 

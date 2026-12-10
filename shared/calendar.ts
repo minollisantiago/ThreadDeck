@@ -27,8 +27,10 @@ export const calendarRequestSchema = z.object({
   return days >= 0 && days <= 6
 }, 'Choose 1–7 inclusive calendar days')
 export type CalendarRequest = z.infer<typeof calendarRequestSchema>
-const usage = z.object({ total: z.number(), recorded: z.number(), missing: z.number() }).passthrough()
-const commit = z.object({ hash: z.string(), subject: z.string(), files: z.array(z.string()) }).passthrough()
+const count = z.number().finite().nonnegative()
+const usage = z.object({ total: z.number(), recorded: z.number(), missing: z.number(), input: count.optional(), output: count.optional(), reasoning: count.optional(), cache: z.object({ read: count, write: count }).optional(), delegated: count.optional() }).passthrough()
+const diff = { added: count, deleted: count, binary: count }
+const commit = z.object({ hash: z.string(), subject: z.string(), files: z.array(z.string()), stats: z.object(diff).optional() }).passthrough()
 export const calendarDataSchema = z.object({
   week: calendarDate, timezone: z.string(), hours: z.number(), daily: z.array(z.number()), dates: z.array(z.number()).min(1).max(7),
   projects: z.array(z.object({ name: z.string(), directory: z.string(), color: z.string(), hours: z.number(), sessions: z.number(), usage: usage.optional() }).passthrough()),
@@ -40,7 +42,11 @@ export const calendarDataSchema = z.object({
   }).passthrough()),
   blocks: z.array(z.object({ session: z.string(), day: z.number().int().min(0).max(6), start: z.number(), end: z.number(), minute: z.number(), duration: z.number(), lane: z.number(), lanes: z.number(), usage: usage.optional() }).passthrough()),
   notes: z.array(z.string()), method: z.string(), usage: usage.optional(),
-  repositoryActivity: z.array(z.object({ directory: z.string(), days: z.array(z.object({ available: z.boolean(), commits: z.number().nonnegative() }).passthrough()) })).optional(),
+  repositoryActivity: z.array(z.object({ directory: z.string(), days: z.array(z.object({ available: z.boolean(), commits: count, files: count.optional(), added: count.optional(), deleted: count.optional(), binary: count.optional(), missingStats: count.optional() }).passthrough()) })).optional(),
+  dailyUsage: z.array(usage).optional(),
+  branches: z.array(z.object({ project: z.string(), name: z.string(), commits: count })).optional(),
+  unattributedBranchCommits: count.optional(), possibleCommits: count.optional(),
+  inventory: z.array(z.object({ project: z.string(), sessions: count, excludedSubagents: count.optional() }).passthrough()).optional(),
   summary: z.object({ lines: z.array(z.string()), followups: z.array(z.object({ id: z.string(), text: z.string() })) }),
 }).passthrough()
 export const calendarReportSchema = z.object({
