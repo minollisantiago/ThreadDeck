@@ -143,6 +143,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
+            if state['mode'].startswith('resume-'):
+                if f'/{B}/' in path.path:
+                    state['resume_left'] = True
+                values = transcript_messages()[:3]
+                if state.get('resume_left') and f'/{A}/' in path.path:
+                    if state['mode'] == 'resume-edit':
+                        values[2]['content'] += ' New published continuation after leaving.'
+                    else:
+                        values.append(dict(values[2], id=mid(4), content='New appended response after leaving.'))
+                self.respond({'messages': values, 'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             if state['mode'].startswith('catch-up'):
                 if state['mode'] == 'catch-up-error' and f'/{A}/' in path.path and not state.get('review_failed_once'):
                     state['review_failed_once'] = True
@@ -171,6 +182,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.respond({'messages': [message(i) for i in (range(0, 50) if older else range(50, 100))],
                           'before': None if older else mid(50), 'cursor': 'fixture', 'stale': state['mode'] == 'stale-history'})
         elif path.path.endswith('/changes'):
+            if state['mode'].startswith('resume-') and state.get('resume_left') and f'/{A}/' in path.path and not state.get('resume_applied'):
+                state['resume_applied'] = True
+                self.respond({'cursor': 'fixture', 'resync': True, 'stale': False, 'changes': []})
+                return
             state['changes'] = state.get('changes', 0) + 1
             draft_path = state.get('draft_path')
             if state['mode'] == 'draft-conflict' and state['changes'] >= 3 and not state.get('draft_changed') and draft_path and draft_path.exists():
@@ -272,6 +287,14 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            for mode in ['resume-edit', 'resume-append']:
+                reset(mode)
+                nodes, _ = capture(mode, [tap(.6, 'thread-0'), tap(1.2, 'thread-1'), tap(1.8, 'thread-0'), tap(2.6, 'resume-reading')], 3.3)
+                assert any(n.get('key') == 'unread-divider' and 'rect' in n for n in nodes)
+                assert any(n.get('key') == 'resume-reading' and 'rect' in n for n in nodes)
+                assert not state['submits']
+                print(f'PASS: {mode} re-entry exposes an unread response boundary and Resume reading without sending.')
+
             reset('preview-source')
             nodes, _ = capture('numbered-file-preview', [tap(.6, 'thread-0'), tap(1.1, f'preview-{FILE}'), tap(1.8, 'copy-preview')], 3)
             assert any(n.get('key') == 'preview-line-number-2' and n.get('text') == '3' for n in nodes)

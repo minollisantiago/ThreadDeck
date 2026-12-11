@@ -47,6 +47,7 @@ pub fn restore(s: &mut State, tx: &mut Tx) {
     let Some(saved) = s.reading.entries.remove(thread) else { return; };
     s.reading.order.retain(|id| id != thread);
     s.messages = saved.messages; s.cursor = saved.cursor; s.before = saved.before; s.paged = saved.paged; s.deleted = saved.deleted;
+    crate::unread::restored(s);
     s.away = saved.away;
     if saved.away && let Some((key, offset)) = saved.anchor.filter(|(key, _)| s.messages.iter().any(|message| &message.id == key)) { tx.scroll_key_to(key, offset); }
     else { tx.scroll_to_bottom(s.viewport_key()); }

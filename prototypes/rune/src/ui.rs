@@ -66,17 +66,22 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let messages = s.shown_messages();
     let mut document = col().key("message-rows").w_full().max_w(848.0).px(24.0).py(32.0);
     if !messages.is_empty() {
-        document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref())
+        document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref().or(s.unread.target.as_deref()))
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
     } else {
         document = document.child(conversation_state(s));
     }
     let viewport = col().key(s.viewport_key()).w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap_if(40.0, |s: &mut State, away| {
+            if away && !s.away { crate::unread::leaving_tail(s); }
             let changed = s.away != away; s.away = away;
             if !away { s.changed_while_away = false; } changed
         }).child(document).child(crate::compose_ui::outgoing(s));
     let mut transcript = col().key("transcript-host").w_full().grow(1.0).min_h(0.0).child(viewport);
+    if s.unread.target.as_ref().is_some_and(|id| s.messages.iter().any(|m| &m.id == id)) {
+        transcript = transcript.child(el().pin(None, Some(12.0), Some(12.0), None)
+            .child(button(t, "resume-reading", "Resume reading", false, crate::unread::reveal).border(1.0, t.rule)));
+    }
     if s.away {
         transcript = transcript.child(el().pin(Some(0.0), None, Some(0.0), Some(12.0)).center()
             .child(button(t, "jump-latest", if s.changed_while_away { "New text · Jump to latest" } else { "Jump to latest" }, true, |s, tx| {
@@ -148,6 +153,10 @@ fn message_row(s: &State, index: usize) -> El {
     let working = assistant && end + 1 == messages.len() && if s.replay_mode { s.replay.running } else { crate::chat_header::working(s) };
     let matched = !s.replay_mode && s.navigation.target.as_deref() == Some(&message.id);
     let mut content = col().grow(1.0).min_w(0.0).gap(0.0).focus_selected(matched);
+    if !s.replay_mode && s.unread.target.as_deref() == Some(&message.id) {
+        content = content.child(row().key("unread-divider").role("separator").label("Unread responses start here").w_full().gap(10.0).center_y().pb(12.0)
+            .child(el().grow(1.0).h(1.0).fill(t.accent)).child(text("Unread responses").font(font(10.0)).color(t.ink)));
+    }
     if index == start { content = content.child(crate::transcript::metadata(s, message, working)); }
     let body = crate::transcript::body(message);
     if !message.rich.nodes.is_empty() || !message.attachments.is_empty() {

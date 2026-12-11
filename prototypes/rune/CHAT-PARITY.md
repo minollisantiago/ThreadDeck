@@ -59,6 +59,8 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Reconnect, stale warning and stale-history submission gate.
 - [x] On-demand conversation find, paginated history and stable message reveal.
 - [x] Floating Jump to latest and existing reading/tail-follow protection.
+- [x] Whole-response unread divider and Resume reading for appended/edited
+      published messages, with bounded saved checkpoints and read-time fallback.
 - [x] Per-thread scroll restoration and measured prepend anchoring (message ID
       plus sub-row offset, not estimated cumulative row heights).
 - [x] Bounded in-memory reading cache: eight threads, 5,000 rows/16 MiB per saved

@@ -11,6 +11,7 @@ mod transcript;
 mod rich_text;
 mod rich_content;
 mod reading;
+mod unread;
 mod draft_store;
 mod catch_up;
 mod session_controls;
@@ -80,6 +81,7 @@ struct State {
     identity: identity::Identity,
     chat_header: chat_header::Header,
     reading: reading::Reading,
+    unread: unread::Unread,
     draft_store: draft_store::Store,
     catch_up: catch_up::CatchUp,
     window_focused: bool,
@@ -153,6 +155,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     s.preview.close();
     s.thumbnails.clear();
     s.thread = Some(id);
+    unread::enter(s);
     s.title = session.title;
     if s.detached { tx.set_title(format!("{} · ThreadDeck Rust", s.title)); }
     s.messages.clear();
@@ -318,6 +321,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         if !s.busy { tx.wake_after(Duration::from_secs_f64((s.next_poll - now).max(0.01))); }
     }
     changed |= navigation::poll(s, tx);
+    changed |= unread::poll(s, tx);
     changed |= s.chat_header.poll(now, tx);
     changed |= s.clipboard.poll(now, tx);
     changed |= s.thumbnails.poll(s.generation, s.port);
@@ -374,6 +378,7 @@ fn initial() -> State {
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
         reading: reading::Reading::default(),
+        unread: unread::Unread::default(),
         draft_store: draft_store::Store::new(demo),
         catch_up, window_focused: true,
         controls: session_controls::Controls::new(),
