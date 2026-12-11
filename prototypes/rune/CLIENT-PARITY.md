@@ -29,7 +29,7 @@ drafts/windows as part of a rename.
 - [ ] Unread divider and resume-reading navigation.
 - [ ] Safe HTML attachment preview with an explicit isolation boundary.
 - [ ] Audio playback, recording and transcription-prompt controls.
-- [ ] Line-numbered code/file previews and copy controls.
+- [x] Virtualized line-numbered text/file previews with acknowledged Copy preview.
 - [ ] Optional Vim editing in the expanded composer.
 - [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.
 - [ ] Human-validated real coding conversation before replacing Electron.

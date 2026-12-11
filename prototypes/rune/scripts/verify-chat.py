@@ -141,7 +141,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if path.path.endswith(IMAGE):
                 self.respond(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), binary=True)
             else:
-                self.respond(b'Synthetic preview content', binary=True)
+                self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
             if state['mode'].startswith('catch-up'):
                 if state['mode'] == 'catch-up-error' and f'/{A}/' in path.path and not state.get('review_failed_once'):
@@ -272,6 +272,12 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('preview-source')
+            nodes, _ = capture('numbered-file-preview', [tap(.6, 'thread-0'), tap(1.1, f'preview-{FILE}'), tap(1.8, 'copy-preview')], 3)
+            assert any(n.get('key') == 'preview-line-number-2' and n.get('text') == '3' for n in nodes)
+            assert any(n.get('text') == 'third line' for n in nodes) and any(n.get('text') == 'Copying…' for n in nodes) and not state['submits']
+            print('PASS: file previews preserve blank source lines, show line numbers and request clipboard copy without sending (OS completion is unit-tested).')
+
             reset()
             events = [dict(tap(.6, 'thread-0'), window='main'), tap(.9, f'composer-{A}'), typing(1.0, 'Shared detached draft'), tap(1.6, 'detach-session')]
             nodes, _ = capture('detached-thread', events, 4, window=f'thread-{A}')

@@ -181,7 +181,17 @@ fn preview_view(s: &State) -> El {
         preview = preview.child(el().key("preview-image").role("image").label(s.preview.title.clone()).w_full().h(440.0).pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
         if let Some(error) = image.error() { preview = preview.child(text(error.to_string()).role("alert").font(font(10.0)).color(t.danger)); }
     }
-    if let Some(value) = &s.preview.text { preview = preview.child(col().w_full().h(360.0).scroll(ScrollSpec::default()).child(text(value.clone()).selectable(true).font(font(11.0)).color(t.text).w_full().wrap())); }
+    if s.preview.text.is_some() {
+        preview = preview.child(row().w_full().gap(12.0)
+            .child(button(t, "copy-preview", if s.preview.copying { "Copying…" } else { "Copy preview" }, false, crate::attachments::copy_preview).disabled(s.preview.copying))
+            .child(text(s.preview.copy_status.clone().unwrap_or_default()).key("preview-copy-status").role("status").font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()));
+        preview = preview.child(col().key("preview-source-scroll").w_full().h(360.0).scroll(ScrollSpec::default())
+            .child(col().key("preview-source-rows").w_full().growth(GrowthSpec::default()).virtual_rows(s.preview.lines.len(), 19.8, |_, i| format!("preview-line-{i}").into(), |s: &State, i| {
+                let t = s.preferences.theme(); row().w_full().gap(14.0)
+                    .child(text((i + 1).to_string()).key(format!("preview-line-number-{i}")).font(font(11.0)).color(t.subtle).w(44.0).unselectable().a11y_hidden())
+                    .child(text(if s.preview.lines[i].is_empty() { " " } else { &s.preview.lines[i] }).selectable(true).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).wrap())
+            })));
+    }
     el().key("attachment-preview-dialog").role("dialog").label(format!("Preview {}", s.preview.title)).absolute(0.0, 0.0).w_full().h_full().padding(32.0).center()
         .fill(crate::appearance::hex("#000000").alpha(0.7)).focus_return(s.preview.opener.clone())
         .modal_tx(true, |s: &mut State, _: &mut Tx| s.preview.close()).child(preview)

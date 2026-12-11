@@ -8,11 +8,17 @@ pub struct Preview {
     pub image: Option<Image>, pub text: Option<String>, pub title: String,
     pub status: String, pub open: bool, revision: u64, image_type: bool,
     pub opener: String,
+    pub lines: Vec<String>, pub copy_status: Option<String>, pub copying: bool,
 }
 impl Preview {
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
-        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new() } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; }
+        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(), lines: vec![], copy_status: None, copying: false } }
+    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; }
+    fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
+        if self.open && self.revision == revision {
+            self.copying = false; self.copy_status = Some(match result { Ok(()) => "Preview copied".into(), Err(error) => format!("Could not copy preview: {error}. Try again.") });
+        }
+    }
     pub fn poll(&mut self) -> bool {
         let Some((revision, result)) = self.worker.take() else { return false; };
         if revision != self.revision || !self.open { return false; }
@@ -22,13 +28,26 @@ impl Preview {
                 self.status = "Image preview · open attachment for full size".into();
             }
             Ok(bytes) => match String::from_utf8(bytes) {
-                Ok(text) => { self.text = Some(text.chars().take(32_000).collect()); self.status = "Text preview · up to 32,000 characters".into(); }
+                Ok(text) => {
+                    let count = text.chars().count(); let shown: String = text.chars().take(32_000).collect();
+                    self.lines = shown.split('\n').map(|line| line.trim_end_matches('\r').to_owned()).collect();
+                    self.status = if count > 32_000 { format!("Text preview · first 32,000 of {count} characters · Copy copies only this preview") }
+                        else { format!("Text preview · {} lines", self.lines.len()) }; self.text = Some(shown);
+                }
                 Err(_) => self.status = "Not a UTF-8 text file. Use Open attachment to download.".into(),
             },
             Err(e) => self.status = e,
         }
         true
     }
+}
+
+pub fn copy_preview(s: &mut State, tx: &mut Tx) {
+    let Some(source) = s.preview.text.clone() else { return; }; if s.preview.copying { return; }
+    s.preview.copying = true; s.preview.copy_status = None; let revision = s.preview.revision;
+    tx.copy_then(source, move |s: &mut State, result, _| {
+        s.preview.finish_copy(revision, result.map_err(|error| error.to_string()));
+    });
 }
 
 pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
@@ -219,6 +238,12 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
 }
 
 #[cfg(test)] mod tests {
+    #[test] fn preview_copy_acknowledgement_is_revision_guarded_and_reports_failures() {
+        let mut preview = super::Preview::new(); preview.open = true; preview.copying = true;
+        preview.finish_copy(0, Ok(())); assert_eq!(preview.copy_status.as_deref(), Some("Preview copied")); assert!(!preview.copying);
+        preview.finish_copy(0, Err("Clipboard unavailable".into())); assert!(preview.copy_status.as_deref().unwrap().contains("Clipboard unavailable"));
+        preview.close(); preview.finish_copy(0, Ok(())); assert!(preview.copy_status.is_none());
+    }
     use super::*;
     #[test] fn download_names_cannot_supply_directories_or_windows_metacharacters() {
         assert_eq!(suggested_name("../../notes.txt"), "notes.txt");

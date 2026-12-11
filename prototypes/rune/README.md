@@ -35,6 +35,11 @@ shared through revision checks, never by silently replacing another editor.
 Detached windows omit the workspace rail and use Ctrl+K to find another thread.
 Closing one window leaves the others intact.
 
+Text/file previews show virtualized source line numbers and an acknowledged
+Copy preview action. Copy preserves source text and blank lines, never the line
+number gutter; truncated previews explicitly say that only the visible prefix is
+copied. HTML files still open as inert source until isolated rendering is added.
+
 ## Catch Up
 
 The native Pending review workspace follows Electron's project grouping, latest
