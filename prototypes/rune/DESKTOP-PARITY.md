@@ -29,7 +29,7 @@ continues to work without a startup config.
 ## Remaining scoped desktop work
 
 - [ ] System tray, native alerts, sound/pause preferences and close-to-tray.
-- [ ] Themed Windows titlebar through supported Rune custom-frame APIs.
+- [x] Themed Windows titlebar through supported Rune custom-frame APIs.
 - [ ] Window bounds/maximize persistence and Windows taskbar identity.
 - [ ] Complete separate-thread-window parity; preserve existing native detach.
 - [ ] Save for Later, manual per-thread/project read/unread and context actions.
@@ -38,3 +38,28 @@ continues to work without a startup config.
 
 Every completed feature is tested and committed separately. OS behavior not
 exercised on the available Windows host must remain explicitly unverified.
+
+## Themed Windows chrome
+
+Use Rune `App::titlebar(Titlebar::new(38.0))`, not a bare borderless window.
+`window_chrome.rs` matches Electron's ground/brand/status strip, reserves live
+`Cx::chrome_insets()`, sets themed caption symbols and uses a native drag region.
+Rune retains the real minimize/maximize/restore/close controls and native frame
+hit tests. Built-in Close follows the existing draft-flush/defer policy. Confirmed
+fullscreen hides the strip; high-contrast colors override the normal palette.
+Non-Windows platforms retain native decoration. `--native-chrome` is a Windows
+fallback; no subclass, raw HWND hook or dependency patch is added.
+
+Deliberate visual difference: Rune fixes caption cells at 46 points with Windows
+glyphs and its own close-hover red; Electron uses 42px/Lucide/#c52b3b. Exact
+caption skinning is not publicly configurable without an upstream extension.
+The optional Electron local-app-preview action is not part of these controls.
+
+Verified on Windows 10 build 19045: real caption hit tests (including native
+HTMAXBUTTON and resize band), UI Automation Maximize/Restore and updated labels,
+minimize/restore and WM_CLOSE. D3D12 checks cover the 38-point strip, light theme,
+fractional rendering scale, app-modal caption presence and native fallback. Unit
+tests cover fullscreen layout and restoration. Windows 11 Snap-hover, Aero Snap
+gestures, Alt+Space interaction, mixed-monitor DPI changes and screen-reader
+speech remain unverified. Existing 1080/680-point minimum widths still restrict
+some Snap zones; this feature does not silently change the content layout policy.

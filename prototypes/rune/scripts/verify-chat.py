@@ -283,7 +283,7 @@ def main():
         root = Path(temp)
         win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
-        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None, extra_args=()):
+        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None, extra_args=(), scale=1):
             fixture = root / name
             fixture.mkdir()
             (fixture / 'input.json').write_text(json.dumps({'events': events}))
@@ -299,7 +299,7 @@ def main():
 $env:LOCALAPPDATA='{state_win}'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
 $env:THREADDECK_RUNE_GPU_REPORT='{fwin}\\gpu.json';
 $null=Invoke-RestMethod -Uri 'http://127.0.0.1:{server.server_port}/api/snapshot' -TimeoutSec 10;
-$p=Start-Process -FilePath '{local}\\ThreadDeckRunePrototype\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{local}\\ThreadDeckRunePrototype' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','1'{selected_window}) -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
+$p=Start-Process -FilePath '{local}\\ThreadDeckRunePrototype\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{local}\\ThreadDeckRunePrototype' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','{scale}'{selected_window}) -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
 exit $p.ExitCode"""
             result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45)
             assert result.returncode == 0, (result.stdout, result.stderr, (fixture / 'stderr.log').read_text())
@@ -308,6 +308,32 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            nodes, _ = capture('custom-chrome', [tap(.6, 'thread-0')], 2)
+            bar = next(n['rect'] for n in nodes if n.get('key') == 'desktop-titlebar' and 'rect' in n)
+            assert bar[1] == 0 and bar[3] == 38, bar
+            for key in ['rune-caption-minimize', 'rune-caption-maximize', 'rune-caption-close']:
+                assert any(n.get('key') == key and 'rect' in n for n in nodes), key
+            assert not state['submits']
+            shutil.copy2(root / 'custom-chrome/screen.png', directory / 'custom-chrome-rust.png')
+            print('PASS: the 38-point native-themed titlebar reserves Rune caption controls and keeps chat content below it.')
+            reset()
+            nodes, _ = capture('custom-chrome-light-fractional', [tap(.6, 'thread-0'), tap(.9, 'theme-toggle')], 2, scale=1.25)
+            assert any(n.get('key') == 'desktop-titlebar' and n.get('rect', [0,0,0,0])[3] == 38 for n in nodes)
+            assert any(n.get('key') == 'rune-caption-maximize' and 'rect' in n for n in nodes)
+            shutil.copy2(root / 'custom-chrome-light-fractional/screen.png', directory / 'custom-chrome-light-rust.png')
+            print('PASS: light chrome retains caption layout at fractional rendering scale.')
+            reset()
+            nodes, _ = capture('custom-chrome-modal', [tap(.6, 'thread-0'), tap(1.1, f'preview-{FILE}')], 2)
+            assert any(n.get('key') == 'attachment-preview-dialog' for n in nodes)
+            assert any(n.get('key') == 'rune-caption-close' and 'rect' in n for n in nodes)
+            reset()
+            nodes, _ = capture('native-chrome-fallback', [tap(.6, 'thread-0')], 1.5, extra_args=['--native-chrome'])
+            assert not any(n.get('key') == 'desktop-titlebar' for n in nodes)
+            print('PASS: custom caption controls remain present above app modals and native-decoration fallback omits the custom strip.')
+            if '--chrome-only' in sys.argv:
+                return
+
             reset()
             invalid_startup = root / 'invalid-startup.json'
             invalid_startup.write_text('{}')
@@ -778,7 +804,7 @@ exit $p.ExitCode"""
             sidebar = next(n['rect'] for n in nodes if n.get('key') == 'thread-sidebar' and 'rect' in n)
             assert rail[0] == 12 and rail[2] == 64 and sidebar[0] == 88 and sidebar[2] == 430, (rail, sidebar)
             first_row = next(n['rect'] for n in nodes if n.get('key') == 'thread-0' and 'rect' in n)
-            assert first_row == [170.0, 330.0, 316.0, 42.0], first_row
+            assert first_row == [170.0, 368.0, 316.0, 42.0], first_row  # 38-point custom titlebar above unchanged workspace
             print('PASS: native rail/sidebar match source geometry (64 / 430 points, 12-point gutters).')
 
             reset()
@@ -968,7 +994,7 @@ exit $p.ExitCode"""
                 for badge in ['idle', 'working', 'error', 'permission', 'unread']:
                     assert any(n.get('key') == f'badge-{badge}' for n in nodes), badge
                 underline = next(n['rect'] for n in nodes if n.get('key') == 'filter-underline' and 'rect' in n)
-                assert abs(underline[1] - 211.3) < .15 and underline[3] == 2, underline
+                assert abs(underline[1] - 249.3) < .15 and underline[3] == 2, underline
                 title = next(n['rect'] for n in nodes if n.get('key') == 'thread-title-0' and 'rect' in n)
                 idle = next(n['rect'] for n in nodes if n.get('key') == 'badge-idle' and 'rect' in n)
                 assert title[0] + title[2] <= idle[0] - 57, (title, idle)

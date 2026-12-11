@@ -10,7 +10,11 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
         .child(text(label).font(font(11.0)).color(if active { t.ink } else { t.muted })).on_press(action)
 }
 
-pub fn view(s: &State, _: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let body = workspace(s);
+    if crate::window_chrome::enabled() { crate::window_chrome::frame(s, cx, body) } else { body }
+}
+fn workspace(s: &State) -> El {
     if let Some(startup) = crate::startup::view(s) { return startup; }
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };

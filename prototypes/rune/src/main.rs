@@ -21,6 +21,7 @@ mod pins;
 mod project_browser;
 mod rename;
 mod startup;
+mod window_chrome;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -439,10 +440,11 @@ fn application(detached: bool) -> App<State> {
     });
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
-    let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=")).collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
+    let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=") && arg != "--native-chrome").collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
         .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); } })
         .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
         .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
+    let app = if window_chrome::enabled() { app.titlebar(rune::Titlebar::new(window_chrome::HEIGHT)) } else { app };
     let handle = app.handle();
     app.on_ready(move |_| handle.update(|s, tx| {
         refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
