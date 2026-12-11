@@ -30,13 +30,13 @@ impl Reading {
 pub fn leave(s: &mut State, tx: &mut Tx) {
     if s.demo || s.replay_mode || s.cursor.is_empty() { return; }
     let Some(thread) = s.thread.clone() else { return; };
-    let expanded = s.composer.expanded;
-    let away = if expanded { s.composer.editor_away } else { s.away };
+    let expanded = s.composer.expanded || s.catch_up.visible;
+    let away = if s.catch_up.visible { s.catch_up.away } else if expanded { s.composer.editor_away } else { s.away };
     let bytes = s.messages.iter().map(|m| m.body.len() + m.rich.markdown.len() + m.rich.nodes.iter().map(node_bytes).sum::<usize>()
         + m.author.len() + m.attachments.iter().map(|file| file.filename.len() + file.url.as_ref().map_or(0, String::len)
             + file.proxy_url.as_ref().map_or(0, String::len) + 256).sum::<usize>() + 256).sum();
     let saved = Saved { messages: std::mem::take(&mut s.messages), cursor: s.cursor.clone(), before: s.before.clone(), paged: s.paged,
-        deleted: s.deleted.clone(), away, anchor: if expanded { s.composer.editor_anchor.clone() } else { None }, bytes };
+        deleted: s.deleted.clone(), away, anchor: if s.catch_up.visible { s.catch_up.anchor.clone() } else if expanded { s.composer.editor_anchor.clone() } else { None }, bytes };
     s.reading.insert(thread.clone(), saved);
     if away && !expanded { tx.read_anchor("message-rows", move |s: &mut State, anchor, _| {
         if let Some(saved) = s.reading.entries.get_mut(&thread) { saved.anchor = anchor; }

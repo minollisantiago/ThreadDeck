@@ -93,6 +93,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             for i, (title, status) in enumerate(fixtures)]
                 self.respond({'projects': [{'name': 'Fixture', 'sessions': sessions}]})
                 return
+            if state['mode'].startswith('catch-up'):
+                self.respond({'health': 'stale' if state['mode'] == 'catch-up-stale' else 'connected', 'lastSuccessAt': int(time.time() * 1000),
+                    'projects': [{'id': '100000000000000100', 'name': 'Fixture', 'sessions': [
+                        {'title': 'Review the native layout', 'guildId': '100000000000000999', 'threadId': A, 'status': 'input', 'agentCount': 0, 'updatedAt': 2, 'responseAt': 10},
+                        {'title': 'Permission review fixture', 'threadId': B, 'status': 'permission', 'agentCount': 0, 'updatedAt': 1, 'responseAt': 20}]}]})
+                return
             self.respond({'health': 'stale' if state['mode'] == 'stale-header' else 'connected',
                           'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
                 {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] == 'transcript-working' else 'idle', 'updatedAt': 2, 'responseAt': at},
@@ -117,6 +123,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.respond(b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
+            if state['mode'].startswith('catch-up'):
+                if state['mode'] == 'catch-up-error' and f'/{A}/' in path.path and not state.get('review_failed_once'):
+                    state['review_failed_once'] = True
+                    self.respond({'error': 'Synthetic review preview outage'}, 503)
+                    return
+                self.respond({'messages': transcript_messages()[:3], 'before': None, 'cursor': 'fixture', 'stale': state['mode'] == 'catch-up-stale'})
+                return
             if state['mode'] == 'history-error':
                 self.respond({'error': 'Synthetic history outage'}, 503)
                 return
@@ -231,6 +244,34 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('catch-up')
+            nodes, review_root = capture('catch-up-summary', [tap(.6, 'catch-up-trigger')], 3)
+            assert any(n.get('text') == 'Pending review' for n in nodes)
+            assert any('Please refine the conversation layout.' in n.get('text', '') for n in nodes)
+            assert any('Continuations keep their own stable message IDs.' in n.get('text', '') for n in nodes)
+            marks = json.loads((review_root / 'ThreadDeckRunePrototype/review-seen.json').read_text())
+            assert marks['reviewed'][A] == 10 and marks['reviewed'][B] == 20
+            assert marks['read'].get(A, 0) == 0 and marks['read'].get(B, 0) == 0 and not state['submits']
+            shutil.copy2(root / 'catch-up-summary/screen.png', directory / 'catch-up-rust.png')
+            print('PASS: Catch Up shows grouped published exchanges and seeing its summary never marks threads read or starts an agent.')
+
+            reset('catch-up')
+            nodes, review_root = capture('catch-up-return', [tap(.6, 'catch-up-trigger'), tap(2.1, f'review-open-{A}'), tap(3.3, 'review-tab')], 4.5)
+            assert any(n.get('key') == f'review-open-{A}' and 'rect' in n for n in nodes)
+            assert any(n.get('key') == 'review-session-tab' and 'rect' in n for n in nodes)
+            assert not state['submits']
+            print('PASS: review batches survive opening a thread and returning through the separate summary tab.')
+
+            reset('catch-up-stale')
+            nodes, _ = capture('catch-up-stale', [tap(.6, 'catch-up-trigger')], 3)
+            assert any('Cached exchange' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: stale Catch Up previews remain readable with an explicit cached-data warning.')
+
+            reset('catch-up-error')
+            nodes, _ = capture('catch-up-retry', [tap(.6, 'catch-up-trigger'), tap(2.5, f'review-retry-{A}')], 4)
+            assert state.get('review_failed_once') and any('Please refine' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: Catch Up retries failed history reads without generating prompts or losing the review batch.')
+
             reset()
             _, draft_root = capture('draft-persist-write', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Persisted café draft')], 2.7, state_name='persistent-drafts')
             assert json.loads((draft_root / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'Persisted café draft'
@@ -564,7 +605,7 @@ exit $p.ExitCode"""
             reset()
             nodes, state_root = capture('state-grouping', [tap(.6, 'thread-options'), tap(.9, 'group-state'),
                 {'t': 1.2, 'type': 'key', 'name': 'Escape'}], 2)
-            assert any(n.get('key') == 'group-Idle' for n in nodes)
+            assert any(n.get('key') == 'group-Attention' for n in nodes), 'Initial published unread responses belong to Attention'
             assert json.loads((state_root / 'ThreadDeckRunePrototype/preferences.json').read_text())['state_groups']
             print('PASS: thread options switch to state groups and persist the grouping preference.')
 

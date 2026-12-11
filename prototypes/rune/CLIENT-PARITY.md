@@ -19,7 +19,7 @@ drafts/windows as part of a rename.
 - [ ] Model/thinking selectors with backend capability discovery.
 - [ ] Searchable command/skill picker and correctly typed submissions.
 - [ ] Permission/input-needed presentation and supported response actions.
-- [ ] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy
+- [x] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy
       cache/retry/stale state, separate tab and seen-vs-read semantics.
 - [ ] Pinned conversations and detached native chat windows.
 - [ ] Thread/search back/forward navigation.

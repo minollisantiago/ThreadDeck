@@ -12,6 +12,7 @@ mod rich_text;
 mod rich_content;
 mod reading;
 mod draft_store;
+mod catch_up;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -74,6 +75,8 @@ struct State {
     chat_header: chat_header::Header,
     reading: reading::Reading,
     draft_store: draft_store::Store,
+    catch_up: catch_up::CatchUp,
+    window_focused: bool,
 }
 
 impl State {
@@ -118,12 +121,10 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
-    if s.thread.as_deref() == Some(id) && !s.replay_mode { return; }
+    if s.thread.as_deref() == Some(id) && !s.replay_mode { catch_up::leave(s, tx); return; }
     reading::leave(s, tx);
     chat_header::select(s, &session);
     let id = id.clone();
-    let response_at = session.response_at.unwrap_or(0);
-    s.seen.entry(id.clone()).and_modify(|seen| *seen = (*seen).max(response_at)).or_insert(response_at);
     if !s.composer.drafts.contains_key(&id) { let draft = s.draft_store.load(&id); s.composer.drafts.insert(id.clone(), draft); }
     s.composer.expanded = false; s.composer.editor_anchor = None; s.composer.editor_prefix = None;
     s.navigation = navigation::Navigation::default();
@@ -150,6 +151,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     s.replay_mode = s.demo;
     s.status = if s.demo { "Synthetic replay · no network requests" } else { "Loading published messages…" }.into();
     reading::restore(s, tx);
+    s.catch_up.visible = false; s.catch_up.anchor = None;
     request_history(s);
 }
 
@@ -202,9 +204,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     project.sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
                     for session in &project.sessions {
                         if let Some(id) = &session.thread_id {
-                            let at = session.response_at.unwrap_or(0);
-                            s.seen.entry(id.clone()).or_insert(at);
-                            if s.thread.as_ref() == Some(id) && !s.away && !s.replay_mode { s.seen.insert(id.clone(), at); }
+                            s.seen.entry(id.clone()).or_insert(0);
                         }
                     }
                 }
@@ -296,6 +296,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.chat_header.poll(now, tx);
     changed |= s.clipboard.poll(now, tx);
     changed |= s.thumbnails.poll(s.generation, s.port);
+    changed |= catch_up::poll(s, now, tx);
     changed
 }
 
@@ -309,16 +310,17 @@ fn initial() -> State {
     let mut replay = Replay::new();
     let (preferences, preference_error) = appearance::load(demo);
     replay.running = std::env::args().any(|a| a == "--replay");
+    let catch_up = catch_up::CatchUp::new(demo);
     State {
         port, demo,
-        projects: if demo { vec![Project { name: "ThreadDeck".into(), sessions: vec![
-            Session { title: "Native streaming experiment".into(), thread_id: Some("1580548865910898688".into()), guild_id: None, status: "replay".into(), updated_at: 3, response_at: None },
-            Session { title: "Search worker performance".into(), thread_id: Some("1580548865910898689".into()), guild_id: None, status: "idle".into(), updated_at: 2, response_at: None },
-            Session { title: "Windows GPU rendering".into(), thread_id: Some("1580548865910898690".into()), guild_id: None, status: "idle".into(), updated_at: 1, response_at: None },
-        ] }, Project { name: "Sandbox".into(), sessions: vec![
-            Session { title: "Café Unicode navigation".into(), thread_id: Some("1580548865910898691".into()), guild_id: None, status: "idle".into(), updated_at: 6, response_at: None },
-            Session { title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None },
-            Session { title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None },
+        projects: if demo { vec![Project { id: "demo".into(), name: "ThreadDeck".into(), sessions: vec![
+            Session { title: "Native streaming experiment".into(), thread_id: Some("1580548865910898688".into()), guild_id: None, status: "replay".into(), updated_at: 3, response_at: None, agent_count: 0 },
+            Session { title: "Search worker performance".into(), thread_id: Some("1580548865910898689".into()), guild_id: None, status: "idle".into(), updated_at: 2, response_at: None, agent_count: 0 },
+            Session { title: "Windows GPU rendering".into(), thread_id: Some("1580548865910898690".into()), guild_id: None, status: "idle".into(), updated_at: 1, response_at: None, agent_count: 0 },
+        ] }, Project { id: "sandbox".into(), name: "Sandbox".into(), sessions: vec![
+            Session { title: "Café Unicode navigation".into(), thread_id: Some("1580548865910898691".into()), guild_id: None, status: "idle".into(), updated_at: 6, response_at: None, agent_count: 0 },
+            Session { title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None, agent_count: 0 },
+            Session { title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None, agent_count: 0 },
         ] }] } else { vec![] },
         project: 0, thread: stress.then(|| "1580548865910898688".into()),
         title: if stress { "1,000-message virtualized history · synthetic" } else { "Choose a conversation" }.into(),
@@ -339,11 +341,12 @@ fn initial() -> State {
         preview: attachments::Preview::new(),
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
-        seen: HashMap::new(), inventory_busy: false, next_inventory: 10.0,
+        seen: catch_up.initial_read.clone(), inventory_busy: false, next_inventory: 10.0,
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
         reading: reading::Reading::default(),
         draft_store: draft_store::Store::new(demo),
+        catch_up, window_focused: true,
     }
 }
 
@@ -364,6 +367,7 @@ fn main() {
         s.search.worker.set_waker(waker.clone());
         s.composer.worker.set_waker(waker.clone());
         s.draft_store.worker.set_waker(waker.clone());
+        s.catch_up.worker.set_waker(waker.clone()); s.catch_up.persist.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());
         s.preview.cache = Some(rune::ImageCache::new(waker.clone()));
@@ -379,8 +383,9 @@ fn main() {
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
     let app = App::new(spec).srgb_blend(true).compositor(gpu::Probe::default())
-        .on_close_request(|s, _| if draft_store::flush(s) { rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
-        .on_quit_request(|s, _| if draft_store::flush(s) { rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
+        .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); } })
+        .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
+        .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
     let handle = app.handle();
     app.on_ready(move |_| handle.update(|s, tx| {
         refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();

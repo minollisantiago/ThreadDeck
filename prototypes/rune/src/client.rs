@@ -15,10 +15,11 @@ pub struct Session {
     pub updated_at: u64,
     #[serde(rename = "responseAt", default)]
     pub response_at: Option<u64>,
+    #[serde(rename = "agentCount", default)] pub agent_count: u64,
 }
 
 #[derive(Clone, Deserialize)]
-pub struct Project { pub name: String, pub sessions: Vec<Session> }
+pub struct Project { #[serde(default)] pub id: String, pub name: String, pub sessions: Vec<Session> }
 
 #[derive(Deserialize)]
 pub struct Snapshot {

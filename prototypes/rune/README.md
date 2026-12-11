@@ -13,6 +13,16 @@ revision checks, caret/selection and attachment metadata. Restored attachments
 require reattaching before sending, matching Electron's safe restart behavior. The pinned
 framework is pre-release. Offline demo/stress modes never send requests.
 
+## Catch Up
+
+The native Pending review workspace follows Electron's project grouping, latest
+published You/Agent excerpts, status badges, separate summary tab and retry/stale
+states. It lazily caches up to 128 versioned previews and never invokes an agent.
+Read and reviewed timestamps persist independently: opening the summary only
+acknowledges its badge; a thread is read only when fresh published responses are
+visible in a focused, tail-following conversation, outside previews/editors/menus.
+The review batch survives opening threads and returning to its tab.
+
 ## Run (WSL/Linux)
 
 Keep the normal ThreadDeck backend running, then:

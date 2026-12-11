@@ -12,6 +12,7 @@ pub struct Header {
     clear_at: Option<f64>, verified_until: Option<f64>,
 }
 impl Header {
+    pub fn connected(&self) -> bool { self.verified_until.is_some() }
     pub fn invalidate(&mut self) { self.verified_until = None; }
     pub fn accept_snapshot(&mut self, snapshot: &Snapshot, now: f64) {
         let wall = SystemTime::now().duration_since(UNIX_EPOCH).map_or(u64::MAX, |d| d.as_millis() as u64);
@@ -140,7 +141,7 @@ pub fn view(s: &State) -> El {
 mod tests {
     use super::*;
     fn session(guild: Option<&str>, thread: &str) -> Session {
-        Session { title: "Fixture".into(), guild_id: guild.map(str::to_owned), thread_id: Some(thread.into()), status: "idle".into(), updated_at: 0, response_at: None }
+        Session { title: "Fixture".into(), guild_id: guild.map(str::to_owned), thread_id: Some(thread.into()), status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0 }
     }
     #[test] fn links_require_real_guild_and_thread_ids() {
         assert_eq!(discord_link(&session(Some("100000000000000999"), "1580548865910898688")).as_deref(), Some("https://discord.com/channels/100000000000000999/1580548865910898688"));

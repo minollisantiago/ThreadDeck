@@ -22,6 +22,7 @@ impl Shell {
         icon!("Copy");
         icon!("Paperclip"); icon!("ArrowUp"); icon!("ListPlus");
         icon!("Expand"); icon!("Minimize2");
+        icon!("Newspaper");
         self.cache = Some(cache);
     }
 }
@@ -80,12 +81,14 @@ pub fn rail(s: &State) -> El {
             s.preferences.sidebar_hidden = !s.preferences.sidebar_hidden; s.save_preferences();
         }).expanded(!s.preferences.sidebar_hidden).controls("thread-sidebar"))
         .child(col().gap(14.0).py(14.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
-            .child(icon_button(s, "rail-threads", "Threads", "MessagesSquare", true, |s, _| {
+            .child(icon_button(s, "rail-threads", "Threads", "MessagesSquare", !s.catch_up.visible, |s, tx| {
+                crate::catch_up::leave(s, tx);
                 s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();
             }))
             .child(icon_button(s, "rail-search", "Search published history", "SearchCode", false, |s, tx| {
                 history_search::activate(s, tx);
-            })))
+            }))
+            .child(crate::catch_up::trigger(s)))
         .child(el().grow(1.0))
         .child(col().gap(14.0).items_center()
             .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },
@@ -97,7 +100,7 @@ pub fn rail(s: &State) -> El {
             .child(profile))
 }
 fn unread(s: &State, session: &crate::client::Session) -> bool {
-    session.thread_id.as_ref().is_some_and(|id| session.response_at.unwrap_or(0) > s.seen.get(id).copied().unwrap_or(0))
+    crate::catch_up::unread(s, session)
 }
 fn status(s: &State, label: &str, state: &str) -> El {
     let (ink, fill) = s.preferences.badge(state);

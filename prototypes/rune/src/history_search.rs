@@ -131,7 +131,7 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
     s.project = project;
     let query = s.finder.query.text.clone();
     s.finder.clear();
-    open_thread(s, Session { title: hit.title, thread_id: Some(hit.thread_id), guild_id: None, status: "idle".into(), updated_at: 0, response_at: None }, tx);
+    open_thread(s, Session { title: hit.title, thread_id: Some(hit.thread_id), guild_id: None, status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0 }, tx);
     s.navigation.start(&query);
     tx.focus("thread-search", true);
 }

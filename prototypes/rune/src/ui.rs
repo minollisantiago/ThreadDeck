@@ -101,7 +101,11 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);
     let workspace = row().w_full().h_full().padding(12.0).fill(t.ground).child(crate::shell::rail(s))
         .child(el().w(12.0)).child(sidebar);
-    el().w_full().h_full().child(workspace.child(conversation)).child(crate::shell::popup(s)).child(preview_view(s))
+    let pane = if s.catch_up.tab_open {
+        col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
+            .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
+    } else { conversation };
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s))
 }
 
 fn conversation_state(s: &State) -> El {
