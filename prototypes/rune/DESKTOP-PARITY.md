@@ -32,7 +32,8 @@ continues to work without a startup config.
 - [x] Themed Windows titlebar through supported Rune custom-frame APIs.
 - [ ] Window bounds/maximize persistence and Windows taskbar identity.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
-- [ ] Save for Later, manual per-thread/project read/unread and context actions.
+- [x] Save for Later, persistent filter and mouse/keyboard context actions.
+- [ ] Manual per-thread/project read/unread actions.
 - [x] Upload storage usage and explicit safe cleanup (native attachment guard).
 - [ ] Shared live snapshot transport across native windows.
 
@@ -131,3 +132,17 @@ remains follow-up work; do not claim that local drafts are backend-protected.
 Verified: accounting validation and unloaded/corrupt-record unit tests; Windows
 D3D12 fixtures for read/cancel, one-shot confirmed cleanup, uncertain acknowledgement,
 unavailable endpoint and an unloaded saved draft preventing any cleanup request.
+
+## Save for Later
+
+Sidebar context menus offer Save for later / Remove from Later, also available
+with Shift+F10. A Later filter and row label expose saved conversations without
+changing read receipts, Catch Up review marks, pins or backend metadata. The
+existing thread-ID identity is globally unique for linked Discord conversations.
+Entries persist in Rust-owned `later.json`, independent of Electron storage.
+Locked single-key updates preserve concurrent writes from other processes;
+native windows share live state and reload external changes on focus.
+
+Verified: independent bookkeeping/shared-state unit test and the existing locked
+set concurrency test; native D3D12 save/filter/restart/keyboard-remove fixtures.
+All actions use synthetic conversation metadata and send no agent work.

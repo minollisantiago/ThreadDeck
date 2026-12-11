@@ -145,6 +145,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
     let marker = el().absolute(0.0, 11.0).size(3.0, 20.0).radius(2.0).fill(if selected { t.accent } else { t.surface.alpha(0.0) });
     let mut flags = row().gap(5.0).center_y();
     if is_unread { flags = flags.child(status(s, "Unread", "unread")); }
+    if session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)) { flags = flags.child(status(s, "Later", "idle")); }
     if !is_unread || session.status != "idle" { flags = flags.child(status(s, label, &session.status)); }
     let body = row().w_full().h(42.0).gap(6.0).center_y().px(6.0)
         .child(col().grow(1.0).min_w(0.0).pl(6.0).pr(58.0)
@@ -230,7 +231,7 @@ pub fn browser(s: &State) -> El {
         .child(el().absolute(365.0, 10.0).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().a11y_hidden()
             .child(text("/").font(font(12.0)).color(t.subtle)));
     let mut tabs = row().gap(8.0).w_full();
-    for (filter, label) in [(Filter::Active, "Active"), (Filter::All, "All"), (Filter::Working, "Working"), (Filter::Attention, "Attention"), (Filter::Recent, "Recent")] {
+    for (filter, label) in [(Filter::Active, "Active"), (Filter::All, "All"), (Filter::Working, "Working"), (Filter::Attention, "Attention"), (Filter::Recent, "Recent"), (Filter::Later, "Later")] {
         tabs = tabs.child(filter_tab(s, filter, label));
     }
     let caption = if s.finder.active { if s.finder.mode == finder::Mode::History { "HISTORY" } else { "SEARCH RESULTS" } } else if s.preferences.state_groups { "STATES" } else { "PROJECTS" };
@@ -245,6 +246,7 @@ pub fn browser(s: &State) -> El {
         .child(row().w_full().h(30.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(10.0)).color(t.subtle).grow(1.0))
             .child(icon_button(s, "thread-options", "Thread list options", "Ellipsis", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).size(30.0, 30.0)))
         .child(el().h(10.0))
+        .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
         .child(row().w_full().min_h(52.0).center_y()
             .child(action(s, "bottom-finder", "Find conversation  Ctrl+K", false, finder::activate)))
@@ -252,6 +254,7 @@ pub fn browser(s: &State) -> El {
 fn visible(s: &State, session: &crate::client::Session) -> bool {
     session.thread_id.is_some() && match s.preferences.filter {
         Filter::All => true,
+        Filter::Later => session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)),
         Filter::Active => session.status != "idle" || unread(s, session) || s.thread == session.thread_id || session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)),
         Filter::Attention => ["input", "permission", "error"].contains(&session.status.as_str()) || unread(s, session),
         Filter::Working => session.status == "working",

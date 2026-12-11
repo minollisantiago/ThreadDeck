@@ -7,14 +7,14 @@ impl Pins {
         Ok(ids) => Self { ids, error: None }, Err(error) => Self { ids: HashSet::new(), error: Some(format!("Pinned threads unavailable: {error}")) }
     } } }
 }
-fn read(path: &Path) -> Result<HashSet<String>, String> {
+pub(crate) fn read(path: &Path) -> Result<HashSet<String>, String> {
     let file = match fs::File::open(path) { Ok(file) => file, Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(HashSet::new()), Err(e) => return Err(e.to_string()) };
     let mut bytes = Vec::new(); file.take(1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() > 1024 * 1024 { return Err("Pinned threads exceed the preference size limit".into()); }
     let mut ids: HashSet<String> = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     ids.retain(|id| crate::identity::valid_id(id)); Ok(ids)
 }
-fn set(path: &Path, id: &str, pinned: bool) -> Result<HashSet<String>, String> {
+pub(crate) fn set(path: &Path, id: &str, pinned: bool) -> Result<HashSet<String>, String> {
     if !crate::identity::valid_id(id) { return Err("Invalid pinned thread".into()); }
     let root = path.parent().ok_or("Pinned preference directory unavailable")?; fs::create_dir_all(root).map_err(|e| e.to_string())?;
     let lock = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path.with_extension("lock")).map_err(|e| e.to_string())?;

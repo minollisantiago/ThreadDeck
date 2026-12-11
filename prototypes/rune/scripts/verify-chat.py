@@ -320,6 +320,25 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            later_menu = [dict(tap(.6, 'thread-1'), button='secondary'), {'t': .9, 'type': 'menu-pick', 'id': 'later'}]
+            reset()
+            nodes, later_root = capture('later-save', later_menu + [tap(1.3, 'filter-Later')], 2, state_name='later-state')
+            assert json.loads((later_root / 'ThreadDeckRunePrototype/later.json').read_text()) == [B]
+            assert any(n.get('key') == 'thread-1' and 'rect' in n for n in nodes)
+            assert not any(n.get('key') == 'thread-0' and 'rect' in n for n in nodes) and not state['submits']
+            print('PASS: Save for Later persists independently and the Later filter shows only saved conversations.')
+            reset()
+            nodes, _ = capture('later-restored', [], 1.5, state_name='later-state')
+            assert any(n.get('key') == 'thread-1' and 'rect' in n for n in nodes) and not any(n.get('key') == 'thread-0' and 'rect' in n for n in nodes)
+            reset()
+            events = [{'t': .6, 'focus_key': 'thread-1'}, {'t': .8, 'type': 'key', 'name': 'F10', 'shift': True}, {'t': 1.1, 'type': 'menu-pick', 'id': 'later'}]
+            nodes, _ = capture('later-remove-keyboard', events, 1.8, state_name='later-state')
+            assert json.loads((later_root / 'ThreadDeckRunePrototype/later.json').read_text()) == [] and not state['submits']
+            assert not any(n.get('key') == 'thread-1' and 'rect' in n for n in nodes)
+            print('PASS: Later survives restart and Shift+F10 can remove a saved conversation without navigating or sending work.')
+            if '--later-only' in sys.argv:
+                return
+
             storage_open = [tap(.6, 'settings-trigger'), tap(.9, 'upload-storage-open')]
             reset()
             nodes, _ = capture('storage-read-cancel', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-cancel')], 2)

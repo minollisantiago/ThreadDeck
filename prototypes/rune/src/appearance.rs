@@ -17,7 +17,7 @@ pub enum Dark { #[default] Original, Charcoal, Midnight, Graphite }
 pub enum Light { #[default] Original, Porcelain, Paper, Slate }
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Filter { Active, #[default] All, Working, Attention, Recent }
+pub enum Filter { Active, #[default] All, Working, Attention, Recent, Later }
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
