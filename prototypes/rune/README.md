@@ -8,7 +8,9 @@ This separate Rust application uses the already-running ThreadDeck backend and
 Kimaki bridge for history, sending, queueing and attachments. It does not
 start/stop services, read Kimaki credentials or replace the Electron client.
 Unresolved outgoing operations are journaled locally to prevent accidental
-resubmission after a restart; ordinary drafts remain in memory. The pinned
+resubmission after a restart. Ordinary drafts now persist privately with atomic
+revision checks, caret/selection and attachment metadata. Restored attachments
+require reattaching before sending, matching Electron's safe restart behavior. The pinned
 framework is pre-release. Offline demo/stress modes never send requests.
 
 ## Run (WSL/Linux)

@@ -138,6 +138,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.respond({'messages': [message(i) for i in (range(0, 50) if older else range(50, 100))],
                           'before': None if older else mid(50), 'cursor': 'fixture', 'stale': state['mode'] == 'stale-history'})
         elif path.path.endswith('/changes'):
+            state['changes'] = state.get('changes', 0) + 1
+            draft_path = state.get('draft_path')
+            if state['mode'] == 'draft-conflict' and state['changes'] >= 3 and not state.get('draft_changed') and draft_path and draft_path.exists():
+                saved = json.loads(draft_path.read_text())
+                saved['revision'] = '22222222-2222-4222-8222-222222222222'
+                saved['data']['text'] = 'Other window draft'
+                temporary = draft_path.with_suffix('.external.tmp')
+                temporary.write_text(json.dumps(saved)); temporary.replace(draft_path)
+                state['draft_changed'] = True
             self.respond({'cursor': 'fixture', 'resync': False, 'stale': state['mode'] == 'stale-history', 'changes': []})
         elif path.path == '/api/search':
             self.respond({'hits': [{'title': 'Native composer fixture', 'project': 'Fixture', 'threadId': A,
@@ -206,6 +215,7 @@ def main():
             # keep_state is used only for deliberate recovery testing.
             state_root = root / (state_name or ('recovery-state' if keep_state else f'{name}-state'))
             state_root.mkdir(exist_ok=True)
+            state['draft_path'] = state_root / f'ThreadDeckRunePrototype/drafts/{A}.json'
             state_win = subprocess.check_output(['wslpath', '-w', str(state_root)], text=True).strip()
             fwin = win + '\\' + name
             command = f"""$ErrorActionPreference='Stop';
@@ -221,6 +231,24 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            _, draft_root = capture('draft-persist-write', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Persisted café draft')], 2.7, state_name='persistent-drafts')
+            assert json.loads((draft_root / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'Persisted café draft'
+            nodes, _ = capture('draft-persist-read', [tap(.6, 'thread-0')], 2, state_name='persistent-drafts')
+            assert any(n.get('text') == 'Persisted café draft' for n in nodes) and not state['submits']
+            print('PASS: private Unicode drafts survive a native process restart without sending.')
+
+            reset('draft-conflict')
+            nodes, _ = capture('draft-conflict', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Local unsent draft')], 4.5)
+            assert state.get('draft_changed') and any(n.get('key') == 'draft-store-error' for n in nodes)
+            assert any(n.get('text') == 'Local unsent draft' for n in nodes) and not state['submits']
+            print('PASS: an external draft revision blocks silent overwrites and preserves local text.')
+
+            reset('draft-conflict')
+            nodes, _ = capture('draft-conflict-reload', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Local unsent draft'), tap(4.2, 'reload-draft')], 5)
+            assert any(n.get('text') == 'Other window draft' for n in nodes) and not state['submits']
+            print('PASS: explicit Reload replaces the local editor with the saved other-window draft.')
+
             editor_events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Preserve expanded draft'), tap(1.5, 'toggle-composer'), {'t': 1.7, 'type': 'move', 'x': 800, 'y': 600}]
             reset()
             nodes, _ = capture('editor-expanded', editor_events, 2.5)

@@ -11,7 +11,7 @@ drafts/windows as part of a rename.
 
 ## Delivery backlog
 
-- [ ] Persistent private drafts with caret/selection and attachment metadata.
+- [x] Persistent private drafts with caret/selection and attachment metadata.
 - [ ] Cross-window revision conflicts, explicit reload/keep controls.
 - [ ] Drag/drop files and clipboard-image attachments.
 - [ ] Connection/recovery indicators and preserved drafts.

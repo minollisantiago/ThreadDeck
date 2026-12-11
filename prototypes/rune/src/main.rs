@@ -11,6 +11,7 @@ mod transcript;
 mod rich_text;
 mod rich_content;
 mod reading;
+mod draft_store;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -72,6 +73,7 @@ struct State {
     identity: identity::Identity,
     chat_header: chat_header::Header,
     reading: reading::Reading,
+    draft_store: draft_store::Store,
 }
 
 impl State {
@@ -122,7 +124,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let id = id.clone();
     let response_at = session.response_at.unwrap_or(0);
     s.seen.entry(id.clone()).and_modify(|seen| *seen = (*seen).max(response_at)).or_insert(response_at);
-    s.composer.drafts.entry(id.clone()).or_default();
+    if !s.composer.drafts.contains_key(&id) { let draft = s.draft_store.load(&id); s.composer.drafts.insert(id.clone(), draft); }
     s.composer.expanded = false; s.composer.editor_anchor = None; s.composer.editor_prefix = None;
     s.navigation = navigation::Navigation::default();
     s.clipboard = Default::default();
@@ -170,6 +172,7 @@ fn show_live(s: &mut State) {
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     changed |= s.composer.poll(s.port, now, s.demo, tx);
+    changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();
     changed |= s.downloads.poll();
     changed |= s.identity.poll();
@@ -340,6 +343,7 @@ fn initial() -> State {
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
         reading: reading::Reading::default(),
+        draft_store: draft_store::Store::new(demo),
     }
 }
 
@@ -359,6 +363,7 @@ fn main() {
         s.older.set_waker(waker.clone());
         s.search.worker.set_waker(waker.clone());
         s.composer.worker.set_waker(waker.clone());
+        s.draft_store.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());
         s.preview.cache = Some(rune::ImageCache::new(waker.clone()));
@@ -373,7 +378,9 @@ fn main() {
     });
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
-    let app = App::new(spec).srgb_blend(true).compositor(gpu::Probe::default());
+    let app = App::new(spec).srgb_blend(true).compositor(gpu::Probe::default())
+        .on_close_request(|s, _| if draft_store::flush(s) { rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
+        .on_quit_request(|s, _| if draft_store::flush(s) { rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
     let handle = app.handle();
     app.on_ready(move |_| handle.update(|s, tx| {
         refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();

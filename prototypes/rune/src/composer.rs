@@ -5,8 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashMap, io::Write, path::PathBuf, time::Duration};
 
-#[derive(Clone, Serialize, Deserialize)]
-pub struct File { pub id: String, pub name: String }
+fn available() -> bool { true }
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct File { pub id: String, pub name: String, #[serde(default = "available")] pub available: bool }
 #[derive(Default)]
 pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
 #[derive(Clone, Serialize, Deserialize)]
@@ -49,7 +50,8 @@ impl Composer {
                     let result = entry.map_err(|e| e.to_string()).and_then(|entry| {
                         if entry.path().extension().is_none_or(|e| e != "json") { return Ok(None); }
                         let bytes = std::fs::read(entry.path()).map_err(|e| e.to_string())?;
-                        let mut item: Outgoing = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                             let mut item: Outgoing = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                             for file in &mut item.files { file.available = false; }
                         if uuid::Uuid::parse_str(&item.id).is_err() { return Err("Invalid delivery journal ID".into()); }
                         item.state = "unknown".into();
                         item.error = Some("Recovered after restart; checking delivery, never resending automatically.".into());
@@ -130,7 +132,9 @@ pub fn send(s: &mut State, delivery: &str) {
     if s.transcript_stale { s.composer.error = Some("History is unavailable or stale. Reconnect before sending.".into()); return; }
     let Some(thread) = s.thread.clone() else { return; };
     if s.composer.busy || s.composer.blocked(&thread) { return; }
+    if let Some(problem) = s.draft_store.problem(&thread) { s.composer.error = Some(problem); return; }
     let draft = s.composer.drafts.entry(thread.clone()).or_default();
+    if draft.files.iter().any(|file| !file.available) { s.composer.error = Some("Reattach restored files before sending.".into()); return; }
     if draft.text.text.encode_utf16().count() > 50_000 || (draft.text.text.trim().is_empty() && draft.files.is_empty()) {
         s.composer.error = Some("Enter a message or attach files; limit 50,000 characters.".into()); return;
     }
@@ -139,8 +143,12 @@ pub fn send(s: &mut State, delivery: &str) {
     if let Err(e) = s.composer.record(&item) {
         s.composer.error = Some(format!("Not sent: cannot save delivery journal: {e}")); return;
     }
+    if let Err(error) = s.draft_store.consume(&thread) {
+        if std::fs::remove_file(s.composer.journal.join(format!("{}.json", item.id))).is_err() { s.composer.journal_error = true; }
+        s.composer.error = Some(error); return;
+    }
     let body = json!({ "requestId": item.id, "threadId": thread, "kind": "prompt", "text": item.text,
-        "delivery": delivery, "files": item.files });
+        "delivery": delivery, "files": item.files.iter().map(|file| json!({"id":file.id,"name":file.name})).collect::<Vec<_>>() });
     s.composer.drafts.insert(thread, Draft::default());
     s.composer.error = None;
     s.composer.busy = true;
