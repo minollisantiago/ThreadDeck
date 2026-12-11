@@ -100,8 +100,9 @@ message-ID rows. Bot-published local prompts start separate **You** groups and
 strip only the exact local-operator header; queued prompts keep their label.
 Other human authors never borrow the selected Discord profile. Metadata includes
 local-time timestamps, full-date tooltips, edited markers and verified Working
-labels. Hush uses the approved silhouette; its eye/tilt animation is not yet
-ported. Native keyboard selection, history reveal and pagination remain intact.
+labels. Hush uses the approved silhouette and source-derived 4.6-second pupil/
+tilt sequences. Rune drives the transforms directly; Reduced Motion holds the
+calm pose. Native keyboard selection, history reveal and pagination remain intact.
 
 ### Chat parity: Markdown and copy actions
 

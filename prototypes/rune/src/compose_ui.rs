@@ -79,7 +79,7 @@ pub fn outgoing(s: &State) -> El {
         }
         let prompt = Message { id: item.id.clone(), timestamp: String::new(), author: "You".into(), author_id: None, edited_at: None, body: "**ThreadDeck · local operator**".into(), bot: true, attachments: vec![], rich: Default::default() };
         out = out.child(row().key(format!("outgoing-{}", item.id)).role("article").label("Outgoing prompt").w_full().gap(16.0).pb(24.0)
-            .child(crate::transcript::avatar(s, &prompt)).child(body));
+            .child(crate::transcript::avatar(s, &prompt, false)).child(body));
     }
     out
 }

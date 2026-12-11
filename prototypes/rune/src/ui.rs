@@ -149,7 +149,7 @@ fn message_row(s: &State, index: usize) -> El {
     }
     if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
     row().w_full().gap(16.0).pb(if index == end { 36.0 } else { 8.0 })
-        .child(if index == start { crate::transcript::avatar(s, message) } else { el().w(32.0).a11y_hidden() })
+        .child(if index == start { crate::transcript::avatar(s, message, working) } else { el().w(32.0).a11y_hidden() })
         .child(content)
 }
 

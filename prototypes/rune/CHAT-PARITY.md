@@ -16,7 +16,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Separate local operator prompts, queued labels and stripped bot wrapper.
 - [x] Selected Discord profile only for local/matching authors; other initials.
 - [x] Approved Hush silhouette, verified working label, timestamps and edits.
-- [ ] Hush eye/tilt motion and exact locale-matched timestamp formatting.
+- [x] Hush eye/tilt motion: source 4.6-second keyframes, native transforms and
+      Reduced Motion calm pose; no application-state animation loop.
+- [ ] Exact locale-matched timestamp formatting.
 
 ## 3. Message content
 

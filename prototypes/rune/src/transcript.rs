@@ -3,7 +3,7 @@
 //! stable reveal/selection targets, including when a group crosses a page boundary.
 use crate::{State, appearance, client::Message, shell};
 use chrono::{DateTime, Local};
-use rune::{El, TextStyle, col, el, row, text};
+use rune::{Beat, El, Sequence, TextStyle, col, el, row, text};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Role { Operator, Assistant, User }
@@ -43,12 +43,30 @@ pub fn timestamp(value: &str) -> (String, String) {
         else { date.format("%d/%m/%y · %H:%M").to_string() };
     (short, date.format("%A, %d %B %Y · %H:%M:%S %:z").to_string())
 }
-pub fn avatar(s: &State, message: &Message) -> El {
+// src/chat/workspace.css: 4.6s ease-in-out, 0/15/28/52/68/84/100%.
+const TILT: &[Beat] = &[
+    Beat::new(0.0), Beat::new(0.69), Beat::new(1.288).rotate(-0.08726646), Beat::new(2.392).rotate(-0.08726646),
+    Beat::new(3.128).rotate(0.06981317), Beat::new(3.864).rotate(0.06981317), Beat::new(4.6),
+];
+const GLANCE: &[Beat] = &[
+    Beat::new(0.0), Beat::new(0.69), Beat::new(1.288).translate(-0.585, -0.65), Beat::new(2.392).translate(-0.585, -0.65),
+    Beat::new(3.128).translate(0.585, -0.325), Beat::new(3.864).translate(0.585, -0.325), Beat::new(4.6),
+];
+fn hush(s: &State, id: &str, working: bool) -> El {
+    let t = s.preferences.theme();
+    let mut eyes = shell::icon(s, "HushPupils", 26.0, t.ink).key(format!("hush-eyes-{id}")).absolute(0.0, 0.0);
+    if working { eyes = eyes.sequence(Sequence::new(GLANCE).repeating()); }
+    let mut body = el().key(format!("hush-body-{id}")).size(26.0, 26.0).origin(0.5, 0.8125)
+        .child(shell::icon(s, "HushBody", 26.0, t.ink).absolute(0.0, 0.0)).child(eyes);
+    if working { body = body.sequence(Sequence::new(TILT).repeating()); }
+    body
+}
+pub fn avatar(s: &State, message: &Message, working: bool) -> El {
     let t = s.preferences.theme();
     let assistant = role(message) == Role::Assistant;
     let base = el().key(format!("message-avatar-{}", message.id)).size(32.0, 32.0).radius(16.0).clip_rounded(16.0).center().a11y_hidden();
     if assistant {
-        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(shell::icon(s, "Hush", 26.0, t.ink));
+        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(hush(s, &message.id, working));
     }
     if uses_profile(message, s.identity.profile.as_ref().map(|p| p.id.as_str())) {
         if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) {
@@ -101,5 +119,15 @@ mod tests {
     #[test] fn invalid_timestamps_have_an_honest_fallback() {
         assert_eq!(timestamp("bad").0, "Unknown time");
         assert!(timestamp("2026-12-10T12:34:56Z").1.contains("2026"));
+    }
+    #[test] fn working_hush_uses_source_timing_and_reduced_motion_holds_calm_pose() {
+        use rune::{Env, Runtime};
+        for reduced in [false, true] {
+            let mut rt = Runtime::new(crate::initial(), |s, _| el().size(100.0, 100.0).center().child(hush(s, "fixture", true)), (100.0, 100.0), Env::new(true, 1.0));
+            rt.set_system_reduced_motion(reduced); rt.frame(0.0);
+            for _ in 0..90 { rt.frame(1.0 / 60.0); }
+            let angle = rt.presented_pose("hush-body-fixture").unwrap().rotation();
+            assert!((angle - if reduced { 0.0 } else { -0.08726646 }).abs() < 0.001, "reduced={reduced}, angle={angle}");
+        }
     }
 }

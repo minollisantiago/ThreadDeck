@@ -23,4 +23,8 @@ const shape = hush.match(/<path fill="currentColor" fillRule="evenodd" d="([\s\S
 if (!shape) throw new Error('Approved Hush path not found')
 await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style><svg width="64" height="64" viewBox="0 0 80 80"><path fill="white" fill-rule="evenodd" d="${shape}"/><g fill="white"><circle cx="31" cy="33" r="3"/><circle cx="49" cy="33" r="3"/></g></svg>`)
 await page.screenshot({ path: new URL('Hush.png', target).pathname, omitBackground: true })
+for (const [name, content] of [['HushBody', `<path fill="white" fill-rule="evenodd" d="${shape}"/>`], ['HushPupils', '<g fill="white"><circle cx="31" cy="33" r="3"/><circle cx="49" cy="33" r="3"/></g>']]) {
+  await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style><svg width="64" height="64" viewBox="0 0 80 80">${content}</svg>`)
+  await page.screenshot({ path: new URL(`${name}.png`, target).pathname, omitBackground: true })
+}
 await browser.close()
