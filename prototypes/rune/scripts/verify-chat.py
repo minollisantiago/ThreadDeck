@@ -309,6 +309,17 @@ exit $p.ExitCode"""
 
         try:
             reset()
+            nodes, desktop_root = capture('desktop-preferences-write', [tap(.6, 'settings-trigger'), tap(.9, 'desktop-settings-open'), tap(1.2, 'desktop-paused'), tap(1.5, 'desktop-sounds')], 2.3, state_name='native-desktop-preferences')
+            prefs = json.loads((desktop_root / 'ThreadDeckRunePrototype/desktop.json').read_text())
+            assert prefs['paused'] and not prefs['sounds'] and not prefs['closeToTray'] and not state['submits']
+            print('PASS: native notification preferences persist separately from Electron without starting services or displaying synthetic alerts.')
+            reset()
+            nodes, _ = capture('desktop-preferences-read', [tap(.6, 'settings-trigger'), tap(.9, 'desktop-settings-open')], 1.5, state_name='native-desktop-preferences')
+            assert any(n.get('key') == 'desktop-paused' and 'rect' in n for n in nodes) and not state['submits']
+            if '--desktop-only' in sys.argv:
+                return
+
+            reset()
             events = [dict(tap(.6, 'thread-0'), window='main'), tap(1.0, 'detach-session'),
                 dict(tap(2.1, 'detach-session'), window=f'thread-{A}')]
             nodes, _ = capture('detached-reuse-shared-registry', events, 3.5, window=f'thread-{A}')

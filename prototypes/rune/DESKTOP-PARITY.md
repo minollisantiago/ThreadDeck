@@ -28,7 +28,7 @@ continues to work without a startup config.
 
 ## Remaining scoped desktop work
 
-- [ ] System tray, native alerts, sound/pause preferences and close-to-tray.
+- [x] Shared system tray, native alerts, sound/pause preferences and close-to-tray.
 - [x] Themed Windows titlebar through supported Rune custom-frame APIs.
 - [ ] Window bounds/maximize persistence and Windows taskbar identity.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
@@ -84,3 +84,30 @@ Window show/focus uses Rune's supported unminimize path; an actual minimized
 detached-window reactivation still needs a human OS check. Unlike Electron's
 main-window-close teardown, closing one native window intentionally leaves other
 native conversation windows alive, preserving the established native contract.
+
+## Native Windows tray and notifications
+
+One native Rune tray and one transition model are shared across windows. It
+shows working/attention/unread counts and opens listed conversations; primary
+click restores a live application window. Source-equivalent transition rules
+rebase on startup/new sessions/reconnect, suppress the focused conversation and
+already-read responses, require attention capability for input/permission, and
+coalesce simultaneous updates. It never sends prompts or answers permissions.
+
+WinRT toasts use the separate `ThreadDeck.Rust` sender identity, escaped XML,
+click-to-conversation callbacks and asynchronous failure reporting. Rust shortcut
+installation registers only this identity, never Electron's settings. Native
+preferences persist in `desktop.json`: pause, completion/attention alerts, sound
+and close-to-tray. Closing hides the primary window only after draft flush and
+only with a registered tray host. Tray or settings Quit gathers successful
+flushes from every open window before quitting; conflicts keep the app open.
+
+Verified: transition/capability/preference unit tests; native D3D12 preference
+write/restart; an actual Windows tray registered; WinRT accepted a silent offline
+verification toast; actual WM_CLOSE hid the app without exiting and UI Automation
+opened its preferences and invoked guarded Quit. Tests used only a synthetic
+loopback backend. Windows notification policy/Focus Assist may suppress display;
+visible toast rendering, click navigation and sound still require a human check.
+Native alerts/tray are Windows-only in this build. Headless fixtures deliberately
+do not create tray icons or emit notifications. `--desktop-self-test` explicitly
+tests the native APIs without loading config, services or agent conversations.

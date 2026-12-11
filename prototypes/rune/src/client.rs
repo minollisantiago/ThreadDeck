@@ -24,6 +24,8 @@ pub struct Project { #[serde(default)] pub id: String, pub name: String, pub ses
 
 #[derive(Deserialize)]
 pub struct Snapshot {
+    #[serde(rename = "checkedAt", default)] pub checked_at: Option<u64>,
+    #[serde(rename = "attentionAvailable", default)] pub attention_available: bool,
     pub projects: Vec<Project>,
     #[serde(default)] pub health: Option<String>,
     #[serde(rename = "lastSuccessAt", default)] pub last_success_at: Option<u64>,

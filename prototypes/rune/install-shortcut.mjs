@@ -45,6 +45,9 @@ const sourceIcon = path.resolve(root, '../../electron/ThreadDeck.ico')
 const sameIcon = await readFile(icon).then(bytes => readFile(sourceIcon).then(other => bytes.equals(other))).catch(() => false)
 if (!sameIcon) await copyFile(sourceIcon, icon)
 const command = `$ErrorActionPreference='Stop'; `
+  + `$identity='HKCU:\\Software\\Classes\\AppUserModelId\\ThreadDeck.Rust'; New-Item -Path $identity -Force | Out-Null; `
+  + `New-ItemProperty -LiteralPath $identity -Name DisplayName -Value 'ThreadDeck Rust' -PropertyType String -Force | Out-Null; `
+  + `New-ItemProperty -LiteralPath $identity -Name IconUri -Value ${quote(`${windowsDirectory}\\ThreadDeck-Prototype.ico`)} -PropertyType String -Force | Out-Null; `
   + `$directory=${quote(windowsDirectory)}; $target=Join-Path $directory ${quote(executable)}; `
   + `$folders=@([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs')); `
   + `$shell=New-Object -ComObject WScript.Shell; $links=@(); `

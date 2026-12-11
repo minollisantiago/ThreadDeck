@@ -23,6 +23,7 @@ mod rename;
 mod startup;
 mod window_chrome;
 mod thread_windows;
+mod desktop;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -99,6 +100,7 @@ struct State {
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
+    desktop: desktop::Shared, desktop_waker: Option<rune::Waker>, desktop_id: String, window_visible: bool,
 }
 
 impl State {
@@ -212,6 +214,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
     changed |= thread_windows::poll(s);
+    changed |= desktop::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();
@@ -238,6 +241,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
         match result {
             Ok(mut snapshot) => {
+                desktop::accept(s, &snapshot);
                 s.chat_header.accept_snapshot(&snapshot, now);
                 for project in &mut snapshot.projects {
                     project.sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
@@ -253,7 +257,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 s.project = s.project.min(s.projects.len().saturating_sub(1));
                 s.status = format!("Existing backend · 127.0.0.1:{}", s.port);
             }
-            Err(error) => { s.chat_header.invalidate(); s.status = error; }
+            Err(error) => { desktop::disconnected(s); s.chat_header.invalidate(); s.status = error; }
         }
     }
     if !s.demo && !s.inventory_busy {
@@ -403,6 +407,7 @@ fn initial() -> State {
         rename: rename::Rename::new(),
         startup, startup_status: None,
         detached: false, pending_thread: None, windows: Default::default(),
+        desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
     }
 }
 
@@ -413,6 +418,7 @@ fn application(detached: bool) -> App<State> {
     spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
     spec.families = ("JetBrains Mono", "JetBrains Mono");
     spec.setup = Some(|s: &mut State, waker| {
+        s.desktop_waker = Some(waker.clone());
         s.finder.reindex(&s.projects);
         s.inventory.set_waker(waker.clone());
         s.history.set_waker(waker.clone());
@@ -442,18 +448,26 @@ fn application(detached: bool) -> App<State> {
     spec.on_key = Some(shell::input_key);
     let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=") && arg != "--native-chrome").collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
         .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); } })
-        .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
+        .on_visibility(|s, visible, _| s.window_visible = visible)
+        .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
+        .on_close(|s, _| desktop::closed(s))
         .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
     let app = if window_chrome::enabled() { app.titlebar(rune::Titlebar::new(window_chrome::HEIGHT)) } else { app };
     let handle = app.handle();
-    app.on_ready(move |_| handle.update(|s, tx| {
-        refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
-    }))
+    app.on_ready(move |window| {
+        let window = window.clone(); let desktop_app = handle.clone(); handle.update(move |s, tx| {
+            desktop::install(s, window, desktop_app); refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
+        });
+    })
 }
 
 fn main() {
     // Provider setup is process-global, before any window's HTTPS workers.
-    identity::initialize_tls(); application(false).run();
+    identity::initialize_tls();
+    if std::env::args().any(|arg| arg == "--desktop-self-test") {
+        if let Err(error) = desktop::native_smoke_test() { eprintln!("Desktop self-test failed: {error}"); std::process::exit(1); } return;
+    }
+    application(false).run();
 }
 
 fn detach(s: &mut State, session: Session) {

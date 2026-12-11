@@ -4,7 +4,7 @@ use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, e
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Popup { Interface, Profile, Threads, Shortcuts }
+pub enum Popup { Interface, Profile, Threads, Shortcuts, Desktop }
 pub struct Shell {
     pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, cache: Option<ImageCache>,
 }
@@ -295,7 +295,7 @@ fn avatar(s: &State, size: f32) -> El {
 
 pub fn popup(s: &State) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
-    let (title, trigger) = match popup { Popup::Interface => ("Interface & preferences", "settings-trigger"), Popup::Profile => ("Profile and preferences", "profile-trigger"), Popup::Threads => ("Thread list options", "thread-options"), Popup::Shortcuts => ("Keyboard shortcuts", "settings-trigger") };
+    let (title, trigger) = match popup { Popup::Interface => ("Interface & preferences", "settings-trigger"), Popup::Profile => ("Profile and preferences", "profile-trigger"), Popup::Threads => ("Thread list options", "thread-options"), Popup::Shortcuts => ("Keyboard shortcuts", "settings-trigger"), Popup::Desktop => ("Desktop notifications", "settings-trigger") };
     let mut body = col().w_full().gap(12.0).padding(18.0);
     match popup {
         Popup::Interface => {
@@ -328,6 +328,7 @@ pub fn popup(s: &State) -> El {
                 .child(action(s, "shortcuts-open", "Keyboard shortcuts", false, |s, tx| { s.shell.popup = Some(Popup::Shortcuts); tx.focus("popup-close", true); }))
                 .child(action(s, "replay-mode", "Streaming replay", false, |s, tx| { close(s, tx); crate::show_replay(s); }))
                 .child(action(s, "refresh", "Refresh projects", false, |s, _| crate::refresh(s)))
+                .child(if cfg!(windows) && !s.demo { action(s, "desktop-settings-open", "Desktop notifications", false, |s, tx| { s.shell.popup = Some(Popup::Desktop); tx.focus("popup-close", true); }) } else { el() })
                 .child(text("Preferences apply only to Rune. Electron notifications, plugins and window settings are not changed.").font(font(10.0)).color(t.subtle).w_full().wrap());
         }
         Popup::Profile => {
@@ -364,6 +365,7 @@ pub fn popup(s: &State) -> El {
                 .child(action(s, "expand-all", "Expand all projects", false, |s, _| { s.preferences.collapsed.clear(); s.save_preferences(); }))
                 .child(action(s, "mark-all-read", "Mark all responses read", false, |s, _| { for p in &s.projects { for session in &p.sessions { if let Some(id) = &session.thread_id { s.seen.insert(id.clone(), session.response_at.unwrap_or(0)); } } } }));
         }
+        Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
         Popup::Shortcuts => {
             for (key, description) in [("Ctrl+K", "Find a thread"), ("Ctrl+Shift+K", "Search published history"), ("↑ / ↓ · Enter", "Choose / open search result"), ("Escape", "Close menu / clear search"), ("Enter", "Newline in message draft"), ("Ctrl+Enter", "Send message"), ("Ctrl+Shift+Enter", "Queue message")] {
                 body = body.child(row().w_full().gap(14.0).child(text(key).font(font(11.0)).color(t.ink).w(145.0)).child(text(description).font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()));

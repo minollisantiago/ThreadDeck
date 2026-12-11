@@ -19,10 +19,10 @@ pub fn open(s: &mut State, session: Session) {
         window.handle.show(); window.handle.focus(); return;
     }
     if !crate::draft_store::flush(s) { s.chat_header.open_error = Some("Resolve draft storage errors before opening another window.".into()); return; }
-    let port = s.port; let registry = s.windows.clone();
+    let port = s.port; let registry = s.windows.clone(); let desktop = s.desktop.clone();
     let app = crate::application(true).init(move || {
         let mut child = crate::initial(); child.port = port; child.detached = true;
-        child.windows = registry; child.pending_thread = Some(session); child
+        child.windows = registry; child.desktop = desktop; child.pending_thread = Some(session); child
     });
     let app_handle = app.handle();
     let handle = rune::open_window(rune::WindowSpec::from_app(format!("thread-{thread}"), app));
