@@ -57,6 +57,7 @@ struct State {
     deleted: HashSet<String>,
     composer: composer::Composer,
     preview: attachments::Preview,
+    thumbnails: attachments::Thumbnails,
     navigation: navigation::Navigation,
     seen: HashMap<String, u64>,
     inventory_busy: bool,
@@ -117,6 +118,7 @@ fn open_thread(s: &mut State, session: Session) {
     s.navigation = navigation::Navigation::default();
     s.clipboard = Default::default();
     s.preview.close();
+    s.thumbnails.clear();
     s.thread = Some(id);
     s.title = session.title;
     s.messages.clear();
@@ -275,6 +277,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= navigation::poll(s, tx);
     changed |= s.chat_header.poll(now, tx);
     changed |= s.clipboard.poll(now, tx);
+    changed |= s.thumbnails.poll(s.generation, s.port);
     changed
 }
 
@@ -315,6 +318,7 @@ fn initial() -> State {
         older_error: None, paged: false, deleted: HashSet::new(),
         composer: composer::Composer::new(demo), navigation: navigation::Navigation::default(),
         preview: attachments::Preview::new(),
+        thumbnails: attachments::Thumbnails::new(),
         seen: HashMap::new(), inventory_busy: false, next_inventory: 10.0,
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
@@ -341,6 +345,8 @@ fn main() {
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());
         s.preview.cache = Some(rune::ImageCache::new(waker.clone()));
+        s.thumbnails.cache = Some(rune::ImageCache::new(waker.clone()));
+        s.thumbnails.worker.set_waker(waker.clone());
         s.identity.worker.set_waker(waker.clone());
         s.identity.avatar_worker.set_waker(waker.clone());
         s.identity.cache = Some(rune::ImageCache::new(waker.clone()));

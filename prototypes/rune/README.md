@@ -111,6 +111,16 @@ known guild/thread references navigate inside the client. Native syntax colors,
 quote fill/margins and platform font rasterization are not pixel-identical to the
 renderer. Rich embed/component rendering remains a separate parity section.
 
+### Chat parity: attachment cards and previews
+
+File cards show name, exact size, native Preview and Open attachment actions.
+Visible image cards load on demand from the existing attachment route, with one
+thumbnail download at a time, a 10 MiB response cap and at most 32 thumbnails per
+thread. Switching threads clears the cache. Loading/failed/over-limit images have
+explicit fallbacks. Enlarged image/text previews use a modal with Escape and
+focus restoration; HTML is displayed only as text, never executed. Rich Discord
+embed/container layout and audio controls remain unported.
+
 ### Desktop / Start menu shortcut
 
 Open **ThreadDeck Rune Prototype** from the Windows desktop or Start menu. The

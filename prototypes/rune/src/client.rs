@@ -39,7 +39,10 @@ pub struct Message {
 }
 
 #[derive(Clone, Deserialize)]
-pub struct Attachment { pub id: String, pub filename: String, pub size: u64 }
+pub struct Attachment {
+    pub id: String, pub filename: String, pub size: u64,
+    #[serde(default)] pub content_type: Option<String>,
+}
 
 pub fn post(port: u16, path: &str, value: &Value) -> Result<Value, String> {
     let config = ureq::Agent::config_builder().max_redirects(0)

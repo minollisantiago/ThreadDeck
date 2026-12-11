@@ -1,15 +1,17 @@
 use crate::{State, client::Attachment};
-use rune::{Image, ImageCache, Latest};
+use rune::{Image, ImageCache, Latest, El, TextStyle, Tx, col, el, row, text};
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 pub struct Preview {
     pub worker: Latest<(u64, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
     pub image: Option<Image>, pub text: Option<String>, pub title: String,
     pub status: String, pub open: bool, revision: u64, image_type: bool,
+    pub opener: String,
 }
 impl Preview {
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
-        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false } }
+        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new() } }
     pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; }
     pub fn poll(&mut self) -> bool {
         let Some((revision, result)) = self.worker.take() else { return false; };
@@ -34,8 +36,9 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
     if s.demo || ![thread.as_str(), message, attachment.id.as_str()].iter().all(|id|
         (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())) { return; }
     s.preview.close(); s.preview.open = true; s.preview.title = attachment.filename.clone();
+    s.preview.opener = format!("preview-{}", attachment.id);
     let extension = attachment.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    s.preview.image_type = ["png", "jpg", "jpeg", "webp", "gif"].contains(&extension.as_str());
+    s.preview.image_type = is_image(attachment);
     let text = ["txt", "md", "json", "rs", "ts", "tsx", "js", "css", "html", "csv", "log", "yaml", "yml", "toml", "py", "sh"].contains(&extension.as_str());
     let limit = if s.preview.image_type { 10 * 1024 * 1024 } else { 128 * 1024 };
     if (!text && !s.preview.image_type) || attachment.size > limit as u64 {
@@ -52,4 +55,99 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
         })();
         (revision, result)
     });
+}
+
+pub fn is_image(file: &Attachment) -> bool {
+    let mime = file.content_type.as_deref().unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime.as_str())
+        || ["png", "jpg", "jpeg", "webp", "gif"].contains(&file.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str())
+}
+fn download(port: u16, path: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let config = ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(30))).build();
+    let mut response = ureq::Agent::new_with_config(config).get(format!("http://127.0.0.1:{port}{path}")).call().map_err(|e| e.to_string())?;
+    response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())
+}
+struct Thumbnail { image: Option<Image>, error: Option<String>, ready: bool }
+type Job = (String, String);
+pub struct Thumbnails {
+    pub worker: Latest<(u64, String, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
+    items: HashMap<String, Thumbnail>, queue: VecDeque<Job>, busy: bool,
+}
+impl Thumbnails {
+    pub fn new() -> Self { Self { worker: Latest::default(), cache: None, items: HashMap::new(), queue: VecDeque::new(), busy: false } }
+    pub fn clear(&mut self) { self.items.clear(); self.queue.clear(); self.busy = false; }
+    pub fn poll(&mut self, generation: u64, port: u16) -> bool {
+        let mut changed = false;
+        if let Some((rev, key, result)) = self.worker.take() {
+            if rev == generation {
+                self.busy = false; changed = true;
+                if let Some(item) = self.items.get_mut(&key) {
+                    match result {
+                        Ok(bytes) => if let Some(cache) = &self.cache { item.image = Some(cache.load_scaled(bytes, 420.0, 1.0)); },
+                        Err(_) => { item.error = Some("Image unavailable. Open the attachment to retry.".into()); item.ready = true; }
+                    }
+                }
+            }
+        }
+        for item in self.items.values_mut() {
+            if !item.ready && item.image.as_ref().is_some_and(|image| image.size().is_some() || image.error().is_some()) {
+                item.ready = true; changed = true;
+                if item.image.as_ref().is_some_and(|image| image.error().is_some()) { item.error = Some("Image could not be decoded.".into()); }
+            }
+        }
+        if !self.busy && let Some((key, path)) = self.queue.pop_front() {
+            self.busy = true;
+            self.worker.request((generation, key, port, path), |(generation, key, port, path)| (generation, key, download(port, &path, 10 * 1024 * 1024)));
+        }
+        changed
+    }
+}
+fn request_thumbnail(s: &mut State, message: &str, file: &Attachment) {
+    if !is_image(file) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }
+    let Some(thread) = &s.thread else { return; };
+    if ![thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) { return; }
+    s.thumbnails.items.insert(file.id.clone(), Thumbnail { image: None, error: None, ready: false });
+    s.thumbnails.queue.push_back((file.id.clone(), format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}", file.id)));
+}
+pub fn card(s: &State, message: &str, file: &Attachment) -> El {
+    let t = s.preferences.theme(); let image = is_image(file);
+    let mut card = col().key(format!("attachment-card-{}", file.id)).w_full().max_w(if image { 420.0 } else { 320.0 })
+        .my(9.0).radius(15.0).clip_rounded(15.0).fill(t.surface).border(1.0, t.rule);
+    if image {
+        let thumb = s.thumbnails.items.get(&file.id);
+        let mut picture = el().key(format!("preview-{}", file.id)).role("button").label(format!("Enlarge {}", file.filename)).focusable(true)
+            .w_full().h(180.0).center().fill(t.ground).focus_ring(2.0, -2.0, t.ink);
+        if let Some(pixels) = thumb.and_then(|thumb| thumb.image.as_ref()).filter(|image| image.size().is_some() && image.error().is_none()) {
+            picture = picture.child(el().key(format!("inline-image-{}", file.id)).role("image").label(file.filename.clone()).w_full().h_full().pixels_fit(pixels.pixels(), rune::SurfaceFit::Fit));
+        } else {
+            let label = thumb.and_then(|thumb| thumb.error.as_deref()).unwrap_or(if file.size > 10 * 1024 * 1024 { "Preview exceeds 10 MiB" } else if s.thumbnails.items.len() >= 32 && thumb.is_none() { "Open image to preview" } else { "Loading image…" });
+            picture = picture.child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.subtle).wrap().padding(12.0));
+        }
+        let id = message.to_owned(); let attachment = file.clone();
+        picture = picture.on_press(move |s: &mut State, _: &mut Tx| open(s, &id, &attachment));
+        let id = message.to_owned(); let attachment = file.clone();
+        card = card.child(picture.on_visible(move |s: &mut State, visible, tx| { if visible { request_thumbnail(s, &id, &attachment); tx.request_poll(); } }));
+    }
+    let mut details = col().padding(if image { 12.0 } else { 18.0 }).gap(10.0).w_full()
+        .child(text(file.filename.clone()).font(TextStyle::new(12.0, 500.0)).color(t.text).w_full().wrap())
+        .child(text(format!("{} bytes", file.size)).font(TextStyle::new(11.0, 400.0)).color(t.subtle));
+    let mut actions = row().w_full().gap(12.0);
+    if !image {
+        let id = message.to_owned(); let attachment = file.clone();
+        actions = actions.child(link_button(s, format!("preview-{}", file.id), "Preview file", move |s, _| open(s, &id, &attachment)));
+    }
+    if let Some(thread) = &s.thread {
+        if [thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) {
+            let url = format!("http://127.0.0.1:{}/api/chat/threads/{thread}/messages/{message}/attachments/{}", s.port, file.id);
+            actions = actions.child(link_button(s, format!("attachment-{}", file.id), "Open attachment", move |s, tx| {
+                if let Err(e) = tx.open_url_then(&url, |s: &mut State, result, _| { if let Err(e) = result { s.composer.error = Some(e.to_string()); } }) { s.composer.error = Some(e.to_string()); }
+            }));
+        }
+    }
+    details = details.child(actions); card.child(details)
+}
+fn link_button(s: &State, key: String, label: &str, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let t = s.preferences.theme();
+    el().key(key).role("button").label(label).focusable(true).min_h(28.0).px(4.0).radius(6.0).center().hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.ink)).on_press(action)
 }

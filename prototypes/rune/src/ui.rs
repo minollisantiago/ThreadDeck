@@ -77,7 +77,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     }
     let chrome_motion = Curve::tween(0.26, Easing::cubic(0.22, 1.0, 0.36, 1.0));
     let conversation = col().key("conversation-pane").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(crate::chat_header::view(s)).child(header).child(viewport).child(preview_view(s)).child(composer_view(s))
+        .child(crate::chat_header::view(s)).child(header).child(viewport).child(composer_view(s))
         .child(if s.preferences.diagnostics || s.away { footer } else { el() });
     // Keep the fixed-width browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
@@ -88,7 +88,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);
     let workspace = row().w_full().h_full().padding(12.0).fill(t.ground).child(crate::shell::rail(s))
         .child(el().w(12.0)).child(sidebar);
-    el().w_full().h_full().child(workspace.child(conversation)).child(crate::shell::popup(s))
+    el().w_full().h_full().child(workspace.child(conversation)).child(crate::shell::popup(s)).child(preview_view(s))
 }
 
 fn message_row(s: &State, index: usize) -> El {
@@ -107,13 +107,7 @@ fn message_row(s: &State, index: usize) -> El {
         content = content.child(crate::rich_text::view(s, message, index));
     }
     for attachment in &message.attachments {
-        let Some(thread) = &s.thread else { continue; };
-        if ![thread.as_str(), message.id.as_str(), attachment.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) { continue; }
-        let url = format!("http://127.0.0.1:{}/api/chat/threads/{thread}/messages/{}/attachments/{}", s.port, message.id, attachment.id);
-        let file = attachment.clone(); let message_id = message.id.clone();
-        content = content.child(button(t, format!("preview-{}", attachment.id), format!("Preview {}", attachment.filename), false, move |s, _| crate::attachments::open(s, &message_id, &file)))
-            .child(button(t, format!("attachment-{}", attachment.id), format!("Open attachment: {} · {} KiB", attachment.filename, attachment.size.div_ceil(1024)), false,
-                move |s, tx| { if let Err(e) = tx.open_url_then(&url, |s: &mut State, result, _| { if let Err(e) = result { s.composer.error = Some(e.to_string()); } }) { s.composer.error = Some(e.to_string()); } }));
+        content = content.child(crate::attachments::card(s, &message.id, attachment));
     }
     if let Some(edited) = &message.edited_at {
         content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle));
@@ -167,15 +161,18 @@ fn composer_view(s: &State) -> El {
 }
 fn preview_view(s: &State) -> El {
     if !s.preview.open { return el(); } let t = s.preferences.theme();
-    let mut preview = col().key("attachment-preview").w_full().padding(12.0).gap(6.0).fill(t.ground)
+    let mut preview = col().key("attachment-preview").w_full().max_w(840.0).max_h(650.0).padding(18.0).gap(12.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
         .child(row().w_full().gap(8.0).child(text(s.preview.title.clone()).font(font(12.0)).color(t.text).grow(1.0).min_w(0.0).wrap())
-            .child(button(t, "close-preview", "Close preview", false, |s, tx| { s.preview.close(); tx.focus("message-find", true); })))
+            .child(button(t, "close-preview", "Close preview", false, |s, _| { s.preview.close(); })))
         .child(text(s.preview.status.clone()).role("status").font(font(10.0)).color(t.muted).w_full().wrap());
     if let Some(image) = &s.preview.image {
-        preview = preview.child(el().key("preview-image").role("image").label(s.preview.title.clone()).w_full().h(180.0).pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
+        preview = preview.child(el().key("preview-image").role("image").label(s.preview.title.clone()).w_full().h(440.0).pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
         if let Some(error) = image.error() { preview = preview.child(text(error.to_string()).role("alert").font(font(10.0)).color(t.danger)); }
     }
-    if let Some(value) = &s.preview.text { preview = preview.child(col().w_full().h(160.0).scroll(ScrollSpec::default()).child(text(value.clone()).selectable(true).font(font(11.0)).color(t.text).w_full().wrap())); } preview
+    if let Some(value) = &s.preview.text { preview = preview.child(col().w_full().h(360.0).scroll(ScrollSpec::default()).child(text(value.clone()).selectable(true).font(font(11.0)).color(t.text).w_full().wrap())); }
+    el().key("attachment-preview-dialog").role("dialog").label(format!("Preview {}", s.preview.title)).absolute(0.0, 0.0).w_full().h_full().padding(32.0).center()
+        .fill(crate::appearance::hex("#000000").alpha(0.7)).focus_return(s.preview.opener.clone())
+        .modal_tx(true, |s: &mut State, _: &mut Tx| s.preview.close()).child(preview)
 }
 
 #[cfg(test)]

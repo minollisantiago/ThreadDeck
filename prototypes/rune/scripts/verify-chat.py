@@ -99,6 +99,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Receipt unavailable'}, 503)
         elif '/attachments/' in path.path:
             state['previews'] += 1
+            state['preview_files'].append(path.path.rsplit('/', 1)[-1])
             if path.path.endswith(IMAGE):
                 self.respond(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), binary=True)
             else:
@@ -144,7 +145,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def reset(mode='normal'):
     state.clear()
-    state.update(mode=mode, snapshots=0, operations={}, submits=[], checks=[], uploads=[], previews=0, pages=0)
+    state.update(mode=mode, snapshots=0, operations={}, submits=[], checks=[], uploads=[], previews=0, preview_files=[], pages=0)
 
 
 def tap(t, key):
@@ -312,16 +313,29 @@ exit $p.ExitCode"""
                 {'t': 1.2, 'type': 'file-dialog', 'paths': [upload_win]}, tap(2.1, 'send-message'), tap(2.8, f'preview-{FILE}')], 5)
             assert state['uploads'] == ['Synthetic attached content'], state['uploads']
             assert state['submits'][0]['files'] == [{'id': UUID, 'name': 'upload.txt'}], state['submits']
-            assert state['previews'] == 1
+            assert state['preview_files'].count(FILE) == 1
             assert any('Synthetic preview content' in n.get('text', '') for n in nodes)
             print('PASS: native multi-file picker stages uploaded IDs; file-only send and native text preview work.')
 
             reset()
+            nodes, _ = capture('inline-image', [tap(.6, 'thread-0')], 3)
+            assert any(n.get('key') == f'inline-image-{IMAGE}' and 'rect' in n for n in nodes)
+            assert state['preview_files'].count(IMAGE) == 1
+            shutil.copy2(root / 'inline-image/screen.png', directory / 'attachment-cards.png')
+            print('PASS: visible image cards load once through the bounded native thumbnail worker.')
+
+            reset()
             nodes, _ = capture('image-preview', [tap(.6, 'thread-0'), tap(1.2, f'preview-{IMAGE}')], 3)
-            assert state['previews'] == 1
+            assert state['preview_files'].count(IMAGE) >= 1
             assert any(n.get('key') == 'preview-image' and 'rect' in n for n in nodes)
             assert not any('decode' in n.get('text', '').lower() or 'invalid image' in n.get('text', '').lower() for n in nodes)
             print('PASS: image bytes from the existing attachment route render in a native GPU preview.')
+
+            reset()
+            nodes, _ = capture('image-preview-escape', [tap(.6, 'thread-0'), tap(1.2, f'preview-{IMAGE}'), {'t': 2, 'type': 'key', 'name': 'Escape'}], 3)
+            assert not any(n.get('key') == 'attachment-preview-dialog' and 'rect' in n for n in nodes)
+            assert not state['submits']
+            print('PASS: Escape dismisses the image dialog without sending or changing the thread.')
 
             reset()
             nodes, _ = capture('message-jump', [
