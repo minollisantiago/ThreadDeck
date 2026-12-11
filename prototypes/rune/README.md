@@ -157,7 +157,11 @@ native editor without losing the draft, caret or measured reading position.
 Outgoing prompts use native Markdown rendering. Model/thinking controls and
 confirmed Stop are capability-gated. Model changes use journaled session-control
 requests and never consume an unrelated prompt draft or interrupt an agent.
-The command/skill picker is tracked separately. Delivery journaling, duplicate-send
+The command/skill picker searches names/descriptions, supports keyboard selection,
+and preserves composed arguments when inserting a command. Explicit spellings
+disambiguate commands that shadow skills or model controls. Skill queueing is
+blocked; invocations use the real command/skill kind rather than prompt text.
+Automatic inline slash-popup activation remains tracked separately. Delivery journaling, duplicate-send
 blocking and restore-without-resend behavior are unchanged.
 
 ### Chat parity: conversation states

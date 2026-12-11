@@ -140,6 +140,17 @@ pub fn send(s: &mut State, delivery: &str) {
     if draft.text.text.encode_utf16().count() > 50_000 || (draft.text.text.trim().is_empty() && draft.files.is_empty()) {
         s.composer.error = Some("Enter a message or attach files; limit 50,000 characters.".into()); return;
     }
+    let invocation = crate::command_picker::parse(&draft.text.text, &s.commands.entries);
+    if draft.text.text.trim_start().starts_with('/') && (!s.commands.loaded || s.commands.error.is_some()) {
+        s.composer.error = Some(s.commands.error.clone().unwrap_or_else(|| "Wait for the command catalog before invoking a command or skill.".into())); return;
+    }
+    if let Some((entry, arguments)) = &invocation {
+        if entry.kind == "skill" && delivery == "queue" { s.composer.error = Some("Skills cannot be queued. Choose Send now.".into()); return; }
+        if entry.kind == "control" && crate::command_picker::model_control(&entry.name) {
+            if delivery == "queue" || !draft.files.is_empty() { s.composer.error = Some("Model controls require Send now and no attachments.".into()); return; }
+            crate::model_picker::open_invocation(s, &entry.name, arguments); return;
+        }
+    }
     let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: draft.text.text.clone(),
         files: draft.files.clone(), delivery: delivery.into(), state: "pending".into(), error: None, message_ids: vec![] };
     if let Err(e) = s.composer.record(&item) {
@@ -149,8 +160,9 @@ pub fn send(s: &mut State, delivery: &str) {
         if std::fs::remove_file(s.composer.journal.join(format!("{}.json", item.id))).is_err() { s.composer.journal_error = true; }
         s.composer.error = Some(error); return;
     }
-    let body = json!({ "requestId": item.id, "threadId": thread, "kind": "prompt", "text": item.text,
+    let mut body = json!({ "requestId": item.id, "threadId": thread, "kind": "prompt", "text": item.text,
         "delivery": delivery, "files": item.files.iter().map(|file| json!({"id":file.id,"name":file.name})).collect::<Vec<_>>() });
+    if let Some((entry, arguments)) = invocation { body["kind"] = json!(entry.kind); body["name"] = json!(entry.name); body["text"] = json!(arguments); }
     s.composer.drafts.insert(thread, Draft::default());
     s.composer.error = None;
     s.composer.busy = true;
@@ -162,12 +174,19 @@ pub fn send(s: &mut State, delivery: &str) {
 
 /// Session controls share the one-shot journal/receipt machinery but never
 /// consume the editor draft or dispatch as an ordinary agent prompt.
-pub fn control(s: &mut State, name: &str, arguments: &str) -> Option<String> {
+pub fn control(s: &mut State, name: &str, arguments: &str, consume: Option<&str>) -> Option<String> {
     if s.demo || s.replay_mode || s.transcript_stale || !s.controls.supports("model-controls") || name != "models" { return None; }
     let thread = s.thread.clone()?;
     if s.composer.blocked(&thread) || s.draft_store.problem(&thread).is_some() { return None; }
     let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: format!("/{name} {arguments}"), files: vec![], delivery: "send".into(), state: "pending".into(), error: None, message_ids: vec![] };
     if let Err(error) = s.composer.record(&item) { s.composer.error = Some(format!("Control not sent: cannot save delivery journal: {error}")); return None; }
+    if consume.is_some_and(|expected| s.composer.drafts.get(&thread).is_some_and(|draft| draft.text.text == expected && draft.files.is_empty())) {
+        if let Err(error) = s.draft_store.consume(&thread) {
+            if std::fs::remove_file(s.composer.journal.join(format!("{}.json", item.id))).is_err() { s.composer.journal_error = true; }
+            s.composer.error = Some(error); return None;
+        }
+        s.composer.drafts.insert(thread.clone(), Draft::default());
+    }
     let id = item.id.clone(); let body = json!({"requestId":id,"threadId":thread,"kind":"control","name":name,"text":arguments,"delivery":"send","files":[]});
     s.composer.outgoing.push(item); s.composer.busy = true; s.composer.error = None;
     s.composer.worker.request((s.port, id.clone(), body), |(port, id, body)| (id, client::post(port, "/api/chat/submit", &body)));

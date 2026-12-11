@@ -119,6 +119,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.respond({'current': state.get('model_current', {'providerID': 'fixture', 'id': 'balanced', 'variant': 'default'}),
                 'models': [{'providerID': 'fixture', 'id': 'balanced', 'name': 'Balanced fixture', 'variants': ['low', 'high']},
                            {'providerID': 'fixture', 'id': 'fast', 'name': 'Fast fixture', 'variants': []}]})
+        elif path.path.endswith('/catalog'):
+            self.respond({'entries': [
+                {'kind': 'command', 'name': 'tests', 'description': 'Run project checks'},
+                {'kind': 'skill', 'name': 'review', 'description': 'Review changes'},
+                {'kind': 'command', 'name': 'models', 'description': 'A command that shadows model controls'},
+            ] if state['mode'] == 'catalog' else []})
         elif path.path.startswith('/api/chat/operations/'):
             op_id = path.path.rsplit('/', 1)[-1]
             with lock:
@@ -265,6 +271,37 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('catalog')
+            nodes, _ = capture('command-picker', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep these arguments'),
+                tap(1.5, 'command-picker'), tap(1.8, 'command-query'), typing(1.9, 'review'), tap(2.4, 'command-option-1')], 3.2)
+            assert any(n.get('text') == '/review-skill Keep these arguments' for n in nodes) and not state['submits']
+            print('PASS: searchable skill selection preserves composed arguments and never dispatches implicitly.')
+
+            reset('catalog')
+            nodes, _ = capture('command-keyboard', [tap(.6, 'thread-0'), tap(1.0, 'command-picker'),
+                {'t': 1.4, 'type': 'key', 'name': 'Down'}, {'t': 1.6, 'type': 'key', 'name': 'Enter'}], 2.5)
+            assert any(n.get('text') == '/review-skill ' for n in nodes) and not state['submits'], [n.get('text') for n in nodes if n.get('text', '').startswith('/')]
+            print('PASS: command picker supports arrow navigation and Enter selection without dispatch.')
+
+            reset('catalog')
+            nodes, _ = capture('command-submit', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/tests --fast'), tap(1.6, 'send-message')], 4)
+            assert len(state['submits']) == 1 and state['submits'][0]['kind'] == 'command'
+            assert state['submits'][0]['name'] == 'tests' and state['submits'][0]['text'] == '--fast'
+            print('PASS: command invocation sends the real command kind/name/arguments through the one-shot journal.')
+
+            reset('catalog')
+            nodes, _ = capture('skill-queue', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/review-skill check changes'), tap(1.8, 'queue-message')], 3)
+            assert not state['submits'] and any('Skills cannot be queued' in n.get('text', '') for n in nodes)
+            assert any(n.get('text') == '/review-skill check changes' for n in nodes)
+            print('PASS: unsupported skill queueing is blocked without clearing or sending the draft.')
+
+            reset('models')
+            nodes, draft_root = capture('model-slash', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/models fixture/fast'),
+                tap(1.7, 'send-message'), tap(2.5, 'model-apply')], 5)
+            assert len(state['submits']) == 1 and state['submits'][0]['kind'] == 'control' and state['submits'][0]['text'] == 'fixture/fast'
+            assert json.loads((draft_root / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == ''
+            print('PASS: model slash controls open the picker and consume only the exact invocation draft after explicit Apply.')
+
             reset('models')
             nodes, _ = capture('model-cancel', [tap(.6, 'thread-0'), tap(1.0, 'select-session-model'), tap(1.7, 'model-cancel')], 2.5)
             assert not state['submits'] and not any(n.get('key') == 'session-model-dialog' for n in nodes)

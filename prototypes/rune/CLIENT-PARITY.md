@@ -17,8 +17,9 @@ drafts/windows as part of a rename.
 - [x] Connection/recovery indicators and preserved drafts.
 - [x] Confirmed Stop turn/clear queue with backend acknowledgement.
 - [x] Model/thinking selectors with backend capability discovery.
-- [ ] Searchable command/skill picker and correctly typed submissions.
-- [ ] Permission/input-needed presentation and supported response actions.
+- [x] Searchable command/skill picker and correctly typed submissions.
+- [x] Permission/input-needed presentation; published interactions link to Discord
+      where no native backend response action exists (no fake Approve/Deny controls).
 - [x] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy
       cache/retry/stale state, separate tab and seen-vs-read semantics.
 - [ ] Pinned conversations and detached native chat windows.
@@ -31,6 +32,13 @@ drafts/windows as part of a rename.
 - [ ] Optional Vim editing in the expanded composer.
 - [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.
 - [ ] Human-validated real coding conversation before replacing Electron.
+
+## Remaining Electron workspace audit
+
+- [ ] Audit thread/project creation, project discovery and rename against the
+      current Electron client; bring over the supported workflows.
+- [ ] Audit schedules, proposals, plugins and settings surfaces before calling
+      this a complete Electron replacement. Do not silently narrow parity to chat.
 
 Acceptance: no inert controls, automatic resends, implicit agent prompts from
 Catch Up, silent draft overwrites, unsafe HTML execution or Electron/backend

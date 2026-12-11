@@ -11,9 +11,9 @@ pub struct Current { #[serde(rename="providerID")] pub provider: String, pub id:
 pub struct Picker {
     pub worker: Latest<(u64, Result<Catalog, String>)>, pub open: bool, variants_only: bool,
     catalog: Option<Catalog>, thread: Option<String>, loading: bool, error: Option<String>,
-    query: TextEdit, selected: String, variant: String, pending: Option<String>,
+    query: TextEdit, selected: String, variant: String, pending: Option<String>, requested: Option<String>, consume: Option<String>,
 }
-impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), open: false, variants_only: false, catalog: None, thread: None, loading: false, error: None, query: TextEdit::new(""), selected: String::new(), variant: "default".into(), pending: None } } }
+impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), open: false, variants_only: false, catalog: None, thread: None, loading: false, error: None, query: TextEdit::new(""), selected: String::new(), variant: "default".into(), pending: None, requested: None, consume: None } } }
 fn refresh(s: &mut State) {
     let Some(thread) = s.thread.clone() else { return; };
     if !s.controls.supports("model-controls") || s.models.loading { return; }
@@ -32,6 +32,12 @@ pub fn poll(s: &mut State) -> bool {
                 Ok(mut catalog) => {
                     catalog.models.retain(|m| !m.provider.is_empty() && !m.id.is_empty() && !m.key().contains(char::is_whitespace));
                     if let Some(current) = &catalog.current { s.models.selected = format!("{}/{}", current.provider, current.id); s.models.variant = current.variant.clone().unwrap_or_else(|| "default".into()); }
+                    if let Some(arguments) = s.models.requested.take() {
+                        let mut args = arguments.split_whitespace(); let name = args.next();
+                        let wanted = if s.models.variants_only { name.map(str::to_owned).or_else(|| catalog.current.as_ref().and_then(|c| c.variant.clone())) }
+                            else { if let Some(name) = name { s.models.selected = name.into(); } args.next().map(str::to_owned).or_else(|| if name.is_none() { catalog.current.as_ref().and_then(|c| c.variant.clone()) } else { None }) };
+                        s.models.variant = wanted.filter(|variant| catalog.models.iter().find(|m| m.key() == s.models.selected).is_some_and(|m| m.variants.contains(variant))).unwrap_or_else(|| "default".into());
+                    }
                     s.models.catalog = Some(catalog);
                 },
                 Err(error) => s.models.error = Some(error),
@@ -48,7 +54,13 @@ pub fn poll(s: &mut State) -> bool {
 pub fn open(s: &mut State, variant: bool, tx: &mut Tx) {
     if !s.controls.supports("model-controls") || s.thread.is_none() { return; }
     s.models.open = true; s.models.variants_only = variant; s.models.query = TextEdit::new("");
+    s.models.requested = None; s.models.consume = None;
     refresh(s); tx.focus(if variant { "model-cancel" } else { "model-query" }, true);
+}
+pub fn open_invocation(s: &mut State, name: &str, arguments: &str) {
+    if !s.controls.supports("model-controls") { s.composer.error = Some("This bridge does not support model controls.".into()); return; }
+    s.models.open = true; s.models.variants_only = !["model", "models"].contains(&name); s.models.query = TextEdit::new(""); s.models.requested = Some(arguments.into());
+    s.models.consume = s.thread.as_ref().and_then(|thread| s.composer.drafts.get(thread)).map(|draft| draft.text.text.clone()); refresh(s);
 }
 fn choice(s: &State) -> Option<String> {
     let model = s.models.catalog.as_ref()?.models.iter().find(|model| model.key() == s.models.selected)?;
@@ -57,16 +69,20 @@ fn choice(s: &State) -> Option<String> {
 }
 fn apply(s: &mut State) {
     let Some(arguments) = choice(s) else { return; };
-    if let Some(id) = crate::composer::control(s, "models", &arguments) { s.models.pending = Some(id); s.models.open = false; }
+    let consume = s.models.consume.clone();
+    if let Some(id) = crate::composer::control(s, "models", &arguments, consume.as_deref()) { s.models.pending = Some(id); s.models.open = false; }
 }
 pub fn toolbar(s: &State) -> El {
     if !s.controls.supports("model-controls") { return el(); }
+    let t = s.preferences.theme();
     let current = s.models.catalog.as_ref().and_then(|c| c.current.as_ref());
     let label = current.map_or("Select model…", |c| c.id.as_str());
     let blocked = s.thread.as_ref().is_none_or(|id| s.composer.blocked(id) || s.draft_store.problem(id).is_some()) || s.transcript_stale;
-    let mut out = row().gap(4.0).min_w(0.0)
-        .child(controls::button(s, "select-session-model", label, |s, tx| open(s, false, tx)).label("Change session model").max_w(220.0).disabled(blocked));
-    if let Some(current) = current { out = out.child(controls::button(s, "select-thinking-effort", current.variant.as_deref().unwrap_or("Default"), |s, tx| open(s, true, tx)).label("Change thinking effort").disabled(blocked)); }
+    let make = |key: &str, label: &str, name: &str, variant: bool| el().key(key).role("button").label(name).help(label).focusable(true).min_w(0.0).max_w(if variant { 60.0 } else { 135.0 }).min_h(32.0).px(7.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.muted).min_w(0.0).truncate()).disabled(blocked)
+        .on_press(move |s: &mut State, tx: &mut Tx| open(s, variant, tx));
+    let mut out = row().gap(4.0).min_w(0.0).max_w(200.0).child(make("select-session-model", label, "Change session model", false));
+    if let Some(current) = current { out = out.child(make("select-thinking-effort", current.variant.as_deref().unwrap_or("Default"), "Change thinking effort", true)); }
     out
 }
 pub fn modal(s: &State) -> El {
@@ -104,7 +120,8 @@ pub fn modal(s: &State) -> El {
         .child(controls::button(s, "model-cancel", "Cancel", |s, _| s.models.open = false))
         .child(controls::button(s, "model-apply", "Apply to session", |s, _| apply(s)).disabled(blocked)));
     el().key("session-model-dialog").role("dialog").label("Session model and thinking effort").absolute(0.0, 0.0).w_full().h_full().padding(32.0).center().fill(crate::appearance::hex("#000000").alpha(0.5))
-        .focus_return(if s.models.variants_only { "select-thinking-effort" } else { "select-session-model" }).modal_tx(true, |s: &mut State, _: &mut Tx| s.models.open = false).child(dialog)
+        .focus_return(if s.models.variants_only { "select-thinking-effort" } else { "select-session-model" }).modal_tx(true, |s: &mut State, _: &mut Tx| s.models.open = false)
+        .on_mount(|s: &mut State, tx: &mut Tx| tx.focus(if s.models.variants_only { "model-cancel" } else { "model-query" }, true)).child(dialog)
 }
 
 #[cfg(test)] mod tests {

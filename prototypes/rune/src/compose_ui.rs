@@ -92,6 +92,7 @@ pub fn view(s: &State) -> El {
         .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(s.composer.uploading || !s.controls.supports("files") || draft.is_some_and(|d| d.files.len() >= 10)));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     tools = tools.child(crate::model_picker::toolbar(s));
+    tools = tools.child(crate::command_picker::toolbar(s));
     tools = tools.child(el().grow(1.0))
         .child(crate::session_controls::stop_button(s))
         .child(icon_button(s, "toggle-composer", if s.composer.expanded { "Restore compact composer · Ctrl P, P" } else { "Expand composer · Ctrl P, P" }, if s.composer.expanded { "Minimize2" } else { "Expand" }, false, toggle))

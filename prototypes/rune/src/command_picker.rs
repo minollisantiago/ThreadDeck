@@ -1,0 +1,95 @@
+use crate::{State, client, session_controls as controls};
+use rune::{Align, El, Latest, ScrollSpec, Side, TextEdit, TextStyle, Tx, col, el, text, text_input};
+use serde::Deserialize;
+#[derive(Clone, Deserialize)] pub struct Entry { pub kind: String, pub name: String, #[serde(default)] pub description: Option<String> }
+#[derive(Deserialize)] struct Catalog { entries: Vec<Entry> }
+pub struct Picker { pub worker: Latest<(u64, Result<Vec<Entry>, String>)>, pub entries: Vec<Entry>, pub open: bool, pub loaded: bool, pub error: Option<String>, loading: bool, thread: Option<String>, query: TextEdit, observed_query: String, next: f64, selected: usize }
+impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), entries: vec![], open: false, loaded: false, error: None, loading: false, thread: None, query: TextEdit::new(""), observed_query: String::new(), next: 0.0, selected: 0 } } }
+pub fn model_control(name: &str) -> bool { ["models", "model", "thinking", "variants", "effort", "model-variant"].contains(&name) }
+pub fn spelling(entry: &Entry, entries: &[Entry]) -> String {
+    if entry.kind == "skill" { format!("/{}-skill", entry.name) }
+    else if entry.kind == "command" && (["command", "skill", "rename"].contains(&entry.name.as_str()) || model_control(&entry.name) || entries.iter().any(|other| other.kind == "skill" && format!("{}-skill", other.name) == entry.name)) { format!("/command {}", entry.name) }
+    else { format!("/{}", entry.name) }
+}
+pub fn parse(value: &str, entries: &[Entry]) -> Option<(Entry, String)> {
+    let value = value.trim_start();
+    for kind in ["command", "skill"] {
+        if let Some(rest) = value.strip_prefix(&format!("/{kind} ")) {
+            let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+            return entries.iter().find(|entry| entry.kind == kind && entry.name == name).map(|entry| (entry.clone(), args.trim_start().into()));
+        }
+    }
+    entries.iter().filter_map(|entry| { let prefix = spelling(entry, entries); let rest = value.strip_prefix(&prefix)?;
+        (rest.is_empty() || rest.starts_with([' ', '\n'])).then(|| (entry.clone(), rest.trim_start().to_owned(), prefix.len())) })
+        .max_by_key(|(_, _, len)| *len).map(|(entry, args, _)| (entry, args))
+}
+fn refresh(s: &mut State) {
+    let Some(thread) = s.thread.clone() else { return; }; if !s.controls.supports("catalog") || s.commands.loading { return; }
+    s.commands.loading = true; s.commands.error = None;
+    s.commands.worker.request((s.port, thread, s.generation), |(port, thread, generation)| (generation, client::get(port, &format!("/api/chat/threads/{thread}/catalog"))
+        .and_then(|value| serde_json::from_value::<Catalog>(value).map(|catalog| catalog.entries.into_iter().filter(|e| !e.name.is_empty() && !e.name.contains(char::is_whitespace) && (["command", "skill"].contains(&e.kind.as_str()) || e.kind == "control" && model_control(&e.name))).collect()).map_err(|e| e.to_string()))));
+}
+pub fn poll(s: &mut State, now: f64) -> bool {
+    let mut changed = false;
+    if s.commands.query.text != s.commands.observed_query { s.commands.observed_query = s.commands.query.text.clone(); s.commands.selected = 0; changed = true; }
+    if s.commands.thread != s.thread { s.commands.thread = s.thread.clone(); s.commands.entries.clear(); s.commands.open = false; s.commands.loading = false; s.commands.loaded = false; s.commands.error = None; changed = true; }
+    if let Some((generation, result)) = s.commands.worker.take() { if generation == s.generation {
+        s.commands.loading = false; s.commands.next = now + 30.0; changed = true;
+        match result { Ok(mut entries) => {
+            if s.controls.supports("model-controls") { for name in ["models", "model", "thinking", "variants", "effort", "model-variant"] {
+                if !entries.iter().any(|entry| entry.kind == "control" && entry.name == name) { entries.push(Entry { kind: "control".into(), name: name.into(), description: Some("Switch the session model or thinking effort".into()) }); }
+            } }
+            s.commands.entries = entries; s.commands.loaded = true; s.commands.error = None;
+        }, Err(error) => s.commands.error = Some(error) }
+    } }
+    if s.thread.is_some() && s.controls.supports("catalog") && !s.commands.loading && ((!s.commands.loaded && s.commands.error.is_none()) || now >= s.commands.next && s.commands.loaded) { refresh(s); }
+    changed
+}
+fn matches(s: &State) -> Vec<usize> {
+    let needle = s.commands.query.text.trim_start_matches('/').to_lowercase();
+    let mut matches: Vec<_> = s.commands.entries.iter().enumerate().filter(|(_, e)| e.kind != "control" || s.controls.supports("model-controls"))
+        .filter_map(|(i, e)| { let name = spelling(e, &s.commands.entries).to_lowercase(); let description = e.description.as_deref().unwrap_or("").to_lowercase();
+            if name.trim_start_matches('/').starts_with(&needle) { Some((i, 0)) } else if name.contains(&needle) { Some((i, 1)) } else if description.contains(&needle) { Some((i, 2)) }
+            else { let mut letters = needle.chars().peekable(); for c in name.chars() { if letters.peek() == Some(&c) { letters.next(); } } letters.peek().is_none().then_some((i, 3)) } }).collect();
+    matches.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| s.commands.entries[a.0].name.cmp(&s.commands.entries[b.0].name))); matches.into_iter().map(|(i, _)| i).collect()
+}
+fn choose(s: &mut State, i: usize, tx: &mut Tx) {
+    let Some(entry) = s.commands.entries.get(i) else { return; }; let prefix = format!("{} ", spelling(entry, &s.commands.entries));
+    if let Some(thread) = s.thread.clone() {
+        let current = s.composer.drafts.get(&thread).map_or("", |draft| draft.text.text.as_str());
+        let args = parse(current, &s.commands.entries).map(|(_, args)| args).unwrap_or_else(|| if current.trim_start().starts_with('/') { current.trim_start().split_once(char::is_whitespace).map_or("", |(_, rest)| rest).into() } else { current.into() });
+        s.composer.drafts.entry(thread.clone()).or_default().text = TextEdit::new(format!("{prefix}{args}")); s.commands.open = false; tx.focus(format!("composer-{thread}"), true);
+    }
+}
+pub fn open(s: &mut State, tx: &mut Tx) { if s.controls.supports("catalog") && s.thread.is_some() { s.commands.open = true; s.commands.query = TextEdit::new(""); s.commands.selected = 0; if !s.commands.loaded { refresh(s); } tx.focus("command-query", true); } }
+pub fn toolbar(s: &State) -> El { if !s.controls.supports("catalog") { return el(); } controls::button(s, "command-picker", "/", open).label("Commands and skills").help("Find a command or skill") }
+pub fn modal(s: &State) -> El {
+    if !s.commands.open { return el(); } let t = s.preferences.theme(); let mut options = col().w_full().max_h(330.0).min_h(0.0).scroll(ScrollSpec::default()).gap(4.0);
+    if let Some(error) = &s.commands.error { options = options.child(text(error.clone()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()).child(controls::button(s, "command-retry", "Retry catalog", |s, _| refresh(s))); }
+    else if s.commands.loading { options = options.child(text("Loading commands and skills…").role("status").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
+    else { let hits = matches(s); if hits.is_empty() { options = options.child(text("No matching commands or skills.").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
+        for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; options = options.child(controls::button(s, &format!("command-option-{i}"), &spelling(entry, &s.commands.entries), move |s, tx| choose(s, i, tx)).w_full().py(8.0).checked(position == s.commands.selected).fill(if position == s.commands.selected { t.row } else { t.surface })
+            .child(text(format!("{} · {}", entry.kind, entry.description.as_deref().unwrap_or(""))).font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap())); }
+    }
+    col().key("command-picker-dialog").role("dialog").label("Commands and skills").w(520.0).max_h(430.0).padding(12.0).gap(10.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
+        .anchored_fit("composer-box", Side::Top, Align::Start, 8.0).focus_return(s.thread.as_ref().map_or(String::new(), |thread| format!("composer-{thread}")))
+        .modal_tx(true, |s: &mut State, _: &mut Tx| s.commands.open = false)
+        .child(text_input(&s.commands.query, TextStyle::new(12.0, 400.0)).key("command-query").label("Find a command or skill").placeholder("Search commands and skills…", t.subtle).color(t.text).w_full().h(36.0).padding(8.0).radius(6.0).fill(t.row).focus_ring(2.0, 2.0, t.ink).single_line().on_edit(|s: &mut State| &mut s.commands.query)
+            .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
+                let hits = matches(s); if hits.is_empty() { return false; }
+                match event.key { rune::Key::Down => s.commands.selected = (s.commands.selected + 1).min(hits.len().min(100) - 1), rune::Key::Up => s.commands.selected = s.commands.selected.saturating_sub(1), _ => return false }
+                tx.scroll_into_view(format!("command-option-{}", hits[s.commands.selected])); true
+            })
+            .on_submit(|s: &mut State, tx: &mut Tx| { if let Some(i) = matches(s).get(s.commands.selected) { choose(s, *i, tx); } }))
+        .child(options).child(controls::button(s, "command-cancel", "Cancel", |s, _| s.commands.open = false))
+}
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn explicit_names_disambiguate_commands_skills_and_model_controls() {
+        let entries = vec![Entry { kind: "command".into(), name: "models".into(), description: None }, Entry { kind: "skill".into(), name: "review".into(), description: None }, Entry { kind: "command".into(), name: "review-skill".into(), description: None }];
+        assert_eq!(spelling(&entries[0], &entries), "/command models");
+        assert_eq!(parse("/review-skill check this", &entries).unwrap().0.kind, "skill");
+        assert_eq!(parse("/command review-skill args", &entries).unwrap().0.kind, "command");
+        assert!(parse("/review-skills", &entries).is_none());
+    }
+}

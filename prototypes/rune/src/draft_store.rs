@@ -144,4 +144,14 @@ pub fn flush(s: &mut State) -> bool {
         let kept = write(&root, thread, "", &Data::default(), true, None, None).unwrap(); assert_ne!(kept.revision, saved.revision);
         for entry in fs::read_dir(&root).unwrap() { fs::remove_file(entry.unwrap().path()).unwrap(); } fs::remove_dir(root).unwrap();
     }
+    #[test] fn consuming_a_draft_accepts_its_own_inflight_revision_but_rejects_late_stale_saves() {
+        let root = std::env::temp_dir().join(format!("rune-draft-race-{}", uuid::Uuid::new_v4())); let thread = "1580548865910898688";
+        let pending = "11111111-1111-4111-8111-111111111111";
+        let data = Data { text: "Journaled prompt".into(), ..Default::default() };
+        write(&root, thread, "", &data, false, None, Some(pending)).unwrap();
+        write(&root, thread, "", &Data::default(), false, Some(pending), None).unwrap();
+        assert!(matches!(write(&root, thread, "", &data, false, None, Some(pending)), Err(Error::Conflict)));
+        assert!(read(&root.join(format!("{thread}.json"))).unwrap().data.text.is_empty());
+        for entry in fs::read_dir(&root).unwrap() { fs::remove_file(entry.unwrap().path()).unwrap(); } fs::remove_dir(root).unwrap();
+    }
 }

@@ -69,7 +69,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 
 - [x] Capability-gated Stop with confirmation and backend acknowledgement.
 - [x] Searchable model/thinking picker; journaled control submissions preserve drafts.
-- [ ] Command/skill picker.
+- [x] Searchable command/skill picker, typed invocation routing and model-control aliases.
+- [ ] Match Electron's automatic inline slash-popup activation (native picker is
+      currently opened explicitly from the composer).
 - [x] Expanded native editor and Back to chat / Ctrl P, P transitions, preserving
       the draft and measured conversation reading position.
 - [x] Private persistent drafts, caret/selection, restored-file warnings and
