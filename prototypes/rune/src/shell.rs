@@ -58,6 +58,13 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.controls.stop_thread.is_some() || s.models.open || s.commands.open { return false; }
+    if s.shell.popup.is_none() && !s.preview.open && event.mods.alt && !event.mods.cmd && !event.mods.shift {
+        match event.key {
+            rune::Key::Left => { crate::route_history::go(s, false, tx); return true; }
+            rune::Key::Right => { crate::route_history::go(s, true, tx); return true; }
+            _ => {}
+        }
+    }
     if crate::compose_ui::input_key(s, event, tx) { return true; }
     if s.shell.popup.is_none() && !s.preview.open && !s.replay_mode && s.thread.is_some() && event.mods.cmd
         && (matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("f")) || matches!(event.key, rune::Key::Command('f'))) {
@@ -150,7 +157,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .child(el().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
             .focusable(true).focus_ring(2.0, 3.0, t.ink).hover_group().grow(1.0).min_w(0.0).radius(7.0)
             .fill(if selected { t.row } else { t.surface }).child(body).child(marker)
-            .on_press(move |s: &mut State, tx: &mut Tx| { s.project = project; open_thread(s, session.clone(), tx); }))
+            .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; }))
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();

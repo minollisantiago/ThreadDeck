@@ -751,6 +751,26 @@ exit $p.ExitCode"""
             print('PASS: history hit pages backwards and reveals the actual matching published message row.')
 
             reset()
+            nodes, _ = capture('navigation-search-back', [tap(.6, 'thread-0'),
+                {'t': .9, 'type': 'key', 'name': 'k', 'cmd': True, 'ctrl': True, 'shift': True},
+                typing(1.1, 'quiet lagoon'), {'t': 1.8, 'type': 'key', 'name': 'Enter'},
+                tap(2.6, 'navigate-back')], 4)
+            assert any(n.get('key') == 'finder-hit-0' and 'rect' in n for n in nodes)
+            assert any(n.get('key') == 'thread-search' and n.get('text') == 'quiet lagoon' for n in nodes)
+            assert not state['submits']
+            print('PASS: native Back restores the history-search query and result list without sending.')
+
+            reset()
+            nodes, _ = capture('navigation-search-forward', [tap(.6, 'thread-0'),
+                {'t': .9, 'type': 'key', 'name': 'k', 'cmd': True, 'ctrl': True, 'shift': True},
+                typing(1.1, 'quiet lagoon'), {'t': 1.8, 'type': 'key', 'name': 'Enter'},
+                tap(2.6, 'navigate-back'), tap(3.3, 'navigate-forward')], 4.5)
+            assert any(n.get('key') == 'find-status' and 'Match' in n.get('text', '') for n in nodes)
+            assert not any(n.get('key') == 'finder-hit-0' and 'rect' in n and not n.get('exiting') for n in nodes)
+            assert not state['submits']
+            print('PASS: native Forward reopens the matching conversation and its published-message find.')
+
+            reset()
             nodes, _ = capture('unread', [tap(.6, 'thread-0'), tap(.9, 'settings-trigger'), tap(1.2, 'refresh'),
                                         {'t': 1.5, 'type': 'key', 'name': 'Escape'}], 2)
             assert any('Unread response' in n.get('name', '') for n in nodes)

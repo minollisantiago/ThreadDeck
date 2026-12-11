@@ -105,6 +105,7 @@ fn demo_response(query: &str) -> Response {
 }
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
+    if !s.finder.active || s.finder.mode != Mode::History { crate::route_history::checkpoint(s); }
     if s.preferences.sidebar_hidden { tx.instant(); }
     s.preferences.sidebar_hidden = false;
     s.finder.mode = Mode::History;
@@ -128,10 +129,10 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
         s.search.error = Some("Project unavailable or ambiguous. Refresh projects and try again.".into());
         return;
     };
-    s.project = project;
     let query = s.finder.query.text.clone();
-    s.finder.clear();
     open_thread(s, Session { title: hit.title, thread_id: Some(hit.thread_id), guild_id: None, status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0 }, tx);
+    s.project = project;
+    s.finder.clear();
     s.navigation.start(&query);
     tx.focus("thread-search", true);
 }

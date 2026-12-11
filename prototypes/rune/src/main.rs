@@ -21,6 +21,7 @@ mod compose_ui;
 mod shell;
 mod composer;
 mod navigation;
+mod route_history;
 mod finder;
 mod gpu;
 mod history_search;
@@ -70,6 +71,7 @@ struct State {
     thumbnails: attachments::Thumbnails,
     downloads: attachments::Downloads,
     navigation: navigation::Navigation,
+    routes: route_history::History,
     seen: HashMap<String, u64>,
     inventory_busy: bool,
     next_inventory: f64,
@@ -131,8 +133,13 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
-    if s.thread.as_deref() == Some(id) && !s.replay_mode { catch_up::leave(s, tx); return; }
+    if s.thread.as_deref() == Some(id) && !s.replay_mode {
+        if s.finder.active { route_history::checkpoint(s); }
+        catch_up::leave(s, tx); return;
+    }
+    route_history::checkpoint(s);
     reading::leave(s, tx);
+    if let Some(project) = s.projects.iter().position(|p| p.sessions.iter().any(|item| item.thread_id == session.thread_id)) { s.project = project; }
     chat_header::select(s, &session);
     let id = id.clone();
     if !s.composer.drafts.contains_key(&id) { let draft = s.draft_store.load(&id); s.composer.drafts.insert(id.clone(), draft); }
@@ -203,7 +210,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= s.search.poll(s.finder.active && s.finder.mode == finder::Mode::History,
         s.demo, s.port, &s.finder.query.text, now, tx);
-    if s.finder.active && s.finder.mode == finder::Mode::History {
+    if s.finder.active && s.finder.mode == finder::Mode::History && !s.search.loading {
         let selected = s.finder.selected.min(s.search.hits().len().saturating_sub(1));
         if selected != s.finder.selected {
             s.finder.selected = selected;
@@ -359,6 +366,7 @@ fn initial() -> State {
         search: history_search::Search::new(), before: None, older: Latest::default(), loading_older: false,
         older_error: None, paged: false, deleted: HashSet::new(),
         composer: composer::Composer::new(demo), navigation: navigation::Navigation::default(),
+        routes: route_history::History::default(),
         preview: attachments::Preview::new(),
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),

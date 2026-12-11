@@ -24,7 +24,8 @@ drafts/windows as part of a rename.
       cache/retry/stale state, separate tab and seen-vs-read semantics.
 - [x] Pinned conversations persist and keep idle threads in Active.
 - [x] Detached native chat windows with shared-draft conflict protection.
-- [ ] Thread/search back/forward navigation.
+- [x] Window-local bounded thread/search back/forward navigation (buttons and
+      Alt+Left/Right); search queries/modes restored, drafts never replayed.
 - [x] Conversation find next/previous matches.
 - [ ] Unread divider and resume-reading navigation.
 - [ ] Safe HTML attachment preview with an explicit isolation boundary.

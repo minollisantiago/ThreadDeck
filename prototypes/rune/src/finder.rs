@@ -82,6 +82,7 @@ fn score(query: &str, label: &str) -> f64 {
 }
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
+    if !s.finder.active || s.finder.mode != Mode::Titles { crate::route_history::checkpoint(s); }
     if s.preferences.sidebar_hidden { tx.instant(); }
     s.preferences.sidebar_hidden = false;
     if s.finder.mode != Mode::Titles { s.finder.query.clear(); }
@@ -97,9 +98,9 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
     let Some(hit) = s.finder.hits.get(index) else { return; };
     let project = hit.project;
     let Some(session) = s.projects.get(project).and_then(|p| p.sessions.get(hit.session)).cloned() else { return; };
+    open_thread(s, session, tx);
     s.project = project;
     s.finder.clear();
-    open_thread(s, session, tx);
     tx.focus("thread-search", true);
 }
 

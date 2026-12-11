@@ -88,6 +88,9 @@ pub fn view(s: &State) -> El {
     let title = current.map_or(s.title.as_str(), |c| c.1.title.as_str());
     let mut header = row().key("chat-header").label("Conversation header").w_full().px(24.0).py(18.0).gap(16.0).center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
+        .child(row().gap(2.0)
+            .child(action(s, "navigate-back", "Back · Alt+Left", "ArrowLeft", |s, tx| crate::route_history::go(s, false, tx)).disabled(!s.routes.can_back()))
+            .child(action(s, "navigate-forward", "Forward · Alt+Right", "ArrowRight", |s, tx| crate::route_history::go(s, true, tx)).disabled(!s.routes.can_forward())))
         .child(col().grow(1.0).min_w(0.0).gap(6.0)
             .child(row().w_full().gap(7.0).center_y()
                 .child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center()
