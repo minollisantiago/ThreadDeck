@@ -71,9 +71,12 @@ pub fn view(s: &State) -> El {
         let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
             .placeholder("Ask anything, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
             .return_inserts_newline(true)
+            .expanded(s.commands.open && s.commands.inline).controls(if s.commands.inline { "command-options" } else { "" })
+            .active_descendant(if s.commands.inline { crate::command_picker::active_option(s) } else { String::new() })
             .on_input_paste_handler(rune::InputPasteHandler::new(composer::paste_image))
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
             .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
+                if crate::command_picker::inline_key(s, event, tx) { return true; }
                 if input_key(s, event, tx) { return true; }
                 if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; } false
             });

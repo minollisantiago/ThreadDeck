@@ -3,8 +3,8 @@ use rune::{Align, El, Latest, ScrollSpec, Side, TextEdit, TextStyle, Tx, col, el
 use serde::Deserialize;
 #[derive(Clone, Deserialize)] pub struct Entry { pub kind: String, pub name: String, #[serde(default)] pub description: Option<String> }
 #[derive(Deserialize)] struct Catalog { entries: Vec<Entry> }
-pub struct Picker { pub worker: Latest<(u64, Result<Vec<Entry>, String>)>, pub entries: Vec<Entry>, pub open: bool, pub loaded: bool, pub error: Option<String>, loading: bool, thread: Option<String>, query: TextEdit, observed_query: String, next: f64, selected: usize }
-impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), entries: vec![], open: false, loaded: false, error: None, loading: false, thread: None, query: TextEdit::new(""), observed_query: String::new(), next: 0.0, selected: 0 } } }
+pub struct Picker { pub worker: Latest<(u64, Result<Vec<Entry>, String>)>, pub entries: Vec<Entry>, pub open: bool, pub inline: bool, pub loaded: bool, pub error: Option<String>, loading: bool, thread: Option<String>, query: TextEdit, observed_query: String, next: f64, selected: usize, dismissed: Option<String>, inline_focused: bool }
+impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), entries: vec![], open: false, inline: false, loaded: false, error: None, loading: false, thread: None, query: TextEdit::new(""), observed_query: String::new(), next: 0.0, selected: 0, dismissed: None, inline_focused: false } } }
 pub fn model_control(name: &str) -> bool { ["models", "model", "thinking", "variants", "effort", "model-variant"].contains(&name) }
 pub fn spelling(entry: &Entry, entries: &[Entry]) -> String {
     if entry.kind == "skill" { format!("/{}-skill", entry.name) }
@@ -32,7 +32,7 @@ fn refresh(s: &mut State) {
 pub fn poll(s: &mut State, now: f64) -> bool {
     let mut changed = false;
     if s.commands.query.text != s.commands.observed_query { s.commands.observed_query = s.commands.query.text.clone(); s.commands.selected = 0; changed = true; }
-    if s.commands.thread != s.thread { s.commands.thread = s.thread.clone(); s.commands.entries.clear(); s.commands.open = false; s.commands.loading = false; s.commands.loaded = false; s.commands.error = None; changed = true; }
+    if s.commands.thread != s.thread { s.commands.thread = s.thread.clone(); s.commands.entries.clear(); s.commands.open = false; s.commands.inline = false; s.commands.dismissed = None; s.commands.loading = false; s.commands.loaded = false; s.commands.error = None; changed = true; }
     if let Some((generation, result)) = s.commands.worker.take() { if generation == s.generation {
         s.commands.loading = false; s.commands.next = now + 30.0; changed = true;
         match result { Ok(mut entries) => {
@@ -43,8 +43,38 @@ pub fn poll(s: &mut State, now: f64) -> bool {
         }, Err(error) => s.commands.error = Some(error) }
     } }
     if s.thread.is_some() && s.controls.supports("catalog") && !s.commands.loading && ((!s.commands.loaded && s.commands.error.is_none()) || now >= s.commands.next && s.commands.loaded) { refresh(s); }
+    let candidate = s.thread.as_ref().and_then(|thread| s.composer.drafts.get(thread)).filter(|draft|
+        (s.composer.focused || s.commands.inline && s.commands.inline_focused) && !s.models.open && !s.preview.open && s.shell.popup.is_none() && s.controls.stop_thread.is_none()
+        && !s.replay_mode && s.controls.supports("catalog") && draft.text.anchor == draft.text.focus
+        && draft.text.focus == draft.text.text.len() && inline_candidate(&draft.text.text, &s.commands.entries))
+        .map(|draft| draft.text.text.clone());
+    if s.commands.dismissed.as_ref().is_some_and(|dismissed| s.thread.as_ref().and_then(|thread| s.composer.drafts.get(thread)).is_none_or(|draft| &draft.text.text != dismissed)) { s.commands.dismissed = None; }
+    if s.commands.inline && candidate.is_none() { s.commands.inline = false; s.commands.open = false; changed = true; }
+    if (!s.commands.open || s.commands.inline) && let Some(query) = candidate {
+        if s.commands.dismissed.as_ref() != Some(&query) {
+            if !s.commands.open || s.commands.query.text != query { s.commands.observed_query = query.clone(); s.commands.query = TextEdit::new(query); s.commands.selected = 0; changed = true; }
+            s.commands.inline = true; s.commands.open = true;
+        }
+    }
     changed
 }
+fn inline_candidate(value: &str, entries: &[Entry]) -> bool {
+    value.starts_with('/') && !value.contains(['\n', '\r'])
+        && !(parse(value, entries).is_some() && value[1..].contains(char::is_whitespace))
+}
+pub fn inline_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if !s.commands.open || !s.commands.inline || event.mods.cmd || event.mods.ctrl || event.mods.alt { return false; }
+    let hits = matches(s); let count = hits.len().min(100);
+    match event.key {
+        rune::Key::Escape => { s.commands.dismissed = Some(s.commands.query.text.clone()); s.commands.open = false; s.commands.inline = false; return true; }
+        rune::Key::Down if count > 0 => s.commands.selected = (s.commands.selected + 1) % count,
+        rune::Key::Up if count > 0 => s.commands.selected = (s.commands.selected + count - 1) % count,
+        rune::Key::Enter | rune::Key::Tab if count > 0 && !event.mods.shift && !s.commands.loading => { choose(s, hits[s.commands.selected.min(count - 1)], tx); return true; }
+        _ => return false,
+    }
+    tx.scroll_into_view(format!("command-option-{}", hits[s.commands.selected])); true
+}
+pub fn active_option(s: &State) -> String { matches(s).get(s.commands.selected).map_or(String::new(), |i| format!("command-option-{i}")) }
 fn matches(s: &State) -> Vec<usize> {
     let needle = s.commands.query.text.trim_start_matches('/').to_lowercase();
     let mut matches: Vec<_> = s.commands.entries.iter().enumerate().filter(|(_, e)| e.kind != "control" || s.controls.supports("model-controls"))
@@ -58,18 +88,24 @@ fn choose(s: &mut State, i: usize, tx: &mut Tx) {
     if let Some(thread) = s.thread.clone() {
         let current = s.composer.drafts.get(&thread).map_or("", |draft| draft.text.text.as_str());
         let args = parse(current, &s.commands.entries).map(|(_, args)| args).unwrap_or_else(|| if current.trim_start().starts_with('/') { current.trim_start().split_once(char::is_whitespace).map_or("", |(_, rest)| rest).into() } else { current.into() });
-        s.composer.drafts.entry(thread.clone()).or_default().text = TextEdit::new(format!("{prefix}{args}")); s.commands.open = false; tx.focus(format!("composer-{thread}"), true);
+        s.composer.drafts.entry(thread.clone()).or_default().text = TextEdit::new(format!("{prefix}{args}")); s.commands.open = false; s.commands.inline = false; tx.focus(format!("composer-{thread}"), true);
     }
 }
-pub fn open(s: &mut State, tx: &mut Tx) { if s.controls.supports("catalog") && s.thread.is_some() { s.commands.open = true; s.commands.query = TextEdit::new(""); s.commands.selected = 0; if !s.commands.loaded { refresh(s); } tx.focus("command-query", true); } }
+pub fn open(s: &mut State, tx: &mut Tx) { if s.controls.supports("catalog") && s.thread.is_some() { s.commands.open = true; s.commands.inline = false; s.commands.query = TextEdit::new(""); s.commands.selected = 0; if !s.commands.loaded { refresh(s); } tx.focus("command-query", true); } }
 pub fn toolbar(s: &State) -> El { if !s.controls.supports("catalog") { return el(); } controls::button(s, "command-picker", "/", open).label("Commands and skills").help("Find a command or skill") }
 pub fn modal(s: &State) -> El {
-    if !s.commands.open { return el(); } let t = s.preferences.theme(); let mut options = col().w_full().max_h(330.0).min_h(0.0).scroll(ScrollSpec::default()).gap(4.0);
+    if !s.commands.open { return el(); } let t = s.preferences.theme(); let mut options = col().key("command-options").role("listbox").label("Available commands and skills").w_full().max_h(330.0).min_h(0.0).scroll(ScrollSpec::default()).gap(4.0);
     if let Some(error) = &s.commands.error { options = options.child(text(error.clone()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()).child(controls::button(s, "command-retry", "Retry catalog", |s, _| refresh(s))); }
     else if s.commands.loading { options = options.child(text("Loading commands and skills…").role("status").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
     else { let hits = matches(s); if hits.is_empty() { options = options.child(text("No matching commands or skills.").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
-        for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; options = options.child(controls::button(s, &format!("command-option-{i}"), &spelling(entry, &s.commands.entries), move |s, tx| choose(s, i, tx)).w_full().py(8.0).checked(position == s.commands.selected).fill(if position == s.commands.selected { t.row } else { t.surface })
+        for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; options = options.child(controls::button(s, &format!("command-option-{i}"), &spelling(entry, &s.commands.entries), move |s, tx| choose(s, i, tx)).role("option").a11y_selected(position == s.commands.selected).w_full().py(8.0).checked(position == s.commands.selected).fill(if position == s.commands.selected { t.row } else { t.surface })
             .child(text(format!("{} · {}", entry.kind, entry.description.as_deref().unwrap_or(""))).font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap())); }
+    }
+    if s.commands.inline {
+        return col().key("inline-slash-picker").w(520.0).max_h(390.0).padding(12.0).gap(8.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
+            .on_focus_within_change(|s: &mut State, focused, _| s.commands.inline_focused = focused)
+            .anchored_fit("composer-box", Side::Top, Align::Start, 8.0)
+            .child(text("Commands and skills · ↑ ↓ · Tab / Enter select · Esc close").font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap()).child(options);
     }
     col().key("command-picker-dialog").role("dialog").label("Commands and skills").w(520.0).max_h(430.0).padding(12.0).gap(10.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
         .anchored_fit("composer-box", Side::Top, Align::Start, 8.0).focus_return(s.thread.as_ref().map_or(String::new(), |thread| format!("composer-{thread}")))
@@ -85,6 +121,12 @@ pub fn modal(s: &State) -> El {
 }
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn inline_activation_does_not_capture_embedded_slashes_multiline_or_completed_invocation_arguments() {
+        let entries = vec![Entry { kind: "command".into(), name: "tests".into(), description: None }];
+        assert!(inline_candidate("/", &entries)); assert!(inline_candidate("/tes", &entries));
+        assert!(!inline_candidate("notes /tes", &entries)); assert!(!inline_candidate("/tests\nmore", &entries));
+        assert!(!inline_candidate("/tests arguments", &entries)); assert!(!inline_candidate("/tests ", &entries));
+    }
     #[test] fn explicit_names_disambiguate_commands_skills_and_model_controls() {
         let entries = vec![Entry { kind: "command".into(), name: "models".into(), description: None }, Entry { kind: "skill".into(), name: "review".into(), description: None }, Entry { kind: "command".into(), name: "review-skill".into(), description: None }];
         assert_eq!(spelling(&entries[0], &entries), "/command models");

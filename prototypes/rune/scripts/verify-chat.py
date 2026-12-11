@@ -287,6 +287,39 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('catalog')
+            nodes, _ = capture('inline-slash-open', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/rev')], 2)
+            assert any(n.get('key') == 'inline-slash-picker' and 'rect' in n for n in nodes)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == '/rev' for n in nodes)
+            assert not any(n.get('key') == 'command-query' and 'rect' in n for n in nodes) and not state['submits']
+            print('PASS: typing a leading slash automatically filters inline commands without stealing composer input.')
+
+            reset('catalog')
+            nodes, _ = capture('inline-slash-select', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/rev'),
+                {'t': 1.6, 'type': 'key', 'name': 'Tab'}, typing(1.8, 'check this')], 2.6)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == '/review-skill check this' for n in nodes)
+            assert not any(n.get('key') == 'inline-slash-picker' and 'rect' in n and not n.get('exiting') for n in nodes) and not state['submits']
+            print('PASS: Tab completes an inline skill and typing arguments stays in the unsent composer draft.')
+
+            reset('catalog')
+            nodes, _ = capture('inline-slash-click', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/rev'),
+                tap(1.7, 'command-option-1'), typing(1.9, 'click-selected')], 2.8)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == '/review-skill click-selected' for n in nodes) and not state['submits']
+            print('PASS: clicking an inline suggestion completes it and returns typing focus to the composer.')
+
+            reset('catalog')
+            nodes, _ = capture('inline-slash-keyboard', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/'),
+                {'t': 1.5, 'type': 'key', 'name': 'Up'}, {'t': 1.7, 'type': 'key', 'name': 'Enter'}], 2.5)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == '/tests ' for n in nodes) and not state['submits']
+            print('PASS: inline arrows wrap selection and Enter completes a command without submitting it.')
+
+            reset('catalog')
+            nodes, _ = capture('inline-slash-dismiss', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/rev'),
+                {'t': 1.6, 'type': 'key', 'name': 'Escape'}], 2.4)
+            assert not any(n.get('key') == 'inline-slash-picker' and 'rect' in n and not n.get('exiting') for n in nodes)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == '/rev' for n in nodes) and not state['submits']
+            print('PASS: Escape dismisses inline suggestions without modifying the draft or reopening on idle polls.')
+
             for mode in ['resume-edit', 'resume-append']:
                 reset(mode)
                 nodes, _ = capture(mode, [tap(.6, 'thread-0'), tap(1.2, 'thread-1'), tap(1.8, 'thread-0'), tap(2.6, 'resume-reading')], 3.3)
