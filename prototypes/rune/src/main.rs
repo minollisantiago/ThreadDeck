@@ -85,6 +85,8 @@ struct State {
     models: model_picker::Picker,
     commands: command_picker::Picker,
     pins: pins::Pins,
+    detached: bool, pending_thread: Option<Session>,
+    windows: HashMap<String, rune::WindowHandle>,
 }
 
 impl State {
@@ -145,6 +147,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     s.thumbnails.clear();
     s.thread = Some(id);
     s.title = session.title;
+    if s.detached { tx.set_title(format!("{} · ThreadDeck Rust", s.title)); }
     s.messages.clear();
     s.transcript_stale = true;
     s.history_error = None;
@@ -185,6 +188,9 @@ fn show_live(s: &mut State) {
 
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+    if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
+    for handle in s.windows.values() { if let Some(error) = handle.failure() { s.chat_header.open_error = Some(format!("Could not open thread window: {error}")); changed = true; } }
+    s.windows.retain(|_, handle| !handle.is_closed());
     changed |= s.composer.poll(s.port, now, s.demo, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();
@@ -366,16 +372,14 @@ fn initial() -> State {
         models: model_picker::Picker::new(),
         commands: command_picker::Picker::new(),
         pins: pins::Pins::new(demo),
+        detached: false, pending_thread: None, windows: HashMap::new(),
     }
 }
 
-fn main() {
-    // ureq's provider-free Rustls feature requires explicit process setup before
-    // the avatar worker can make HTTPS requests (HTTP fixtures cannot catch it).
-    identity::initialize_tls();
+fn application(detached: bool) -> App<State> {
     let title = "ThreadDeck · Rust client";
-    let mut spec = AppSpec::new(title, (1440.0, 940.0), initial, ui::view);
-    spec.min_size = Some((1080.0, 680.0));
+    let mut spec = AppSpec::new(title, (if detached { 960.0 } else { 1440.0 }, 940.0), initial, ui::view);
+    spec.min_size = Some((if detached { 680.0 } else { 1080.0 }, 680.0));
     spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
     spec.families = ("JetBrains Mono", "JetBrains Mono");
     spec.setup = Some(|s: &mut State, waker| {
@@ -411,5 +415,23 @@ fn main() {
     let handle = app.handle();
     app.on_ready(move |_| handle.update(|s, tx| {
         refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
-    })).run();
+    }))
+}
+
+fn main() {
+    // Provider setup is process-global, before any window's HTTPS workers.
+    identity::initialize_tls(); application(false).run();
+}
+
+fn detach(s: &mut State, session: Session) {
+    let Some(thread) = session.thread_id.as_ref().filter(|id| identity::valid_id(id)).cloned() else { return; };
+    if s.demo || s.replay_mode || s.detached { return; }
+    if let Some(handle) = s.windows.get(&thread).filter(|handle| !handle.is_closed()) { handle.show(); handle.focus(); return; }
+    // The new window restores the same private draft; never open it with a stale
+    // disk snapshot while this window still has an unsaved/conflicting edit.
+    if !draft_store::flush(s) { s.chat_header.open_error = Some("Resolve draft storage errors before opening another window.".into()); return; }
+    let port = s.port;
+    let app = application(true).init(move || { let mut child = initial(); child.port = port; child.detached = true; child.pending_thread = Some(session); child });
+    let handle = rune::open_window(rune::WindowSpec::from_app(format!("thread-{thread}"), app));
+    s.windows.insert(thread, handle);
 }

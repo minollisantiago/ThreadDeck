@@ -95,6 +95,9 @@ pub fn view(s: &State) -> El {
                 .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(11.0, 400.0).lh(17.05)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
             .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()));
     if let Some((_, session, verified)) = current {
+        if !s.detached && !s.demo {
+            let session = session.clone(); header = header.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
+        }
         let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
         header = header.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", |s, _| crate::pins::toggle(s))
             .checked(pinned).fill(if pinned { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }));

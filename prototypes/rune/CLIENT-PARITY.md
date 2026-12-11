@@ -23,7 +23,7 @@ drafts/windows as part of a rename.
 - [x] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy
       cache/retry/stale state, separate tab and seen-vs-read semantics.
 - [x] Pinned conversations persist and keep idle threads in Active.
-- [ ] Detached native chat windows.
+- [x] Detached native chat windows with shared-draft conflict protection.
 - [ ] Thread/search back/forward navigation.
 - [x] Conversation find next/previous matches.
 - [ ] Unread divider and resume-reading navigation.

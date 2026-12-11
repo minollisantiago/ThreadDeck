@@ -104,13 +104,19 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .offset_motion(chrome_motion);
     if hidden { browser = browser.inert().a11y_hidden(); }
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);
-    let workspace = row().w_full().h_full().padding(12.0).fill(t.ground).child(crate::shell::rail(s))
-        .child(el().w(12.0)).child(sidebar);
+    let mut workspace = row().w_full().h_full().padding(12.0).fill(t.ground);
+    if !s.detached { workspace = workspace.child(crate::shell::rail(s)).child(el().w(12.0)).child(sidebar); }
     let pane = if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s))
+    let finder = if s.detached && s.finder.active {
+        el().key("detached-finder-dialog").role("dialog").label("Find a conversation").absolute(0.0, 0.0).w_full().h_full().padding(32.0).center().fill(crate::appearance::hex("#000000").alpha(0.5))
+            .focus_return(s.thread.as_ref().map_or(String::new(), |id| format!("composer-{id}")))
+            .modal_tx(true, |s: &mut State, _: &mut Tx| s.finder.clear())
+            .child(crate::shell::browser(s).w(600.0).max_w(600.0).h(640.0).max_h(720.0))
+    } else { el() };
+    el().w_full().h_full().child(workspace.child(pane)).child(finder).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s))
 }
 
 fn conversation_state(s: &State) -> El {

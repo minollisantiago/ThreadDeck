@@ -24,6 +24,7 @@ impl Shell {
         icon!("Expand"); icon!("Minimize2");
         icon!("Newspaper");
         icon!("Pin");
+        icon!("AppWindow");
         self.cache = Some(cache);
     }
 }

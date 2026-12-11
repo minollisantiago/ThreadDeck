@@ -248,7 +248,7 @@ def main():
         root = Path(temp)
         win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
-        def capture(name, events, at=5.5, keep_state=False, state_name=None):
+        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None):
             fixture = root / name
             fixture.mkdir()
             (fixture / 'input.json').write_text(json.dumps({'events': events}))
@@ -258,11 +258,12 @@ def main():
             state['draft_path'] = state_root / f'ThreadDeckRunePrototype/drafts/{A}.json'
             state_win = subprocess.check_output(['wslpath', '-w', str(state_root)], text=True).strip()
             fwin = win + '\\' + name
+            selected_window = f",'--window','{window}'" if window else ''
             command = f"""$ErrorActionPreference='Stop';
 $env:LOCALAPPDATA='{state_win}'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
 $env:THREADDECK_RUNE_GPU_REPORT='{fwin}\\gpu.json';
 $null=Invoke-RestMethod -Uri 'http://127.0.0.1:{server.server_port}/api/snapshot' -TimeoutSec 10;
-$p=Start-Process -FilePath '{local}\\ThreadDeckRunePrototype\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{local}\\ThreadDeckRunePrototype' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','1') -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
+$p=Start-Process -FilePath '{local}\\ThreadDeckRunePrototype\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{local}\\ThreadDeckRunePrototype' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','1'{selected_window}) -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
 exit $p.ExitCode"""
             result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45)
             assert result.returncode == 0, (result.stdout, result.stderr, (fixture / 'stderr.log').read_text())
@@ -271,6 +272,29 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), tap(.9, f'composer-{A}'), typing(1.0, 'Shared detached draft'), tap(1.6, 'detach-session')]
+            nodes, _ = capture('detached-thread', events, 4, window=f'thread-{A}')
+            assert any(n.get('text') == 'Shared detached draft' for n in nodes) and not state['submits']
+            assert not any(n.get('key') == 'workspace-rail' and 'rect' in n for n in nodes)
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Native composer fixture' for n in nodes)
+            shutil.copy2(root / 'detached-thread/screen.png', directory / 'detached-rust.png')
+            print('PASS: detached native chat opens its own GPU-rendered tree with the saved draft and no workspace rail.')
+
+            reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), tap(.9, f'composer-{A}'), typing(1.0, 'Original draft'), tap(1.6, 'detach-session'),
+                dict(tap(2.5, f'composer-{A}'), window=f'thread-{A}'), typing(2.8, ' edited in detached window')]
+            nodes, _ = capture('detached-conflict', events, 5, window='main')
+            assert any(n.get('key') == 'draft-store-error' for n in nodes) and any(n.get('text') == 'Original draft' for n in nodes) and not state['submits']
+            print('PASS: editing in a real second retained window triggers the original window’s draft conflict guard without replacing its text.')
+
+            reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), tap(1.1, 'detach-session'),
+                {'t': 2.1, 'window': f'thread-{A}', 'type': 'key', 'name': 'k', 'cmd': True, 'ctrl': True}]
+            nodes, _ = capture('detached-finder', events, 3, window=f'thread-{A}')
+            assert any(n.get('key') == 'detached-finder-dialog' and 'rect' in n for n in nodes) and not state['submits']
+            print('PASS: detached chat keeps Ctrl+K navigation visible in a focus-managed conversation finder dialog.')
+
             reset('styling')
             nodes, pin_root = capture('pin-write', [tap(.6, 'thread-0'), tap(1.0, 'pin-session')], 2.2, state_name='shared-pins')
             assert A in json.loads((pin_root / 'ThreadDeckRunePrototype/pins.json').read_text()) and not state['submits']

@@ -28,6 +28,13 @@ Pin a conversation from its header to keep it in Active even when idle. Pins
 persist across restarts, sync when a window regains focus and update one thread
 under an OS lock so another window's pins are not overwritten.
 
+Open a thread in a separate native window from its header. Each window has its
+own retained GPU tree, polling, reading position, editor and focus; opening an
+already-open thread refocuses that window. Drafts are flushed before opening and
+shared through revision checks, never by silently replacing another editor.
+Detached windows omit the workspace rail and use Ctrl+K to find another thread.
+Closing one window leaves the others intact.
+
 ## Catch Up
 
 The native Pending review workspace follows Electron's project grouping, latest
