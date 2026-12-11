@@ -216,6 +216,26 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reading_events = [tap(.6, 'thread-0'), {'t': 1.0, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 1200}]
+            reset()
+            before, _ = capture('reading-before', reading_events, 2)
+            viewport = next(n['rect'] for n in before if n.get('key') == 'live-scroll-1' and 'rect' in n)
+            rows = sorted((n for n in before if n.get('key', '').isdigit() and 'rect' in n
+                           and n['rect'][1] + n['rect'][3] > viewport[1] and n['rect'][1] < viewport[1] + viewport[3]), key=lambda n: n['rect'][1])
+            anchor = rows[0]
+            reset()
+            after, _ = capture('reading-restored', reading_events + [tap(2.1, 'thread-1'), tap(2.8, 'thread-0')], 4)
+            restored = next(n['rect'] for n in after if n.get('key') == anchor['key'] and 'rect' in n)
+            assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
+            assert not state['submits']
+            print('PASS: returning to a thread restores its measured visible message and sub-row offset.')
+
+            reset()
+            after, _ = capture('reading-prepend', reading_events + [tap(2.1, 'load-earlier')], 4)
+            restored = next(n['rect'] for n in after if n.get('key') == anchor['key'] and 'rect' in n)
+            assert state['pages'] == 1 and abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
+            print('PASS: prepending variable-height history preserves the measured on-screen reading anchor.')
+
             reset('transcript-components')
             nodes, _ = capture('rich-components', [tap(.6, 'thread-0')], 2.5)
             assert any(n.get('text') == 'ThreadDeck reference' for n in nodes)

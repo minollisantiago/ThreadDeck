@@ -55,7 +55,10 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Reconnect, stale warning and stale-history submission gate.
 - [x] On-demand conversation find, paginated history and stable message reveal.
 - [x] Floating Jump to latest and existing reading/tail-follow protection.
-- [ ] Per-thread scroll restoration and measured prepend anchoring.
+- [x] Per-thread scroll restoration and measured prepend anchoring (message ID
+      plus sub-row offset, not estimated cumulative row heights).
+- [x] Bounded in-memory reading cache: eight threads, 5,000 rows/16 MiB per saved
+      thread and 32 MiB total accounted content. Cache eviction falls back to latest.
 - [x] Discord fallback action directly inside the history error banner.
 
 ## 7. Later functional parity

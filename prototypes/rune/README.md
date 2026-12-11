@@ -146,9 +146,12 @@ retries existing backend reads without restarting services. Stale/unavailable
 history disables both pointer and keyboard submission while preserving drafts.
 Conversation find is opened from the header or Ctrl+F rather than permanently
 occupying the transcript; history-result navigation still opens it automatically.
-Jump to latest floats above the reading area without resizing it. Per-thread
-scroll restoration and exact prepend anchoring still need a dedicated pass;
-tail-follow protection and message-ID history navigation remain unchanged.
+Jump to latest floats above the reading area without resizing it. Thread switches
+and history prepends preserve a measured message-ID/sub-row anchor. The in-memory
+reading cache retains up to eight threads, at most 5,000 rows/16 MiB accounted
+content per saved thread and 32 MiB total. Evicted threads reopen at latest; cached
+threads reconcile before sending is enabled. Tail-follow and indexed-message
+navigation remain intact. Reading positions are not persisted across app restarts.
 
 ### Desktop / Start menu shortcut
 

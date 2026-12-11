@@ -99,7 +99,7 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
     let Some(session) = s.projects.get(project).and_then(|p| p.sessions.get(hit.session)).cloned() else { return; };
     s.project = project;
     s.finder.clear();
-    open_thread(s, session);
+    open_thread(s, session, tx);
     tx.focus("thread-search", true);
 }
 

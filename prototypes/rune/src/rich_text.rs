@@ -94,7 +94,7 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
         let path: Vec<_> = url.path().trim_end_matches('/').split('/').collect();
         if let ["", "channels", guild, thread] = path.as_slice() {
             let session = s.projects.iter().flat_map(|p| &p.sessions).find(|item| item.guild_id.as_deref() == Some(*guild) && item.thread_id.as_deref() == Some(*thread)).cloned();
-            if let Some(session) = session { crate::open_thread(s, session); return; }
+            if let Some(session) = session { crate::open_thread(s, session, tx); return; }
         }
     }
     let generation = s.generation;

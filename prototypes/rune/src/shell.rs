@@ -141,7 +141,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .child(el().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
             .focusable(true).focus_ring(2.0, 3.0, t.ink).hover_group().grow(1.0).min_w(0.0).radius(7.0)
             .fill(if selected { t.row } else { t.surface }).child(body).child(marker)
-            .on_press(move |s: &mut State| { s.project = project; open_thread(s, session.clone()); }))
+            .on_press(move |s: &mut State, tx: &mut Tx| { s.project = project; open_thread(s, session.clone(), tx); }))
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();

@@ -10,6 +10,7 @@ mod chat_header;
 mod transcript;
 mod rich_text;
 mod rich_content;
+mod reading;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -69,6 +70,7 @@ struct State {
     shell: shell::Shell,
     identity: identity::Identity,
     chat_header: chat_header::Header,
+    reading: reading::Reading,
 }
 
 impl State {
@@ -110,9 +112,11 @@ fn request_history(s: &mut State) {
     });
 }
 
-fn open_thread(s: &mut State, session: Session) {
+fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    if s.thread.as_deref() == Some(id) && !s.replay_mode { return; }
+    reading::leave(s, tx);
     chat_header::select(s, &session);
     let id = id.clone();
     let response_at = session.response_at.unwrap_or(0);
@@ -141,6 +145,7 @@ fn open_thread(s: &mut State, session: Session) {
     s.replay.running = false;
     s.replay_mode = s.demo;
     s.status = if s.demo { "Synthetic replay · no network requests" } else { "Loading published messages…" }.into();
+    reading::restore(s, tx);
     request_history(s);
 }
 
@@ -257,6 +262,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     if page.before.as_deref() == Some(&requested_before) {
                         s.older_error = Some("History cursor did not advance. Try again later.".into());
                     } else {
+                        reading::keep_prepend(s, tx);
                         for message in page.messages {
                             if !s.deleted.contains(&message.id) && !s.messages.iter().any(|m| m.id == message.id) { s.messages.push(message); }
                         }
@@ -329,6 +335,7 @@ fn initial() -> State {
         seen: HashMap::new(), inventory_busy: false, next_inventory: 10.0,
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
+        reading: reading::Reading::default(),
     }
 }
 
