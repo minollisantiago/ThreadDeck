@@ -23,6 +23,7 @@ mod rename;
 mod startup;
 mod window_chrome;
 mod thread_windows;
+mod upload_storage;
 mod desktop;
 mod compose_ui;
 mod shell;
@@ -97,6 +98,7 @@ struct State {
     pins: pins::Pins,
     project_browser: project_browser::Browser,
     rename: rename::Rename,
+    upload_storage: upload_storage::Storage,
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
@@ -346,6 +348,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= command_picker::poll(s, now);
     changed |= project_browser::poll(s);
     changed |= rename::poll(s, tx);
+    changed |= upload_storage::poll(s);
     changed
 }
 
@@ -405,6 +408,7 @@ fn initial() -> State {
         pins: pins::Pins::new(demo),
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
+        upload_storage: Default::default(),
         startup, startup_status: None,
         detached: false, pending_thread: None, windows: Default::default(),
         desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
@@ -431,6 +435,7 @@ fn application(detached: bool) -> App<State> {
         s.models.worker.set_waker(waker.clone());
         s.project_browser.worker.set_waker(waker.clone());
         s.rename.worker.set_waker(waker.clone());
+        s.upload_storage.worker.set_waker(waker.clone());
         s.commands.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());

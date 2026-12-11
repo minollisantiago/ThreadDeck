@@ -33,7 +33,7 @@ continues to work without a startup config.
 - [ ] Window bounds/maximize persistence and Windows taskbar identity.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
 - [ ] Save for Later, manual per-thread/project read/unread and context actions.
-- [ ] Upload storage usage and explicit safe cleanup.
+- [x] Upload storage usage and explicit safe cleanup (native attachment guard).
 - [ ] Shared live snapshot transport across native windows.
 
 Every completed feature is tested and committed separately. OS behavior not
@@ -111,3 +111,23 @@ visible toast rendering, click navigation and sound still require a human check.
 Native alerts/tray are Windows-only in this build. Headless fixtures deliberately
 do not create tray icons or emit notifications. `--desktop-self-test` explicitly
 tests the native APIs without loading config, services or agent conversations.
+
+## Upload storage
+
+Native settings expose backend usage/budget, file count, reclaimable and protected
+bytes through the existing GET `/api/chat/storage`. Cleanup is a separate explicit
+confirmation and sends one POST `/api/chat/storage/clean`; uncertain completion
+blocks another cleanup until a successful read-only refresh. Errors and progress
+are accessible; Escape/Close preserve drafts. No local attachment path is deleted.
+
+Safety difference from Electron: native attachment drafts are local records, not
+backend draft-reference registrations. Cleanup therefore fails closed while any
+loaded/saved native draft or delivery journal contains attachments, or reference
+records cannot be read. This includes unloaded drafts and other windows' persisted
+work. Backend protection and its one-hour grace still apply. Full draft-reference
+synchronization (including protection against cleanup initiated by other clients)
+remains follow-up work; do not claim that local drafts are backend-protected.
+
+Verified: accounting validation and unloaded/corrupt-record unit tests; Windows
+D3D12 fixtures for read/cancel, one-shot confirmed cleanup, uncertain acknowledgement,
+unavailable endpoint and an unloaded saved draft preventing any cleanup request.

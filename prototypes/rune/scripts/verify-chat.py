@@ -104,6 +104,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                           'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
                 {'id': 'ses_fixture' if state['mode'].startswith('rename') else '', 'title': state.get('renamed_title', 'Native composer fixture'), 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] in ('transcript-working', 'stop-working', 'stop-unsupported') else 'idle', 'updatedAt': 2, 'responseAt': at},
                 {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'updatedAt': 1, 'responseAt': at}]}]})
+        elif path.path == '/api/chat/storage':
+            state['storage_reads'] = state.get('storage_reads', 0) + 1
+            if state['mode'] == 'storage-unavailable':
+                self.respond({'error': 'Synthetic storage outage'}, 503)
+            else:
+                self.respond({'used': 1048576, 'reclaimable': 524288, 'protected': 524288, 'count': 2, 'budget': 2147483648})
         elif path.path == '/api/projects/browse':
             directory = urllib.parse.parse_qs(path.query).get('directory', ['/srv/projects'])[0] or '/srv/projects'
             state.setdefault('project_browses', []).append(directory)
@@ -212,7 +218,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/sessions/ses_fixture/rename':
+        if self.path == '/api/chat/storage/clean':
+            state['storage_cleans'] = state.get('storage_cleans', 0) + 1
+            if state['mode'] == 'storage-uncertain':
+                self.respond({'error': 'Synthetic lost cleanup acknowledgement'}, 503)
+            else:
+                self.respond({'used': 524288, 'reclaimable': 0, 'protected': 524288, 'count': 1, 'budget': 2147483648})
+        elif self.path == '/api/sessions/ses_fixture/rename':
             value = json.loads(body)
             state.setdefault('renames', []).append(value)
             state['renamed_title'] = value['title']
@@ -308,6 +320,37 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            storage_open = [tap(.6, 'settings-trigger'), tap(.9, 'upload-storage-open')]
+            reset()
+            nodes, _ = capture('storage-read-cancel', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-cancel')], 2)
+            assert any(n.get('key') == 'upload-storage-usage' for n in nodes)
+            assert state.get('storage_reads') == 1 and not state.get('storage_cleans') and not state['submits']
+            print('PASS: upload storage reads accounting and cancelling cleanup sends no mutation.')
+            reset()
+            nodes, _ = capture('storage-clean-confirmed', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.3)
+            assert state.get('storage_cleans') == 1 and not state['submits']
+            assert any(n.get('key') == 'upload-storage-status' and 'acknowledged' in n.get('text', '') for n in nodes)
+            print('PASS: explicit cleanup sends exactly one backend request and displays acknowledged totals.')
+            reset('storage-uncertain')
+            nodes, _ = capture('storage-clean-uncertain', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 3)
+            assert state.get('storage_cleans') == 1 and not state['submits']
+            assert any(n.get('key') == 'upload-storage-error' and 'no automatic retry' in n.get('text', '') for n in nodes)
+            assert not any(n.get('key') == 'upload-storage-confirm' for n in nodes)
+            print('PASS: uncertain cleanup never retries and requires a read-only refresh before another explicit action.')
+            reset('storage-unavailable')
+            nodes, _ = capture('storage-unavailable', storage_open, 2)
+            assert any(n.get('key') == 'upload-storage-error' for n in nodes) and not state.get('storage_cleans')
+            protected_root = root / 'storage-protected-state/ThreadDeckRunePrototype/drafts'
+            protected_root.mkdir(parents=True)
+            (protected_root / f'{B}.json').write_text(json.dumps({'revision': UUID, 'data': {'text': 'Unloaded draft', 'anchor': 0, 'head': 0, 'files': [{'id': UUID, 'name': 'kept.txt'}]}}))
+            reset()
+            nodes, _ = capture('storage-protected-draft', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.3, state_name='storage-protected-state')
+            assert not state.get('storage_cleans') and not state['submits']
+            assert any(n.get('key') == 'upload-storage-error' and 'saved native drafts' in n.get('text', '') for n in nodes)
+            print('PASS: an unloaded persisted attachment draft blocks cleanup before any backend mutation.')
+            if '--storage-only' in sys.argv:
+                return
+
             reset()
             nodes, desktop_root = capture('desktop-preferences-write', [tap(.6, 'settings-trigger'), tap(.9, 'desktop-settings-open'), tap(1.2, 'desktop-paused'), tap(1.5, 'desktop-sounds')], 2.3, state_name='native-desktop-preferences')
             prefs = json.loads((desktop_root / 'ThreadDeckRunePrototype/desktop.json').read_text())
