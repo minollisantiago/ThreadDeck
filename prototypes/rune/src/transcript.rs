@@ -1,0 +1,101 @@
+//! Presentation metadata shared by independently virtualized published-message rows.
+//! Never collapse response chunks into a single giant row: message IDs remain
+//! stable reveal/selection targets, including when a group crosses a page boundary.
+use crate::{State, appearance, client::Message, shell};
+use chrono::{DateTime, Local};
+use rune::{El, TextStyle, col, el, row, text};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Role { Operator, Assistant, User }
+pub fn operator(message: &Message) -> Option<bool> {
+    if !message.bot { return None; }
+    let line = message.body.lines().next()?;
+    match line {
+        "**ThreadDeck · local operator**" => Some(false),
+        "**ThreadDeck · local operator · queued**" => Some(true), _ => None,
+    }
+}
+pub fn role(message: &Message) -> Role {
+    if operator(message).is_some() { Role::Operator } else if message.bot { Role::Assistant } else { Role::User }
+}
+pub fn body(message: &Message) -> &str {
+    if operator(message).is_none() { return &message.body; }
+    message.body.split_once('\n').map_or("", |(_, rest)| rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest))
+}
+pub fn continues(previous: &Message, current: &Message) -> bool {
+    // A display name is not an identity. Missing IDs must never merge authors.
+    operator(current).is_none() && current.author_id.as_ref().is_some_and(|id| !id.is_empty() && previous.author_id.as_ref() == Some(id))
+        && role(previous) == role(current)
+}
+pub fn group_start(messages: &[Message], mut index: usize) -> usize {
+    while index > 0 && continues(&messages[index - 1], &messages[index]) { index -= 1; } index
+}
+pub fn group_end(messages: &[Message], mut index: usize) -> usize {
+    while index + 1 < messages.len() && continues(&messages[index], &messages[index + 1]) { index += 1; } index
+}
+pub fn uses_profile(message: &Message, profile_id: Option<&str>) -> bool {
+    role(message) == Role::Operator || (role(message) == Role::User && profile_id.is_some_and(|id| message.author_id.as_deref() == Some(id)))
+}
+pub fn timestamp(value: &str) -> (String, String) {
+    let Ok(date) = DateTime::parse_from_rfc3339(value) else { return ("Unknown time".into(), "Timestamp unavailable".into()); };
+    let date = date.with_timezone(&Local);
+    let short = if date.date_naive() == Local::now().date_naive() { format!("Today · {}", date.format("%H:%M")) }
+        else { date.format("%d/%m/%y · %H:%M").to_string() };
+    (short, date.format("%A, %d %B %Y · %H:%M:%S %:z").to_string())
+}
+pub fn avatar(s: &State, message: &Message) -> El {
+    let t = s.preferences.theme();
+    let assistant = role(message) == Role::Assistant;
+    let base = el().key(format!("message-avatar-{}", message.id)).size(32.0, 32.0).radius(if assistant { 16.0 } else { 9.0 }).clip_rounded(if assistant { 16.0 } else { 9.0 }).center().a11y_hidden();
+    if assistant {
+        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(shell::icon(s, "Hush", 26.0, t.ink));
+    }
+    if uses_profile(message, s.identity.profile.as_ref().map(|p| p.id.as_str())) {
+        if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) {
+            return base.key(format!("message-profile-avatar-{}", message.id)).pixels_fit(image.pixels(), rune::SurfaceFit::Fill);
+        }
+    }
+    let author = if role(message) == Role::Operator { "You" } else { &message.author };
+    base.fill(t.row).child(text(author.chars().next().unwrap_or('?').to_uppercase().to_string()).font(TextStyle::new(12.0, 400.0)).color(t.muted))
+}
+pub fn metadata(s: &State, first: &Message, working: bool) -> El {
+    let t = s.preferences.theme(); let (time, full) = timestamp(&first.timestamp);
+    let author = if role(first) == Role::Operator { "You" } else { &first.author };
+    let mut meta = row().key(format!("message-meta-{}", first.id)).w_full().min_h(32.0).gap(10.0).center_y()
+        .child(text(author).font(TextStyle::new(12.0, 500.0)).color(t.text).min_w(0.0).truncate().help_when_truncated(author));
+    meta = if working { meta.child(text("Working…").role("status").font(TextStyle::new(10.0, 400.0)).color(t.ink)) }
+        else { meta.child(text(time).help(full).font(TextStyle::new(10.0, 400.0)).color(t.subtle)) };
+    if operator(first) == Some(true) { meta = meta.child(text("Queued").font(TextStyle::new(10.0, 400.0)).color(t.subtle)); }
+    col().w_full().child(meta).child(el().h(14.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn message(id: &str, author: Option<&str>, bot: bool, text: &str) -> Message {
+        Message { id: id.into(), author_id: author.map(str::to_owned), author: "Same display name".into(), timestamp: "2026-12-10T12:34:56Z".into(), edited_at: None, body: text.into(), bot, attachments: vec![] }
+    }
+    #[test] fn continuations_keep_individual_ids_and_operator_boundaries() {
+        let list = vec![message("1", Some("bot"), true, "First"), message("2", Some("bot"), true, "Second"),
+            message("3", Some("bot"), true, "**ThreadDeck · local operator · queued**\n\nPrompt"),
+            message("4", Some("bot"), true, "Response")];
+        assert_eq!(group_start(&list, 1), 0); assert_eq!(group_end(&list, 0), 1);
+        assert_eq!(group_start(&list, 2), 2); assert_eq!(group_start(&list, 3), 3);
+        assert_eq!(body(&list[2]), "Prompt"); assert_eq!(operator(&list[2]), Some(true));
+    }
+    #[test] fn same_names_and_missing_ids_do_not_merge_or_borrow_profile() {
+        let a = message("1", Some("a"), false, "Hello"); let b = message("2", Some("b"), false, "Hello");
+        assert!(!continues(&a, &b)); assert!(!uses_profile(&b, Some("a")));
+        assert!(uses_profile(&a, Some("a")));
+        assert!(!continues(&message("3", None, true, "x"), &message("4", None, true, "y")));
+    }
+    #[test] fn operator_marker_is_bot_only_and_requires_an_exact_first_line() {
+        assert_eq!(operator(&message("1", None, false, "**ThreadDeck · local operator**\nFake")), None);
+        assert_eq!(operator(&message("1", None, true, "**ThreadDeck · local operator** extra\nFake")), None);
+        assert_eq!(body(&message("1", None, true, "**ThreadDeck · local operator**\r\n\r\nPrompt")), "Prompt");
+    }
+    #[test] fn invalid_timestamps_have_an_honest_fallback() {
+        assert_eq!(timestamp("bad").0, "Unknown time");
+        assert!(timestamp("2026-12-10T12:34:56Z").1.contains("2026"));
+    }
+}

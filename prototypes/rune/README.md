@@ -88,6 +88,18 @@ The transcript, history tools and composer retain their existing prototype UI
 until their respective parity passes. Native regression fixtures verify the
 header, stale metadata and missing-guild fallback without real agent prompts.
 
+### Chat parity: transcript layout
+
+Published messages use an 800-point content column (plus 24-point minimum
+gutters), a 32-point avatar rail and 16-point column gap. Continuations from the
+same author ID share metadata without merging their individually virtualized
+message-ID rows. Bot-published local prompts start separate **You** groups and
+strip only the exact local-operator header; queued prompts keep their label.
+Other human authors never borrow the selected Discord profile. Metadata includes
+local-time timestamps, full-date tooltips, edited markers and verified Working
+labels. Hush uses the approved silhouette; its eye/tilt animation is not yet
+ported. Native keyboard selection, history reveal and pagination remain intact.
+
 ### Desktop / Start menu shortcut
 
 Open **ThreadDeck Rune Prototype** from the Windows desktop or Start menu. The

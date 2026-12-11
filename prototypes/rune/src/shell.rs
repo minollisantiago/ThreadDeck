@@ -17,6 +17,7 @@ impl Shell {
         icon!("Sun"); icon!("Moon"); icon!("Settings"); icon!("UserRound"); icon!("RefreshCw");
         icon!("ChevronDown"); icon!("ChevronRight"); icon!("Hash"); icon!("Ellipsis"); icon!("X"); icon!("Keyboard"); icon!("ExternalLink");
         icon!("Link"); icon!("Check");
+        icon!("Hush");
         self.cache = Some(cache);
     }
 }

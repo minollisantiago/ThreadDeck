@@ -7,6 +7,7 @@ mod attachments;
 mod appearance;
 mod identity;
 mod chat_header;
+mod transcript;
 mod shell;
 mod composer;
 mod navigation;
@@ -31,6 +32,7 @@ struct State {
     title: String,
     messages: Vec<Message>,
     status: String,
+    transcript_stale: bool,
     inventory: Latest<Result<Snapshot, String>>,
     history: Latest<(u64, Result<Update, String>)>,
     generation: u64,
@@ -115,6 +117,7 @@ fn open_thread(s: &mut State, session: Session) {
     s.thread = Some(id);
     s.title = session.title;
     s.messages.clear();
+    s.transcript_stale = true;
     s.cursor.clear();
     s.generation += 1;
     s.busy = false;
@@ -213,6 +216,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                         }
                     }
                     let (cursor, stale, count) = client::apply(&mut s.messages, update, s.paged || s.loading_older);
+                    s.transcript_stale = stale;
                     s.cursor = cursor;
                     s.live_changes += count;
                     if count > 0 && s.away && !s.replay_mode { s.changed_while_away = true; }
@@ -225,6 +229,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     s.status = status;
                 }
                 Err(error) => {
+                    s.transcript_stale = true;
                     changed |= s.status != error;
                     s.status = error;
                     s.next_poll = now + 3.0;
@@ -295,6 +300,7 @@ fn initial() -> State {
         messages: if stress { replay::stress_messages() } else { vec![] },
         status: if stress { "Synthetic dataset · no network requests · variable-height rows" }
             else { "Select a thread · existing backend only" }.into(),
+        transcript_stale: true,
         inventory: Latest::default(), history: Latest::default(), generation: 0,
         cursor: String::new(), busy: false, next_poll: 0.0, replay_mode, replay,
         away: false, changed_while_away: false, live_changes: 0,

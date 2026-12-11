@@ -31,6 +31,8 @@ pub struct Message {
     pub id: String,
     pub timestamp: String,
     pub author: String,
+    pub author_id: Option<String>,
+    pub edited_at: Option<String>,
     pub body: String,
     pub bot: bool,
     pub attachments: Vec<Attachment>,
@@ -118,6 +120,8 @@ fn message(value: &Value) -> Result<Message, String> {
         timestamp: value.get("timestamp").and_then(Value::as_str).unwrap_or("").into(),
         author: value.pointer("/author/global_name").and_then(Value::as_str)
             .or_else(|| value.pointer("/author/username").and_then(Value::as_str)).unwrap_or("Unknown").into(),
+        author_id: value.pointer("/author/id").and_then(Value::as_str).map(str::to_owned),
+        edited_at: value.get("edited_timestamp").and_then(Value::as_str).map(str::to_owned),
         body: if parts.is_empty() { "[Attachment or unsupported message]".into() } else { parts.join("\n\n") },
         bot: value.pointer("/author/bot").and_then(Value::as_bool).unwrap_or(false),
         attachments: serde_json::from_value(value.get("attachments").cloned().unwrap_or_else(|| serde_json::json!([]))).map_err(|e| e.to_string())?,

@@ -6,6 +6,7 @@ pub fn stress_messages() -> Vec<Message> {
     (0..1000).map(|i| Message {
         id: format!("stress-{i:04}"), timestamp: format!("{i:06}"), attachments: vec![],
         author: if i % 3 == 0 { "You" } else { "ThreadDeck" }.into(), bot: i % 3 != 0,
+        author_id: Some(if i % 3 == 0 { "fixture-human" } else { "fixture-assistant" }.into()), edited_at: None,
         body: if i % 5 == 0 {
             format!("## Message {i}\n\nVariable-height Markdown from the quiet lagoon.\n\n```rust\nfn message_{i}() {{\n    println!(\"history stays virtualized\");\n}}\n```\n\nOnly visible rows should be built.")
         } else { format!("Synthetic message {i}. Select and copy this text, resize the window, and scroll through the long conversation.\n\n{}", "A little more text to vary row height. ".repeat(i % 4 + 1)) },
@@ -27,9 +28,9 @@ pub struct Replay {
 impl Replay {
     pub fn new() -> Self {
         Self { messages: vec![
-            Message { id: "replay-user".into(), timestamp: "".into(), author: "You".into(), attachments: vec![],
+            Message { id: "replay-user".into(), timestamp: "".into(), author: "You".into(), author_id: None, edited_at: None, attachments: vec![],
                 body: "Can we keep the same care and clarity in a native client? Show me how Markdown and code behave while text arrives.".into(), bot: false },
-            Message { id: "replay-assistant".into(), timestamp: "".into(), author: "ThreadDeck".into(), body: "".into(), bot: true, attachments: vec![] },
+            Message { id: "replay-assistant".into(), timestamp: "".into(), author: "ThreadDeck".into(), author_id: None, edited_at: None, body: "".into(), bot: true, attachments: vec![] },
         ], delivered: 0, updates: 0, elapsed: 0.0, rate: 160, running: false, last_tick: None, credit: 0.0, epoch: 0 }
     }
 

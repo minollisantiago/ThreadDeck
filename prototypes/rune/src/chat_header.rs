@@ -63,6 +63,9 @@ fn context(s: &State) -> Option<(&str, &Session, bool)> {
     s.chat_header.selection.as_ref().filter(|c| c.session.thread_id.as_deref() == Some(thread))
         .map(|c| (c.project.as_str(), &c.session, false))
 }
+pub fn working(s: &State) -> bool {
+    !s.transcript_stale && context(s).is_some_and(|(_, session, verified)| verified && session.status == "working")
+}
 fn status_label(state: &str, verified: bool) -> (&'static str, &'static str) {
     if !verified { return ("Unknown", "unknown"); }
     match state {

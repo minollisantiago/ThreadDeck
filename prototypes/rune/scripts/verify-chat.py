@@ -37,6 +37,21 @@ def message(i):
                             {'id': IMAGE, 'filename': 'pixel.png', 'size': 70}] if i == 99 else []}
 
 
+def transcript_messages():
+    values = []
+    for i, (author_id, author, bot, content) in enumerate([
+        ('100000000000000001', 'Kimaki', True, '**ThreadDeck · local operator · queued**\n\nPlease refine the conversation layout.'),
+        ('100000000000000001', 'Kimaki', True, 'Messages now share a quiet avatar rail.'),
+        ('100000000000000001', 'Kimaki', True, 'Continuations keep their own stable message IDs.'),
+        ('100000000000000002', 'Another operator', False, 'My messages must not borrow your Discord avatar.'),
+    ]):
+        values.append({'id': mid(i), 'timestamp': '2026-12-10T12:34:56Z',
+                       'author': {'id': author_id, 'username': author, 'bot': bot},
+                       'content': content, 'attachments': [], 'components': [], 'embeds': [],
+                       'edited_timestamp': '2026-12-10T12:35:00Z' if i == 2 else None})
+    return values
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -68,7 +83,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.respond({'health': 'stale' if state['mode'] == 'stale-header' else 'connected',
                           'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
-                {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'idle', 'updatedAt': 2, 'responseAt': at},
+                {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] == 'transcript-working' else 'idle', 'updatedAt': 2, 'responseAt': at},
                 {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'updatedAt': 1, 'responseAt': at}]}]})
         elif path.path == '/api/chat/profile':
             self.respond({'profile': {'id': '219193146045628418', 'username': 'fixture.operator', 'displayName': 'Fixture Operator', 'avatarUrl': None}})
@@ -89,6 +104,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.respond(b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
+            if state['mode'].startswith('transcript'):
+                self.respond({'messages': transcript_messages()[:3] if state['mode'] == 'transcript-working' else transcript_messages(), 'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             older = 'before=' in path.query
             if older:
                 state['pages'] += 1
@@ -178,6 +196,24 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            for mode in ('dark', 'light'):
+                reset('transcript')
+                nodes, _ = capture(f'transcript-{mode}', [tap(.6, 'thread-0')] + ([tap(.9, 'theme-toggle')] if mode == 'light' else []), 2)
+                assert any(n.get('key') == f'message-meta-{mid(1)}' and 'rect' in n for n in nodes)
+                assert not any(n.get('key') == f'message-meta-{mid(2)}' for n in nodes)
+                assert any(n.get('key') == f'message-edited-{mid(2)}' for n in nodes)
+                assert any(n.get('text') == 'Queued' for n in nodes)
+                assert not any('**ThreadDeck · local operator' in n.get('text', '') for n in nodes)
+                assert any(n.get('key') == mid(2) and 'rect' in n for n in nodes)
+                shutil.copy2(root / f'transcript-{mode}/screen.png', directory / f'transcript-{mode}.png')
+                print(f'PASS: {mode} grouped transcript keeps message IDs, queued prompt and edited metadata.')
+
+            reset('transcript-working')
+            nodes, _ = capture('transcript-working', [tap(.6, 'thread-0')], 2)
+            assert any(n.get('text') == 'Working…' for n in nodes)
+            assert not any(n.get('key') == f'copy-{mid(2)}' for n in nodes)
+            print('PASS: latest working response uses verified status, not HTTP request activity.')
+
             reset()
             nodes, _ = capture('chat-header', [tap(.6, 'thread-0')], 2)
             assert any(n.get('key') == 'chat-title' and n.get('text') == 'Native composer fixture' for n in nodes)

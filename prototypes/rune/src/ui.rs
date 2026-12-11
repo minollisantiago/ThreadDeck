@@ -52,7 +52,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         if !s.navigation.status.is_empty() { header = header.child(text(s.navigation.status.clone()).key("find-status").role("status").font(font(10.0)).color(t.muted).w_full().wrap()); }
     }
     let messages = s.shown_messages();
-    let mut document = col().key("message-rows").w_full().max_w(900.0).gap(28.0).padding(28.0);
+    let mut document = col().key("message-rows").w_full().max_w(848.0).px(24.0).py(32.0);
     if !messages.is_empty() {
         document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref())
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
@@ -94,18 +94,15 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
 
 fn message_row(s: &State, index: usize) -> El {
     let t = s.preferences.theme(); let messages = s.shown_messages(); let message = &messages[index];
-    let id = message.id.clone(); let replay_mode = s.replay_mode;
+    let start = crate::transcript::group_start(messages, index);
+    let end = crate::transcript::group_end(messages, index);
+    let assistant = crate::transcript::role(message) == crate::transcript::Role::Assistant;
+    let working = assistant && end + 1 == messages.len() && if s.replay_mode { s.replay.running } else { crate::chat_header::working(s) };
     let matched = !s.replay_mode && s.navigation.target.as_deref() == Some(&message.id);
-    let mut content = col().w_full().gap(14.0).focus_selected(matched)
-        .child(row().w_full().gap(10.0).center_y()
-            .child(el().size(26.0, 26.0).radius(8.0).center().fill(t.row)
-                .child(text(if message.bot { "T" } else { "Y" }).font(font(12.0)).color(if message.bot { t.ink } else { t.text })))
-            .child(text(message.author.clone()).font(TextStyle::new(12.0, 600.0)).color(t.text).grow(1.0))
-            .child(button(t, format!("copy-{}", message.id), "Copy source", false, move |s, tx| {
-                let messages = if replay_mode { &s.replay.messages } else { &s.messages };
-                if let Some(message) = messages.iter().find(|message| message.id == id) { tx.copy(message.body.clone()); }
-            })));
-    if message.body.is_empty() {
+    let mut content = col().grow(1.0).min_w(0.0).gap(0.0).focus_selected(matched);
+    if index == start { content = content.child(crate::transcript::metadata(s, message, working)); }
+    let body = crate::transcript::body(message);
+    if body.is_empty() {
         content = content.child(text(if s.replay.running { "Receiving text…" } else { "Press Play to stream the workload." }).font(font(13.0)).color(t.muted));
     } else {
         let style = MarkdownStyle::neutral(s.preferences.mode == crate::appearance::Mode::Dark).text(t.text).muted(t.muted).link(t.ink)
@@ -117,7 +114,7 @@ fn message_row(s: &State, index: usize) -> El {
         let markdown = if replay_stream { Markdown::for_stream(StreamSourceKey::new(1, s.replay.epoch, message.body.len())) } else { Markdown::borrowed() };
         let streaming = if s.replay_mode { replay_stream && s.replay.running } else { index + 1 == messages.len() };
         content = content.child(markdown.selectable(true).streaming(streaming).streaming_motion(false).tasks_read_only().scroll_wide(true)
-            .render_str(&style, &message.body).key("markdown").w_full());
+            .render_str(&style, body).key("markdown").w_full());
     }
     for attachment in &message.attachments {
         let Some(thread) = &s.thread else { continue; };
@@ -128,8 +125,23 @@ fn message_row(s: &State, index: usize) -> El {
             .child(button(t, format!("attachment-{}", attachment.id), format!("Open attachment: {} · {} KiB", attachment.filename, attachment.size.div_ceil(1024)), false,
                 move |s, tx| { if let Err(e) = tx.open_url_then(&url, |s: &mut State, result, _| { if let Err(e) = result { s.composer.error = Some(e.to_string()); } }) { s.composer.error = Some(e.to_string()); } }));
     }
-    if !message.bot || matched { content = content.padding(20.0).radius(12.0).fill(t.row); }
-    if matched { content = content.border(2.0, t.ink); } content
+    if let Some(edited) = &message.edited_at {
+        content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle));
+    }
+    if index == end && assistant && !working {
+        let id = message.id.clone(); let replay_mode = s.replay_mode;
+        content = content.child(button(t, format!("copy-{}", message.id), "Copy response text", false, move |s, tx| {
+            let messages = if replay_mode { &s.replay.messages } else { &s.messages };
+            if let Some(index) = messages.iter().position(|m| m.id == id) {
+                let start = crate::transcript::group_start(messages, index);
+                tx.copy(messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n"));
+            }
+        }));
+    }
+    if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
+    row().w_full().gap(16.0).pb(if index == end { 36.0 } else { 8.0 })
+        .child(if index == start { crate::transcript::avatar(s, message) } else { el().w(32.0).a11y_hidden() })
+        .child(content)
 }
 
 fn composer_view(s: &State) -> El {
