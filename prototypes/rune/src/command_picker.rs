@@ -44,7 +44,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     } }
     if s.thread.is_some() && s.controls.supports("catalog") && !s.commands.loading && ((!s.commands.loaded && s.commands.error.is_none()) || now >= s.commands.next && s.commands.loaded) { refresh(s); }
     let candidate = s.thread.as_ref().and_then(|thread| s.composer.drafts.get(thread)).filter(|draft|
-        (s.composer.focused || s.commands.inline && s.commands.inline_focused) && !s.models.open && !s.preview.open && s.shell.popup.is_none() && s.controls.stop_thread.is_none()
+        (s.composer.focused || s.commands.inline && s.commands.inline_focused) && !s.models.open && !s.preview.open && !s.project_browser.open && s.shell.popup.is_none() && s.controls.stop_thread.is_none()
         && !s.replay_mode && s.controls.supports("catalog") && draft.text.anchor == draft.text.focus
         && draft.text.focus == draft.text.text.len() && inline_candidate(&draft.text.text, &s.commands.entries))
         .map(|draft| draft.text.text.clone());

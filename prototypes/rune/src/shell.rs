@@ -57,7 +57,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     s.shell.popup = None; tx.focus(trigger, true);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open { return false; }
+    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open { return false; }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.alt && !event.mods.cmd && !event.mods.shift {
         match event.key {
             rune::Key::Left => { crate::route_history::go(s, false, tx); return true; }
@@ -98,7 +98,8 @@ pub fn rail(s: &State) -> El {
             .child(icon_button(s, "rail-search", "Search published history", "SearchCode", false, |s, tx| {
                 history_search::activate(s, tx);
             }))
-            .child(crate::catch_up::trigger(s)))
+            .child(crate::catch_up::trigger(s))
+            .child(icon_button(s, "discover-projects", "Discover and register projects", "Folder", false, crate::project_browser::open)))
         .child(el().grow(1.0))
         .child(col().gap(14.0).items_center()
             .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },

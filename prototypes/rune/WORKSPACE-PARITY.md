@@ -1,0 +1,92 @@
+# Electron workspace audit for ThreadDeck Rust
+
+Source audit: 2026-12-11. Reference files were read from the current Electron
+checkout at `/home/santiago/projects/ThreadDeck`; that checkout was not modified.
+This inventory is not a replacement claim. Checked chat features do not imply
+workspace parity. All automated verification uses isolated synthetic backends.
+
+## Projects and conversations
+
+| Workflow | Electron contract and evidence | Rust state |
+| --- | --- | --- |
+| Discover folders | `src/chat/project-browser.tsx`, `server/projects.ts`, `shared/projects.ts`: backend-machine absolute paths, parent/locations, registered/repository labels, one-level browsing capped at 500, no hidden/dependency crawl. | Native virtual folder browser, explicit path, parent/locations and bounded listing implemented. |
+| Register a project | `POST /api/projects/register` with directory and optional known guild; backend canonicalizes paths, reuses existing registration, requires a guild when ambiguous and confirms the new channel. | Explicit confirmation, guild choice and acknowledgement. On uncertain completion, refresh via GET; no automatic repeated POST. Registration alone never starts an agent. |
+| Create a conversation | `src/components/project-create-button.tsx`, `src/chat/pane.tsx`, `shared/chat.ts`: select a registered project; the first explicit prompt submits `projectId` instead of `threadId`. Receipt carries the created thread/session. | **Remaining**: project-scoped durable draft, one-shot journal ownership and receipt-driven selection. Do not invent an empty thread or send a setup prompt. |
+| Rename | `src/components/rename-session-dialog.tsx`, `server/sessions.ts`, `shared/sessions.ts`: 1–100 character single-line title; `/api/sessions/:sessionId/rename`, not thread ID. Changes OpenCode and linked Discord title; errors can mean partial completion. | **Remaining**: preserve session IDs in inventory, explicit title dialog, uncertain outcome/recheck and `/rename` control routing without agent prompts. |
+| Navigation | Electron workspace and chat navigation preserve the selected conversation/search context. | Window-local bounded Back/Forward and restored title/history queries implemented; drafts are not navigation payloads. |
+
+Project registration must not silently become conversation creation. The current
+Rust project browser deliberately stops at confirmed registration until the
+project-scoped composer/receipt workflow is implemented.
+
+## Schedules
+
+Evidence: `server/schedules.ts`, `shared/schedules.ts`.
+
+- `schedules-v1` gates listing and mutations. `schedule-names-v1`/`namesSupported`
+  gates names; do not show unsupported edit controls.
+- GET `/api/schedules`; POST `/api/schedules` for create/edit/run/delete.
+- Every mutation has a UUID. Edit/run/delete carry the published revision hash.
+  GET `/api/schedules/operations/:uuid` reconciles uncertain completion.
+- Preserve cron/one-time kind, timezone, next execution, full instruction,
+  project/thread targets, agent/model, concurrency, execution/failure state,
+  pre-run metadata and editability. Running can start real work; tests must not
+  use the actual backend.
+- **Remaining**: entire native schedules surface and its durable operation
+  journal, including confirmation for Run/Delete and revision-conflict handling.
+
+## Proposals
+
+Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
+`server/proposals.ts`, `shared/proposals.ts`.
+
+- GET/POST `/api/proposals`: ingest, decide, launch, reconcile, resolve.
+- Keep inbox/progress/snoozed/done/dismissed states, evidence and rationale,
+  project association, revisions, reason and snooze metadata.
+- Launch requires explicit approach (plan/investigate/implement), prompt review,
+  fresh connected project inventory and a UUID. An interrupted launch is
+  reconciled, never automatically launched again.
+- **Remaining**: native proposal listing/details, decision flows and safe launch
+  reconciliation. Catch Up is not a substitute for Proposals.
+
+## Plugins and Calendar
+
+Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
+`src/plugins/manager.tsx`, `src/plugins/views.tsx`.
+
+- GET `/api/plugins` reports enabled/available/reason/timezone; POST sets the
+  enabled flag. Plugin operations use `/api/plugins/:id/:operation`.
+- Current first-party contribution is Calendar, backed by WeekTrace retained
+  activity/Git evidence. Disabled plugins retain saved reports. Availability
+  errors must remain visible. This host is not a third-party code sandbox.
+- **Remaining**: native plugin settings and the Calendar exploration/report
+  surface. No placeholder Calendar control or arbitrary plugin-code execution.
+
+## Settings and platform integration
+
+Evidence: `src/components/appearance-settings.tsx`,
+`src/components/notification-settings.tsx`, `shared/chat.ts`,
+`src/chat/html-preview.tsx`, `src/chat/slash-picker.tsx`.
+
+- Rust already persists independent dark/light backgrounds, accent, identity,
+  grouping/filter/sidebar preferences. Source-level comparisons remain required
+  for narrow/focus/error/hover/motion states and platform/locale formatting.
+- Electron desktop notification preferences are IPC, not a discovered HTTP API:
+  pause, completion/attention alerts, sounds and close-to-tray. Native equivalents
+  remain unimplemented; never alter Electron's settings to simulate parity.
+- Composer controls still need optional expanded-editor Vim and actual native
+  recording/playback. Transcription requires `audio-prompt` and a file marked
+  `audioPrompt`; a plain file upload is not transcription parity.
+- HTML is currently inert source in Rust. Electron safe mode uses an opaque
+  sandboxed iframe, sanitization and a network-denying CSP. Native rendered HTML
+  still needs a real isolation boundary; do not load attachment scripts into the
+  application process or a privileged browser origin.
+- Automatic inline slash suggestions are implemented alongside the explicit
+  picker. Only explicit Send/Queue/Apply actions can dispatch work.
+
+## Acceptance still outstanding
+
+No Electron replacement until all supported workspace surfaces above are
+implemented, visual/platform comparisons are recorded, and a human validates an
+actual coding conversation (Send/Queue/attachments). No real agent prompts are
+permitted in automated tests, including schedule runs and proposal launches.

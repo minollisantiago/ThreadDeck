@@ -18,6 +18,7 @@ mod session_controls;
 mod model_picker;
 mod command_picker;
 mod pins;
+mod project_browser;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -89,6 +90,7 @@ struct State {
     models: model_picker::Picker,
     commands: command_picker::Picker,
     pins: pins::Pins,
+    project_browser: project_browser::Browser,
     detached: bool, pending_thread: Option<Session>,
     windows: HashMap<String, rune::WindowHandle>,
 }
@@ -329,6 +331,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= session_controls::poll(s, now, tx);
     changed |= model_picker::poll(s);
     changed |= command_picker::poll(s, now);
+    changed |= project_browser::poll(s);
     changed
 }
 
@@ -385,6 +388,7 @@ fn initial() -> State {
         models: model_picker::Picker::new(),
         commands: command_picker::Picker::new(),
         pins: pins::Pins::new(demo),
+        project_browser: project_browser::Browser::new(),
         detached: false, pending_thread: None, windows: HashMap::new(),
     }
 }
@@ -406,6 +410,7 @@ fn application(detached: bool) -> App<State> {
         s.catch_up.worker.set_waker(waker.clone()); s.catch_up.persist.set_waker(waker.clone());
         s.controls.info_worker.set_waker(waker.clone()); s.controls.abort_worker.set_waker(waker.clone());
         s.models.worker.set_waker(waker.clone());
+        s.project_browser.worker.set_waker(waker.clone());
         s.commands.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());

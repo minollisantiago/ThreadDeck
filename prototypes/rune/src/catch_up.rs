@@ -118,7 +118,7 @@ fn request(s: &mut State, entry: Entry, retry: bool) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.catch_up.disabled { return false; } let mut changed = false;
-    if s.window_focused && s.controls.supports("history") && s.chat_header.connected() && !s.catch_up.visible && !s.composer.expanded && !s.preview.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
+    if s.window_focused && s.controls.supports("history") && s.chat_header.connected() && !s.catch_up.visible && !s.composer.expanded && !s.preview.open && !s.project_browser.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
         && s.messages.iter().any(|m| transcript::role(m) == transcript::Role::Assistant) {
         if let Some(session) = s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.thread_id == s.thread) {
             if let Some(thread) = &s.thread { let at = session.response_at.unwrap_or(0); let seen = s.seen.entry(thread.clone()).or_default(); if at > *seen { *seen = at; changed = true; } }

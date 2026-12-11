@@ -39,8 +39,13 @@ drafts/windows as part of a rename.
 
 ## Remaining Electron workspace audit
 
+- [x] Source/endpoint inventory in `WORKSPACE-PARITY.md`, including explicit
+      unsupported/native-platform gaps; not a workspace implementation claim.
+- [x] Native backend-folder discovery and confirmed project registration;
+      registration never sends a prompt, uncertain completion uses read-only checks.
 - [ ] Audit thread/project creation, project discovery and rename against the
-      current Electron client; bring over the supported workflows.
+      current Electron client; finish project-scoped conversation creation and
+      acknowledged rename workflows (discovery/registration now implemented).
 - [ ] Audit schedules, proposals, plugins and settings surfaces before calling
       this a complete Electron replacement. Do not silently narrow parity to chat.
 

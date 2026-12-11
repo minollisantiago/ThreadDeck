@@ -17,7 +17,7 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if let Some(thread) = &s.thread { tx.focus(format!("composer-{thread}"), true); }
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.thread.is_none() || s.demo || s.replay_mode || s.preview.open || s.shell.popup.is_some() { return false; }
+    if s.thread.is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.shell.popup.is_some() { return false; }
     let p = matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("p")) || matches!(event.key, rune::Key::Command('p'));
     if event.mods.cmd && !event.mods.shift && p { s.composer.editor_prefix = Some(std::time::Instant::now()); return true; }
     if let Some(at) = s.composer.editor_prefix.take() {

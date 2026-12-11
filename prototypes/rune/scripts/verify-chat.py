@@ -103,6 +103,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                           'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
                 {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] in ('transcript-working', 'stop-working', 'stop-unsupported') else 'idle', 'updatedAt': 2, 'responseAt': at},
                 {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'updatedAt': 1, 'responseAt': at}]}]})
+        elif path.path == '/api/projects/browse':
+            directory = urllib.parse.parse_qs(path.query).get('directory', ['/srv/projects'])[0] or '/srv/projects'
+            state.setdefault('project_browses', []).append(directory)
+            registered = {'id': '100000000000000777', 'name': 'new-repo', 'sessions': []} if state.get('project_registered') and directory == '/srv/projects/new-repo' else None
+            self.respond({'directory': directory, 'parent': '/srv/projects' if directory != '/srv/projects' else '/srv',
+                'entries': [{'name': 'new-repo', 'directory': '/srv/projects/new-repo', 'repository': True, 'registered': registered}] if directory == '/srv/projects' else [],
+                'registered': registered, 'locations': ['/srv/projects'], 'guilds': ['100000000000000999']})
         elif path.path == '/api/chat/info':
             if state['mode'] == 'info-error':
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
@@ -204,7 +211,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path.startswith('/api/chat/files?'):
+        if self.path == '/api/projects/register':
+            state.setdefault('project_registrations', []).append(json.loads(body))
+            state['project_registered'] = True
+            if state['mode'] == 'project-uncertain':
+                self.respond({'error': 'Synthetic lost registration acknowledgement'}, 503)
+            else:
+                self.respond({'id': '100000000000000777', 'name': 'new-repo', 'sessions': []})
+        elif self.path.startswith('/api/chat/files?'):
             state['uploads'].append(body if body.startswith(b'\x89PNG') else body.decode())
             self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
         elif self.path == '/api/chat/submit':
@@ -287,6 +301,31 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            nodes, _ = capture('project-discover', [tap(.6, 'discover-projects'), tap(1.2, 'project-folder-0')], 2.1)
+            assert state['project_browses'] == ['/srv/projects', '/srv/projects/new-repo']
+            assert any(n.get('key') == 'project-register' and 'rect' in n for n in nodes)
+            assert not state.get('project_registrations') and not state['submits']
+            print('PASS: project discovery browses backend-machine folders without registering or starting an agent.')
+
+            reset()
+            project_events = [tap(.6, 'discover-projects'), tap(1.2, 'project-folder-0'), tap(1.8, 'project-register')]
+            nodes, _ = capture('project-register-cancel', project_events + [tap(2.4, 'project-register-cancel')], 3)
+            assert not state.get('project_registrations') and not state['submits']
+            print('PASS: cancelling explicit project registration leaves the backend unchanged.')
+
+            reset()
+            nodes, _ = capture('project-register-confirm', project_events + [tap(2.4, 'project-register-confirm')], 3.3)
+            assert state['project_registrations'] == [{'directory': '/srv/projects/new-repo', 'guild': '100000000000000999'}]
+            assert any(n.get('key') == 'project-registered' and 'new-repo' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: confirmed registration calls the real project endpoint once, refreshes inventory and starts no agent.')
+
+            reset('project-uncertain')
+            nodes, _ = capture('project-register-reconcile', project_events + [tap(2.4, 'project-register-confirm'), tap(3.1, 'project-browse')], 4)
+            assert len(state['project_registrations']) == 1
+            assert any(n.get('key') == 'project-registered' for n in nodes) and not state['submits']
+            print('PASS: uncertain project registration is checked with read-only browsing, never automatically repeated.')
+
             reset('catalog')
             nodes, _ = capture('inline-slash-open', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/rev')], 2)
             assert any(n.get('key') == 'inline-slash-picker' and 'rect' in n for n in nodes)
