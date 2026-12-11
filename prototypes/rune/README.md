@@ -13,6 +13,12 @@ revision checks, caret/selection and attachment metadata. Restored attachments
 require reattaching before sending, matching Electron's safe restart behavior. The pinned
 framework is pre-release. Offline demo/stress modes never send requests.
 
+Drop files on the composer or paste a clipboard image while editing to stage
+attachments. All three entry points (picker, drop, paste) share the ten-file,
+10 MiB-per-file limit, background uploads and originating-thread draft. Image
+bytes upload directly from memory; no temporary screenshot files are written.
+Ordinary text paste retains native selection/undo behavior. Staging never sends.
+
 ## Catch Up
 
 The native Pending review workspace follows Electron's project grouping, latest

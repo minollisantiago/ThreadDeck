@@ -10,6 +10,7 @@ fn available() -> bool { true }
 pub struct File { pub id: String, pub name: String, #[serde(default = "available")] pub available: bool }
 #[derive(Default)]
 pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
+enum Upload { Path(PathBuf), Image(rune::ClipboardImage) }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Outgoing {
     pub id: String, pub thread: String, pub text: String, pub files: Vec<File>, pub delivery: String,
@@ -33,6 +34,7 @@ pub struct Composer {
     pub worker: Latest<(String, Result<Value, String>)>,
     pub uploads: Latest<(String, Vec<Result<File, String>>)>,
     pub uploading: bool, busy: bool, next_check: f64, next_operation: usize,
+    pub dragging: bool,
     journal: PathBuf,
     journal_error: bool,
 }
@@ -65,7 +67,7 @@ impl Composer {
         let journal_error = error.is_some();
         Self { focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
             drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
-            uploading: false, busy: false, next_check: 0.0, next_operation: 0, journal }
+            uploading: false, dragging: false, busy: false, next_check: 0.0, next_operation: 0, journal }
     }
     pub fn blocked(&self, thread: &str) -> bool {
         self.journal_error || self.busy || self.uploading || self.outgoing.iter().any(|o| o.thread == thread && !o.terminal())
@@ -201,20 +203,40 @@ pub fn attach(s: &mut State, tx: &mut Tx) {
     tx.open_files(options, move |s: &mut State, result, _| {
         match result {
             Ok(Some(paths)) => {
-                if s.composer.uploading { return; }
-                if paths.len() + s.composer.drafts.entry(thread.clone()).or_default().files.len() > 10 {
-                    s.composer.error = Some("Attach at most 10 files.".into()); return;
-                }
-                s.composer.uploading = true; s.composer.error = None;
-                s.composer.uploads.request((s.port, thread.clone(), paths), |(port, thread, paths)| {
-                    let files = paths.into_iter().map(|p| client::upload(port, &p)
-                        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))).collect();
-                    (thread, files)
-                });
+                stage(s, &thread, paths.into_iter().map(Upload::Path).collect());
             }
             Ok(None) => {}, Err(e) => s.composer.error = Some(e.to_string()),
         }
     });
+}
+
+pub fn can_attach(s: &State) -> bool {
+    !s.demo && !s.replay_mode && s.controls.supports("files") && !s.transcript_stale && !s.composer.uploading && !s.composer.journal_error
+        && s.thread.as_ref().is_some_and(|thread| s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
+}
+fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
+    if uploads.is_empty() { return; }
+    if s.composer.uploading { s.composer.error = Some("Files are still uploading. Try again when they finish.".into()); return; }
+    if !s.controls.supports("files") || s.transcript_stale || s.draft_store.problem(thread).is_some() || s.composer.journal_error || s.demo || s.replay_mode {
+        s.composer.error = Some("Reconnect and resolve draft errors before attaching files.".into()); return;
+    }
+    if uploads.len() + s.composer.drafts.entry(thread.into()).or_default().files.len() > 10 { s.composer.error = Some("Attach at most 10 files.".into()); return; }
+    s.composer.uploading = true; s.composer.error = None;
+    s.composer.uploads.request((s.port, thread.to_owned(), uploads), |(port, thread, uploads)| {
+        let files = uploads.into_iter().map(|upload| {
+            let value = match upload { Upload::Path(path) => client::upload(port, &path), Upload::Image(image) => client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png()) };
+            value.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+        }).collect(); (thread, files)
+    });
+}
+pub fn drop_files(s: &mut State, files: &[PathBuf], _: &mut Tx) {
+    s.composer.dragging = false;
+    if let Some(thread) = s.thread.clone() { stage(s, &thread, files.iter().cloned().map(Upload::Path).collect()); }
+}
+pub fn paste_image(s: &mut State, content: &rune::ClipboardContent, _: &mut Tx) -> bool {
+    let Some(image) = content.image() else { return false; };
+    if let Some(thread) = s.thread.clone() { stage(s, &thread, vec![Upload::Image(image.clone())]); }
+    true // Image paste never inserts an accompanying clipboard caption as prompt text.
 }
 
 pub fn restore(s: &mut State, id: &str) {

@@ -69,11 +69,17 @@ pub fn upload(port: u16, path: &std::path::Path) -> Result<Value, String> {
     let mut bytes = Vec::new();
     file.take(10 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() > 10 * 1024 * 1024 { return Err("Files must be at most 10 MiB".into()); }
+    upload_bytes(port, name, &bytes)
+}
+
+pub fn upload_bytes(port: u16, name: &str, bytes: &[u8]) -> Result<Value, String> {
+    if name.is_empty() || name.chars().count() > 200 { return Err("Invalid attachment filename".into()); }
+    if bytes.len() > 10 * 1024 * 1024 { return Err("Files must be at most 10 MiB".into()); }
     let config = ureq::Agent::config_builder().max_redirects(0)
         .timeout_global(Some(Duration::from_secs(40))).http_status_as_error(false).build();
     let mut response = ureq::Agent::new_with_config(config)
         .post(format!("http://127.0.0.1:{port}/api/chat/files?name={}", percent_encode(name.as_bytes(), NON_ALPHANUMERIC)))
-        .header("Content-Type", "application/octet-stream").send(bytes.as_slice()).map_err(|e| e.to_string())?;
+        .header("Content-Type", "application/octet-stream").send(bytes).map_err(|e| e.to_string())?;
     let status = response.status();
     let value: Value = response.body_mut().read_json().map_err(|e| e.to_string())?;
     if !status.is_success() { return Err(value["error"].as_str().unwrap_or("Upload failed").into()); }

@@ -76,7 +76,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
       the draft and measured conversation reading position.
 - [x] Private persistent drafts, caret/selection, restored-file warnings and
       cross-window revision conflicts with explicit Reload / Keep controls.
-- [ ] Drag/drop and clipboard images; audio recording/playback/prompt controls.
+- [x] Native drag/drop files and clipboard-image paste, bounded uploads and
+      ordinary text-paste preservation.
+- [ ] Audio recording/playback/prompt controls.
 - [ ] Safe rendered HTML preview, pinning, detached windows and Vim mode.
 
 ## 8. Verification

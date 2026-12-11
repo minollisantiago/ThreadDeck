@@ -190,7 +190,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
         if self.path.startswith('/api/chat/files?'):
-            state['uploads'].append(body.decode())
+            state['uploads'].append(body if body.startswith(b'\x89PNG') else body.decode())
             self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
         elif self.path == '/api/chat/submit':
             value = json.loads(body)
@@ -271,6 +271,36 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            dropped = root / 'drop-fixture.txt'
+            dropped.write_text('Dropped file contents')
+            drop_win = win + '\\drop-fixture.txt'
+            pasted = root / 'paste-fixture.png'
+            shutil.copy2(ROOT / 'assets/icons/Check.png', pasted)
+            paste_win = win + '\\paste-fixture.png'
+
+            reset()
+            nodes, _ = capture('file-drop', [tap(.6, 'thread-0'), {'t': 1.0, 'drop_files': {'paths': [drop_win], 'key': 'composer-box', 'hover': .3}}], 3)
+            assert state['uploads'] == ['Dropped file contents'] and not state['submits']
+            assert any(n.get('text') == 'upload.txt' for n in nodes)
+            print('PASS: native file drops stage attachments without sending a prompt.')
+
+            reset()
+            nodes, _ = capture('image-paste', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                {'t': 1.1, 'paste': {'png': paste_win, 'text': 'Do not insert this image caption'}}], 3)
+            assert state['uploads'] == [pasted.read_bytes()] and not state['submits']
+            assert not any(n.get('text') == 'Do not insert this image caption' for n in nodes)
+            print('PASS: clipboard images upload their PNG bytes without leaking accompanying captions into the prompt.')
+
+            reset()
+            nodes, _ = capture('plain-paste', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), {'t': 1.1, 'paste': 'Plain café text'}], 2.5)
+            assert not state['uploads'] and not state['submits'] and any(n.get('text') == 'Plain café text' for n in nodes)
+            print('PASS: ordinary text paste keeps native editor behavior and never triggers an upload.')
+
+            reset()
+            nodes, _ = capture('drop-count-limit', [tap(.6, 'thread-0'), {'t': 1.0, 'drop_files': {'paths': [drop_win] * 11, 'key': 'composer-box'}}], 2.5)
+            assert not state['uploads'] and not state['submits'] and any('Attach at most 10 files' in n.get('text', '') for n in nodes)
+            print('PASS: dropped files share the existing ten-attachment safety limit.')
+
             reset('catalog')
             nodes, _ = capture('command-picker', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep these arguments'),
                 tap(1.5, 'command-picker'), tap(1.8, 'command-query'), typing(1.9, 'review'), tap(2.4, 'command-option-1')], 3.2)

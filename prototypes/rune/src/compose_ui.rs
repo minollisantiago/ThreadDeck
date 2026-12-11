@@ -59,7 +59,9 @@ pub fn view(s: &State) -> El {
     if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     let mut editor = col().key("composer-box").w_full().radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
-        .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused);
+        .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused)
+        .on_drop_files(composer::drop_files).accepts_files({ let enabled = composer::can_attach(s); move |_| enabled })
+        .on_drop_hover(|s: &mut State, over, _| s.composer.dragging = over);
     if s.composer.expanded { editor = editor.grow(1.0).min_h(0.0); }
     if crate::chat_header::working(s) {
         editor = editor.child(text("● ● ●  Agent is working…").key("composer-activity").role("status").font(font(10.0)).color(t.ink).px(19.0).pt(14.0));
@@ -69,6 +71,7 @@ pub fn view(s: &State) -> El {
         let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
             .placeholder("Ask anything, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
             .return_inserts_newline(true)
+            .on_input_paste_handler(rune::InputPasteHandler::new(composer::paste_image))
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
             .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
                 if input_key(s, event, tx) { return true; }
@@ -89,7 +92,7 @@ pub fn view(s: &State) -> El {
         if !draft.files.is_empty() { editor = editor.child(files); }
     }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
-        .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(s.composer.uploading || !s.controls.supports("files") || draft.is_some_and(|d| d.files.len() >= 10)));
+        .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(!composer::can_attach(s)));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     tools = tools.child(crate::model_picker::toolbar(s));
     tools = tools.child(crate::command_picker::toolbar(s));
@@ -98,7 +101,13 @@ pub fn view(s: &State) -> El {
         .child(icon_button(s, "toggle-composer", if s.composer.expanded { "Restore compact composer · Ctrl P, P" } else { "Expand composer · Ctrl P, P" }, if s.composer.expanded { "Minimize2" } else { "Expand" }, false, toggle))
         .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long || !s.controls.supports("queue")))
         .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
-    panel = panel.child(editor.child(tools));
+    editor = editor.child(tools);
+    if s.composer.dragging {
+        editor = editor.child(col().key("file-drop-hint").absolute(0.0, 0.0).w_full().h_full().center().gap(8.0).radius(15.0).fill(t.surface).border(1.0, t.accent).a11y_hidden()
+            .child(shell::icon(s, "Paperclip", 22.0, t.ink)).child(text("Drop files to attach").font(TextStyle::new(13.0, 500.0)).color(t.text))
+            .child(text("Up to 10 files · 10 MiB each").font(font(11.0)).color(t.muted)));
+    }
+    panel = panel.child(editor);
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
         else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
         else if s.transcript_stale { "History unavailable or stale · reconnect before sending".into() }

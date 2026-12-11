@@ -133,6 +133,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let id = id.clone();
     if !s.composer.drafts.contains_key(&id) { let draft = s.draft_store.load(&id); s.composer.drafts.insert(id.clone(), draft); }
     s.composer.expanded = false; s.composer.editor_anchor = None; s.composer.editor_prefix = None;
+    s.composer.dragging = false;
     s.controls.stop_thread = None; s.controls.status = None;
     s.models.open = false;
     s.commands.open = false;
