@@ -8,6 +8,7 @@ use rune::{Beat, El, Sequence, TextStyle, col, el, row, text};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Role { Operator, Assistant, User }
 pub fn operator(message: &Message) -> Option<bool> {
+    if message.rich.from_published { return message.rich.operator; }
     if !message.bot { return None; }
     let line = message.body.lines().next()?;
     match line {

@@ -123,6 +123,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let response_at = session.response_at.unwrap_or(0);
     s.seen.entry(id.clone()).and_modify(|seen| *seen = (*seen).max(response_at)).or_insert(response_at);
     s.composer.drafts.entry(id.clone()).or_default();
+    s.composer.expanded = false; s.composer.editor_anchor = None; s.composer.editor_prefix = None;
     s.navigation = navigation::Navigation::default();
     s.clipboard = Default::default();
     s.preview.close();

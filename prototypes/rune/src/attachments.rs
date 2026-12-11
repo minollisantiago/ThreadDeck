@@ -73,7 +73,7 @@ impl Downloads {
     pub fn poll(&mut self) -> bool {
         if let Some(result) = self.worker.take() {
             self.busy = false;
-            match result { Ok(name) => self.status = Some(format!("Saved {name}")), Err(error) => self.error = Some(error) }
+            match result { Ok(name) => self.status = Some(format!("Saved {name}")), Err(error) => { self.status = None; self.error = Some(error); } }
             return true;
         } false
     }

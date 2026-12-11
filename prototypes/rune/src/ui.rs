@@ -86,8 +86,11 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .child(text(metrics).key("workload-metrics").font(font(10.0)).color(t.muted).w_full().wrap());
     }
     let chrome_motion = Curve::tween(0.26, Easing::cubic(0.22, 1.0, 0.36, 1.0));
+    let expanded = s.composer.expanded && !s.replay_mode;
+    let composer = col().w_full().items_center().child(crate::compose_ui::view(s));
     let conversation = col().key("conversation-pane").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(crate::chat_header::view(s)).child(header).child(transcript).child(el().w_full().items_center().child(crate::compose_ui::view(s)))
+        .child(crate::chat_header::view(s)).child(if expanded { el() } else { header }).child(if expanded { el() } else { transcript })
+        .child(if expanded { composer.grow(1.0).min_h(0.0) } else { composer })
         .child(if s.preferences.diagnostics { footer } else { el() });
     // Keep the fixed-width browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.

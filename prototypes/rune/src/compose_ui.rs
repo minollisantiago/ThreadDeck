@@ -2,6 +2,29 @@
 use crate::{State, appearance, client::Message, composer, shell};
 use rune::{El, ScrollSpec, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.8) }
+pub fn toggle(s: &mut State, tx: &mut Tx) {
+    if s.thread.is_none() || s.demo || s.replay_mode { return; }
+    s.composer.editor_prefix = None;
+    s.composer.expanded = !s.composer.expanded;
+    if s.composer.expanded {
+        s.composer.editor_away = s.away; let generation = s.generation;
+        tx.read_anchor("message-rows", move |s: &mut State, anchor, _| { if generation == s.generation && s.composer.expanded { s.composer.editor_anchor = anchor; } });
+    } else {
+        s.away = s.composer.editor_away;
+        if s.away && let Some((key, offset)) = s.composer.editor_anchor.take().filter(|(key, _)| s.messages.iter().any(|m| &m.id == key)) { tx.scroll_key_to(key, offset); }
+        else { tx.scroll_to_bottom(s.viewport_key()); }
+    }
+    if let Some(thread) = &s.thread { tx.focus(format!("composer-{thread}"), true); }
+}
+pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.thread.is_none() || s.demo || s.replay_mode || s.preview.open || s.shell.popup.is_some() { return false; }
+    let p = matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("p")) || matches!(event.key, rune::Key::Command('p'));
+    if event.mods.cmd && !event.mods.shift && p { s.composer.editor_prefix = Some(std::time::Instant::now()); return true; }
+    if let Some(at) = s.composer.editor_prefix.take() {
+        if !event.mods.alt && p && at.elapsed() < std::time::Duration::from_secs(2) { toggle(s, tx); return true; }
+    }
+    false
+}
 fn icon_button(s: &State, key: &str, label: &str, icon: &str, active: bool, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
     el().key(key).role("button").label(label).help(label).focusable(true).size(34.0, 34.0).center().radius(8.0)
@@ -16,12 +39,18 @@ pub fn view(s: &State) -> El {
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
     let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(34.0).pb(14.0).gap(10.0);
+    if s.composer.expanded {
+        panel = panel.max_w(f32::MAX).grow(1.0).min_h(0.0).h_full().label("Expanded prompt editor")
+            .child(el().key("restore-compact-composer").role("button").label("Back to chat").focusable(true).min_h(36.0).focus_ring(2.0, 2.0, t.ink)
+                .child(text("Back to chat · Ctrl P, P").font(font(11.0)).color(t.ink)).on_press(toggle));
+    }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if let Some(error) = &s.downloads.error { panel = panel.child(text(error.clone()).key("download-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     let mut editor = col().key("composer-box").w_full().radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
         .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused);
+    if s.composer.expanded { editor = editor.grow(1.0).min_h(0.0); }
     if crate::chat_header::working(s) {
         editor = editor.child(text("● ● ●  Agent is working…").key("composer-activity").role("status").font(font(10.0)).color(t.ink).px(19.0).pt(14.0));
     }
@@ -29,12 +58,14 @@ pub fn view(s: &State) -> El {
         let draft_thread = thread.clone();
         let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
             .placeholder("Ask anything, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
-            .focus_ring(1.0, -1.0, appearance::mix(t.accent, t.rule, 0.35)).return_inserts_newline(true)
+            .return_inserts_newline(true)
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
-            .on_input_key(|s: &mut State, event: &rune::KeyEvent, _| {
+            .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
+                if input_key(s, event, tx) { return true; }
                 if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; } false
             });
-        editor = editor.child(auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0));
+        editor = editor.child(if s.composer.expanded { auto_grow(field, 1, 100_000).key("composer-grow").grow(1.0).min_h(0.0).max_h(f32::MAX) }
+            else { auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0) });
         let mut files = col().w_full().px(19.0).gap(8.0).max_h(140.0).scroll(ScrollSpec::default());
         for file in &draft.files {
             let id = file.id.clone(); let thread = thread.clone();
@@ -51,6 +82,7 @@ pub fn view(s: &State) -> El {
         .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(s.composer.uploading || draft.is_some_and(|d| d.files.len() >= 10)));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     tools = tools.child(el().grow(1.0))
+        .child(icon_button(s, "toggle-composer", if s.composer.expanded { "Restore compact composer · Ctrl P, P" } else { "Expand composer · Ctrl P, P" }, if s.composer.expanded { "Minimize2" } else { "Expand" }, false, toggle))
         .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long))
         .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
     panel = panel.child(editor.child(tools));
@@ -71,7 +103,7 @@ pub fn outgoing(s: &State) -> El {
             .child(row().w_full().min_h(32.0).gap(10.0).center_y()
                 .child(text("You").font(TextStyle::new(12.0, 500.0)).color(t.text))
                 .child(text(format!("{state} · {}", item.state)).key(format!("delivery-{}", item.id)).role("status").font(font(10.0)).color(if item.state == "failed" || item.state == "unknown" { t.danger } else { t.subtle })))
-            .child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(text(item.text.clone()).selectable(true).font(font(14.0)).color(t.muted).w_full().wrap()));
+            .child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(crate::rich_text::fragment(s, &format!("outgoing-{}", item.id), &item.text, false)));
         for file in &item.files { body = body.child(text(format!("Attached: {}", file.name)).font(font(11.0)).color(t.muted).w_full().wrap()); }
         if let Some(error) = &item.error { body = body.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
         if item.state == "failed" {

@@ -51,7 +51,7 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Attachment, Send, explicit Queue and keyboard shortcuts.
 - [x] Upload/limit feedback and outgoing prompts in transcript delivery states.
 - [x] One-shot IDs, uncertain-delivery lock, journal and non-destructive restore.
-- [ ] Native outgoing Markdown rendering (currently selectable plain text).
+- [x] Native outgoing Markdown rendering with selectable source-preserving text.
 
 ## 6. Conversation states and reading
 
@@ -68,7 +68,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 ## 7. Later functional parity
 
 - [ ] Stop with confirmation; model/thinking picker; command/skill picker.
-- [ ] Expanded editor; persistent drafts and cross-window conflicts.
+- [x] Expanded native editor and Back to chat / Ctrl P, P transitions, preserving
+      the draft and measured conversation reading position.
+- [ ] Persistent drafts and cross-window conflicts.
 - [ ] Drag/drop and clipboard images; audio recording/playback/prompt controls.
 - [ ] Safe rendered HTML preview, pinning, detached windows and Vim mode.
 

@@ -139,8 +139,10 @@ The composer uses the source's 930-point maximum width, 34-point gutters,
 62 to 180 points, then scrolls internally. Staged files stay inside the box and
 outgoing delivery receipts now appear as **You** messages in the transcript.
 Send and explicit Queue remain separate native actions with their existing
-keyboard shortcuts; no model, Stop, slash picker or expand button is shown until
-the corresponding workflow is implemented. Delivery journaling, duplicate-send
+keyboard shortcuts. Expand / Back to chat and Ctrl P, P switch to a full-pane
+native editor without losing the draft, caret or measured reading position.
+Outgoing prompts use native Markdown rendering. No model, Stop or slash picker
+button is shown until the corresponding workflow is implemented. Delivery journaling, duplicate-send
 blocking and restore-without-resend behavior are unchanged.
 
 ### Chat parity: conversation states

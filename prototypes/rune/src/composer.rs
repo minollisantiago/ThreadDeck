@@ -26,6 +26,8 @@ struct Receipt {
 }
 pub struct Composer {
     pub focused: bool,
+    pub expanded: bool, pub editor_anchor: Option<(String, f32)>, pub editor_away: bool,
+    pub editor_prefix: Option<std::time::Instant>,
     pub drafts: HashMap<String, Draft>, pub outgoing: Vec<Outgoing>, pub error: Option<String>,
     pub worker: Latest<(String, Result<Value, String>)>,
     pub uploads: Latest<(String, Vec<Result<File, String>>)>,
@@ -59,7 +61,8 @@ impl Composer {
             }
         }
         let journal_error = error.is_some();
-        Self { focused: false, drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
+        Self { focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
+            drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
             uploading: false, busy: false, next_check: 0.0, next_operation: 0, journal }
     }
     pub fn blocked(&self, thread: &str) -> bool {

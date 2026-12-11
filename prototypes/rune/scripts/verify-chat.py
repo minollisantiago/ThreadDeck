@@ -52,6 +52,18 @@ def transcript_messages():
     return values
 
 
+def component_messages():
+    messages = [transcript_messages()[1]]
+    messages[0]['content'] = ''
+    messages[0]['components'] = [{'type': 17, 'accent_color': 0x88c1f2, 'components': [
+        {'type': 10, 'content': '### A published container\n\nNested **Markdown** stays selectable.'},
+        {'type': 14}, {'type': 2, 'label': 'Approve in Discord'}]}]
+    messages[0]['embeds'] = [{'title': 'ThreadDeck reference', 'url': 'https://example.com',
+        'description': 'A cached preview with native layout.', 'fields': [{'name': 'Status', 'value': 'Published'}],
+        'image': {'url': 'https://tracking.example/private-image.png'}}]
+    return messages
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -117,14 +129,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     messages = [transcript_messages()[1]]
                     messages[0]['content'] = '## Native Markdown\n\n**Readable text** with `inline code` and a [safe link](https://example.com).\n\n```rust\nfn main() {\n    println!("ThreadDeck");\n}\n```\n\n> A quiet accent quote.\n\n| Feature | State |\n| --- | --- |\n| Tables | Ready |'
                 if state['mode'] == 'transcript-components':
-                    messages = [transcript_messages()[1]]
-                    messages[0]['content'] = ''
-                    messages[0]['components'] = [{'type': 17, 'accent_color': 0x88c1f2, 'components': [
-                        {'type': 10, 'content': '### A published container\n\nNested **Markdown** stays selectable.'},
-                        {'type': 14}, {'type': 2, 'label': 'Approve in Discord'}]}]
-                    messages[0]['embeds'] = [{'title': 'ThreadDeck reference', 'url': 'https://example.com',
-                        'description': 'A cached preview with native layout.', 'fields': [{'name': 'Status', 'value': 'Published'}],
-                        'image': {'url': 'https://tracking.example/private-image.png'}}]
+                    messages = component_messages()
                 self.respond({'messages': messages, 'before': None, 'cursor': 'fixture', 'stale': False})
                 return
             older = 'before=' in path.query
@@ -216,6 +221,38 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            editor_events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Preserve expanded draft'), tap(1.5, 'toggle-composer'), {'t': 1.7, 'type': 'move', 'x': 800, 'y': 600}]
+            reset()
+            nodes, _ = capture('editor-expanded', editor_events, 2.5)
+            field = next(n['rect'] for n in nodes if n.get('key') == 'composer-grow' and 'rect' in n)
+            assert field[3] > 500, field
+            assert any(n.get('key') == 'restore-compact-composer' and 'rect' in n for n in nodes)
+            assert any(n.get('text') == 'Preserve expanded draft' for n in nodes)
+            assert not state['submits']
+            shutil.copy2(root / 'editor-expanded/screen.png', directory / 'editor-expanded.png')
+            print('PASS: expanded native editor fills the pane and preserves the unsent draft.')
+
+            reset()
+            nodes, _ = capture('editor-restored', editor_events + [tap(2.1, 'restore-compact-composer')], 3)
+            field = next(n['rect'] for n in nodes if n.get('key') == 'composer-grow' and 'rect' in n)
+            assert field[3] <= 180 and any(n.get('text') == 'Preserve expanded draft' for n in nodes)
+            assert not state['submits']
+            print('PASS: Back to chat restores compact editing without losing text or sending.')
+
+            reset()
+            nodes, _ = capture('editor-keyboard', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                {'t': 1.0, 'type': 'key', 'name': 'p', 'cmd': True, 'ctrl': True}, {'t': 1.2, 'type': 'key', 'name': 'p'}], 2)
+            assert any(n.get('key') == 'restore-compact-composer' and 'rect' in n for n in nodes)
+            assert not state['submits']
+            print('PASS: Ctrl P, P expands from the focused input rather than inserting a shortcut character.')
+
+            reset()
+            nodes, _ = capture('outgoing-markdown', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                typing(1.0, '**Bold prompt**\n\n- First\n- Second'), tap(1.7, 'send-message')], 3.5)
+            assert state['submits'][0]['text'] == '**Bold prompt**\n\n- First\n- Second'
+            assert any(n.get('key', '').startswith('markdown-outgoing-') and 'rect' in n for n in nodes)
+            print('PASS: outgoing prompts render native Markdown while submission preserves the exact source.')
+
             reading_events = [tap(.6, 'thread-0'), {'t': 1.0, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 1200}]
             reset()
             before, _ = capture('reading-before', reading_events, 2)
@@ -229,6 +266,12 @@ exit $p.ExitCode"""
             assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
             assert not state['submits']
             print('PASS: returning to a thread restores its measured visible message and sub-row offset.')
+
+            reset()
+            after, _ = capture('reading-editor-roundtrip', reading_events + [tap(2.1, 'toggle-composer'), tap(2.8, 'restore-compact-composer')], 4)
+            restored = next(n['rect'] for n in after if n.get('key') == anchor['key'] and 'rect' in n)
+            assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
+            print('PASS: expanding and restoring the editor preserves the measured conversation reading position.')
 
             reset()
             after, _ = capture('reading-prepend', reading_events + [tap(2.1, 'load-earlier')], 4)
@@ -298,6 +341,11 @@ exit $p.ExitCode"""
             nodes, _ = capture('conversation-find', [tap(.6, 'thread-0'), tap(.9, 'find-conversation')], 2)
             assert any(n.get('key') == 'message-find' and 'rect' in n for n in nodes)
             print('PASS: conversation search opens on demand from the header.')
+
+            reset()
+            nodes, _ = capture('conversation-find-keyboard', [tap(.6, 'thread-0'), {'t': .9, 'type': 'key', 'name': 'f', 'cmd': True, 'ctrl': True}], 2)
+            assert any(n.get('key') == 'message-find' and 'rect' in n for n in nodes)
+            print('PASS: Ctrl+F opens conversation find using the native command-key representation.')
 
             reset()
             nodes, _ = capture('chat-header', [tap(.6, 'thread-0')], 2)

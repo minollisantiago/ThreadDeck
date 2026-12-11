@@ -21,6 +21,7 @@ impl Shell {
         icon!("HushBody"); icon!("HushPupils");
         icon!("Copy");
         icon!("Paperclip"); icon!("ArrowUp"); icon!("ListPlus");
+        icon!("Expand"); icon!("Minimize2");
         self.cache = Some(cache);
     }
 }
@@ -53,8 +54,9 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     s.shell.popup = None; tx.focus(trigger, true);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if crate::compose_ui::input_key(s, event, tx) { return true; }
     if s.shell.popup.is_none() && !s.preview.open && !s.replay_mode && s.thread.is_some() && event.mods.cmd
-        && matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("f")) {
+        && (matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("f")) || matches!(event.key, rune::Key::Command('f'))) {
         s.navigation.open = true; tx.focus("message-find", true); return true;
     }
     // App fallback only: text fields consume slash before this handler, so the

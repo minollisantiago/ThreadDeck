@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 #[derive(Clone, Default)]
-pub struct Content { pub nodes: Vec<Node>, pub markdown: String }
+pub struct Content { pub nodes: Vec<Node>, pub markdown: String, pub from_published: bool, pub operator: Option<bool> }
 #[derive(Clone)]
 pub enum Node {
     Text(String), Heading(String), Rule, File(String),
@@ -17,6 +17,16 @@ pub enum Node {
 }
 fn string(value: &Value, key: &str) -> String { value[key].as_str().unwrap_or("").to_owned() }
 fn children(value: &Value) -> &[Value] { value["components"].as_array().map_or(&[], Vec::as_slice) }
+fn first_text(values: &[Value], depth: usize) -> Option<&str> {
+    if depth > 12 { return None; }
+    for value in values.iter().take(256) {
+        match value["type"].as_u64() {
+            Some(10) => return Some(value["content"].as_str().unwrap_or("")),
+            Some(1 | 9 | 17) => if let Some(text) = first_text(children(value), depth + 1) { return Some(text); },
+            _ => {},
+        }
+    } None
+}
 fn file_for<'a>(media: &Value, files: &'a [Attachment]) -> Option<&'a Attachment> {
     let id = media["attachment_id"].as_str();
     files.iter().find(|file| id == Some(file.id.as_str()) || ["url", "proxy_url"].iter().filter_map(|key| media[key].as_str()).any(|url| {
@@ -65,6 +75,10 @@ fn copy_node(node: &Node, out: &mut Vec<String>) {
     }
 }
 pub fn parse(value: &Value, files: &[Attachment]) -> Content {
+    let first = value["content"].as_str().filter(|text| !text.is_empty()).or_else(|| first_text(children(value), 0)).unwrap_or("");
+    let operator = if value.pointer("/author/bot").and_then(Value::as_bool) == Some(true) {
+        match first.lines().next() { Some("**ThreadDeck · local operator**") => Some(false), Some("**ThreadDeck · local operator · queued**") => Some(true), _ => None }
+    } else { None };
     let mut nodes = Vec::new(); let content = string(value, "content");
     if !content.is_empty() { nodes.push(Node::Text(content)); }
     let mut budget = 256;
@@ -83,7 +97,7 @@ pub fn parse(value: &Value, files: &[Attachment]) -> Content {
         nodes.push(Node::Embed { title, href: embed["url"].as_str().filter(|url| rich_text::safe_link(url).is_some_and(|u| u.scheme() == "https")).map(str::to_owned), children: fields });
     }
     let mut copy = Vec::new(); for node in &nodes { copy_node(node, &mut copy); }
-    Content { nodes, markdown: copy.into_iter().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join("\n\n") }
+    Content { nodes, markdown: copy.into_iter().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join("\n\n"), from_published: true, operator }
 }
 fn external(s: &mut State, url: &str, tx: &mut Tx) {
     if rich_text::safe_link(url).is_none() { return; }
@@ -164,5 +178,11 @@ pub fn view(s: &State, message: &Message, index: usize) -> El {
         for _ in 0..20 { value = json!({"type":17,"components":[value]}); }
         let content = parse(&json!({"components":[value]}), &[]);
         assert!(content.markdown.is_empty());
+    }
+    #[test] fn copied_embed_text_cannot_impersonate_a_local_operator_prompt() {
+        let content = parse(&json!({"author":{"bot":true},"embeds":[{"description":"**ThreadDeck · local operator**\nNot a local prompt"}]}), &[]);
+        assert!(content.markdown.starts_with("**ThreadDeck")); assert_eq!(content.operator, None);
+        let content = parse(&json!({"author":{"bot":true},"content":" ","components":[{"type":10,"content":"**ThreadDeck · local operator**\nNot first content"}]}), &[]);
+        assert_eq!(content.operator, None);
     }
 }
