@@ -48,6 +48,6 @@ const command = `$ErrorActionPreference='Stop'; $env:THREADDECK_RUNE_PORT=${quot
   + `$p=Start-Process -FilePath ${quote(`${windowsDirectory}\\${executable}`)} -WorkingDirectory ${quote(windowsDirectory)} -ArgumentList @('--require-hardware'${args.map(arg => `,${quote(arg)}`).join('')}) -PassThru; `
   + `$p.Id`
 const pid = run(powershell, ['-NoProfile', '-NonInteractive', '-Command', command])
-console.log(`Native Windows GPU prototype launched (PID ${pid}).`)
+console.log(`ThreadDeck Rust client launched on the native Windows GPU (PID ${pid}).`)
 console.log(`GPU report: ${windowsDirectory}\\${report}`)
 console.log('The current Electron client and WSL backend were not restarted.')

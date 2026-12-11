@@ -1,0 +1,38 @@
+# ThreadDeck Rust client roadmap
+
+This is a native Rust rebuild of ThreadDeck, not a replacement for Kimaki/OpenCode.
+Electron is the functional and visual reference. Stay on the isolated
+`prototype/rune-client` branch until replacement is explicitly approved. Keep one
+reviewable commit per feature; match Electron's behavior/feel before improving it.
+
+Source, Cargo binary and existing state-directory names remain unchanged for
+compatibility. User-facing branding is **ThreadDeck Rust**. Never discard existing
+drafts/windows as part of a rename.
+
+## Delivery backlog
+
+- [ ] Persistent private drafts with caret/selection and attachment metadata.
+- [ ] Cross-window revision conflicts, explicit reload/keep controls.
+- [ ] Drag/drop files and clipboard-image attachments.
+- [ ] Connection/recovery indicators and preserved drafts.
+- [ ] Confirmed Stop turn/clear queue with backend acknowledgement.
+- [ ] Model/thinking selectors with backend capability discovery.
+- [ ] Searchable command/skill picker and correctly typed submissions.
+- [ ] Permission/input-needed presentation and supported response actions.
+- [ ] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy
+      cache/retry/stale state, separate tab and seen-vs-read semantics.
+- [ ] Pinned conversations and detached native chat windows.
+- [ ] Thread/search back/forward navigation.
+- [ ] Conversation find next/previous matches.
+- [ ] Unread divider and resume-reading navigation.
+- [ ] Safe HTML attachment preview with an explicit isolation boundary.
+- [ ] Audio playback, recording and transcription-prompt controls.
+- [ ] Line-numbered code/file previews and copy controls.
+- [ ] Optional Vim editing in the expanded composer.
+- [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.
+- [ ] Human-validated real coding conversation before replacing Electron.
+
+Acceptance: no inert controls, automatic resends, implicit agent prompts from
+Catch Up, silent draft overwrites, unsafe HTML execution or Electron/backend
+disruption. Unsupported backend workflows stay gated. `CHAT-PARITY.md` records
+the existing chat-surface inventory.

@@ -1,7 +1,8 @@
-# ThreadDeck Rune — throwaway native prototype
+# ThreadDeck Rust client
 
-**Question:** can a native Rune frontend offer polished, responsive streaming
-conversations while the current Electron client stays untouched?
+Native Rust/Rune rebuild of ThreadDeck, developed on a separate branch while
+Electron stays untouched. Functional and visual parity come before replacement;
+see [CLIENT-PARITY.md](CLIENT-PARITY.md) for the complete delivery backlog.
 
 This separate Rust application uses the already-running ThreadDeck backend and
 Kimaki bridge for history, sending, queueing and attachments. It does not
@@ -161,7 +162,7 @@ navigation remain intact. Reading positions are not persisted across app restart
 
 ### Desktop / Start menu shortcut
 
-Open **ThreadDeck Rune Prototype** from the Windows desktop or Start menu. The
+Open **ThreadDeck Rust** from the Windows desktop or Start menu. The
 shortcut launches the installed native executable directly with
 `--require-hardware`, the prototype working directory and the ThreadDeck icon;
 no terminal, WSL command or rebuild is needed. Normal ThreadDeck's backend must

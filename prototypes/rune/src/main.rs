@@ -347,8 +347,7 @@ fn main() {
     // ureq's provider-free Rustls feature requires explicit process setup before
     // the avatar worker can make HTTPS requests (HTTP fixtures cannot catch it).
     identity::initialize_tls();
-    let title = if cfg!(target_os = "windows") { "ThreadDeck Rune · Windows GPU Prototype" }
-        else { "ThreadDeck Rune · Prototype" };
+    let title = "ThreadDeck · Rust client";
     let mut spec = AppSpec::new(title, (1440.0, 940.0), initial, ui::view);
     spec.min_size = Some((1080.0, 680.0));
     spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
