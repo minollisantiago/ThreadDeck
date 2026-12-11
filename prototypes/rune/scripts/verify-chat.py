@@ -211,6 +211,9 @@ exit $p.ExitCode"""
                 assert not any('**ThreadDeck · local operator' in n.get('text', '') for n in nodes)
                 assert any(n.get('key') == mid(2) and 'rect' in n for n in nodes)
                 shutil.copy2(root / f'transcript-{mode}/screen.png', directory / f'transcript-{mode}.png')
+                box = next(n['rect'] for n in nodes if n.get('key') == 'composer-box' and 'rect' in n)
+                panel = next(n['rect'] for n in nodes if n.get('key') == 'composer-panel' and 'rect' in n)
+                assert box[2] == panel[2] - 68, (box, panel)
                 print(f'PASS: {mode} grouped transcript keeps message IDs, queued prompt and edited metadata.')
 
             reset('transcript-working')
@@ -287,6 +290,7 @@ exit $p.ExitCode"""
                                             tap(2.2, 'send-message'), tap(2.4, 'queue-message')], 5)
             assert len(state['submits']) == 1 and state['checks']
             assert any('submitted' in n.get('text', '') for n in nodes)
+            assert any(n.get('key', '').startswith('outgoing-') and 'rect' in n for n in nodes)
             assert any(n.get('text') == 'Second draft' for n in nodes)
             print('PASS: lost POST acknowledgement triggers receipt checks, never an automatic resend.')
 
@@ -310,7 +314,8 @@ exit $p.ExitCode"""
             upload.write_text('Synthetic attached content')
             upload_win = win + '\\upload.txt'
             nodes, _ = capture('upload-preview', [tap(.6, 'thread-0'), tap(.9, 'attach-files'),
-                {'t': 1.2, 'type': 'file-dialog', 'paths': [upload_win]}, tap(2.1, 'send-message'), tap(2.8, f'preview-{FILE}')], 5)
+                {'t': 1.2, 'type': 'file-dialog', 'paths': [upload_win]}, tap(2.1, 'send-message'),
+                {'t': 2.7, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 200}, tap(3.2, f'preview-{FILE}')], 5)
             assert state['uploads'] == ['Synthetic attached content'], state['uploads']
             assert state['submits'][0]['files'] == [{'id': UUID, 'name': 'upload.txt'}], state['submits']
             assert state['preview_files'].count(FILE) == 1

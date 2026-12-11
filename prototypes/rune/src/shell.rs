@@ -19,6 +19,7 @@ impl Shell {
         icon!("Link"); icon!("Check");
         icon!("Hush");
         icon!("Copy");
+        icon!("Paperclip"); icon!("ArrowUp"); icon!("ListPlus");
         self.cache = Some(cache);
     }
 }

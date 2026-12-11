@@ -9,6 +9,7 @@ mod identity;
 mod chat_header;
 mod transcript;
 mod rich_text;
+mod compose_ui;
 mod shell;
 mod composer;
 mod navigation;

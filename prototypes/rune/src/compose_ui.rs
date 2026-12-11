@@ -1,0 +1,102 @@
+//! Compact prompt editor. Delivery rules live in composer.rs, never in visuals.
+use crate::{State, appearance, client::Message, composer, shell};
+use rune::{El, ScrollSpec, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.8) }
+fn icon_button(s: &State, key: &str, label: &str, icon: &str, active: bool, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let t = s.preferences.theme();
+    el().key(key).role("button").label(label).help(label).focusable(true).size(34.0, 34.0).center().radius(8.0)
+        .fill(if active { appearance::mix(t.accent, t.surface, 0.14) } else { t.surface }).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        .child(shell::icon(s, icon, if icon == "Paperclip" { 17.0 } else { 14.0 }, if active { t.ink } else { t.muted })).on_press(action)
+}
+pub fn view(s: &State) -> El {
+    if s.replay_mode || s.demo || s.thread.is_none() { return el(); }
+    let t = s.preferences.theme(); let thread = s.thread.as_ref().unwrap(); let draft = s.composer.drafts.get(thread);
+    let blocked = s.composer.blocked(thread);
+    let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
+    let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
+    let too_long = count > 50_000;
+    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(34.0).pb(14.0).gap(10.0);
+    if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+    let mut editor = col().key("composer-box").w_full().radius(15.0).clip_rounded(15.0).fill(t.surface)
+        .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
+        .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused);
+    if crate::chat_header::working(s) {
+        editor = editor.child(text("● ● ●  Agent is working…").key("composer-activity").role("status").font(font(10.0)).color(t.ink).px(19.0).pt(14.0));
+    }
+    if let Some(draft) = draft {
+        let draft_thread = thread.clone();
+        let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
+            .placeholder("Ask anything, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
+            .focus_ring(1.0, -1.0, appearance::mix(t.accent, t.rule, 0.35)).return_inserts_newline(true)
+            .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
+            .on_input_key(|s: &mut State, event: &rune::KeyEvent, _| {
+                if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; } false
+            });
+        editor = editor.child(auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0));
+        let mut files = col().w_full().px(19.0).gap(8.0).max_h(140.0).scroll(ScrollSpec::default());
+        for file in &draft.files {
+            let id = file.id.clone(); let thread = thread.clone();
+            files = files.child(row().w_full().padding(10.0).gap(10.0).center_y().radius(9.0).border(1.0, t.rule)
+                .child(shell::icon(s, "Paperclip", 14.0, t.ink))
+                .child(text(file.name.clone()).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help_when_truncated(file.name.clone()))
+                .child(icon_button(s, &format!("remove-{id}"), &format!("Remove attachment: {}", file.name), "X", false, move |s, _| {
+                    s.composer.drafts.entry(thread.clone()).or_default().files.retain(|f| f.id != id);
+                }).disabled(s.composer.uploading)));
+        }
+        if !draft.files.is_empty() { editor = editor.child(files); }
+    }
+    let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
+        .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(s.composer.uploading || draft.is_some_and(|d| d.files.len() >= 10)));
+    if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
+    tools = tools.child(el().grow(1.0))
+        .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long))
+        .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
+    panel = panel.child(editor.child(tools));
+    let feedback = if blocked { "Delivery/upload pending · do not resend".into() }
+        else if too_long { format!("{count} / 50,000 characters · over limit") }
+        else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };
+    panel.child(text(feedback).key("composer-feedback").role("status").font(font(10.0)).color(if too_long { t.danger } else { t.subtle }).w_full().wrap())
+}
+pub fn outgoing(s: &State) -> El {
+    let Some(thread) = s.thread.as_ref().filter(|_| !s.replay_mode) else { return el(); };
+    let t = s.preferences.theme();
+    let mut out = col().key("outgoing-messages").w_full().max_w(848.0).px(24.0).gap(36.0);
+    for item in s.composer.outgoing.iter().filter(|o| &o.thread == thread).rev().take(5).collect::<Vec<_>>().into_iter().rev() {
+        if item.state == "submitted" && !item.message_ids.is_empty() && item.message_ids.iter().all(|id| s.messages.iter().any(|m| &m.id == id)) { continue; }
+        let state = match item.state.as_str() { "submitted" => if item.delivery == "queue" { "Queued" } else { "Sent" }, "failed" => "Couldn’t send", "unknown" => "Delivery uncertain", _ => "Sending…" };
+        let mut body = col().grow(1.0).min_w(0.0).gap(14.0)
+            .child(row().w_full().min_h(32.0).gap(10.0).center_y()
+                .child(text("You").font(TextStyle::new(12.0, 500.0)).color(t.text))
+                .child(text(format!("{state} · {}", item.state)).key(format!("delivery-{}", item.id)).role("status").font(font(10.0)).color(if item.state == "failed" || item.state == "unknown" { t.danger } else { t.subtle })))
+            .child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(text(item.text.clone()).selectable(true).font(font(14.0)).color(t.muted).w_full().wrap()));
+        for file in &item.files { body = body.child(text(format!("Attached: {}", file.name)).font(font(11.0)).color(t.muted).w_full().wrap()); }
+        if let Some(error) = &item.error { body = body.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+        if item.state == "failed" {
+            let id = item.id.clone(); let can_restore = s.composer.drafts.get(thread).is_none_or(|d| d.text.text.is_empty() && d.files.is_empty());
+            body = body.child(el().key(format!("restore-{id}")).role("button").label("Restore failed prompt (does not send)").help("Put this prompt back in an empty editor without resending it").focusable(true).min_h(30.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+                .child(text("Restore prompt").font(font(11.0)).color(t.ink)).disabled(!can_restore).on_press(move |s: &mut State| composer::restore(s, &id)));
+        }
+        let prompt = Message { id: item.id.clone(), timestamp: String::new(), author: "You".into(), author_id: None, edited_at: None, body: "**ThreadDeck · local operator**".into(), bot: true, attachments: vec![] };
+        out = out.child(row().key(format!("outgoing-{}", item.id)).role("article").label("Outgoing prompt").w_full().gap(16.0).pb(24.0)
+            .child(crate::transcript::avatar(s, &prompt)).child(body));
+    }
+    out
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    use rune::{Env, Runtime, TextEdit};
+    fn height(prompt: &str) -> f32 {
+        let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
+        state.composer = composer::Composer::new(true); state.thread = Some("1580548865910898688".into());
+        state.composer.drafts.insert(state.thread.clone().unwrap(), composer::Draft { text: TextEdit::new(prompt), files: vec![] });
+        let mut rt = Runtime::new(state, |s, _| col().w_full().h_full().child(view(s)), (1000.0, 800.0), Env::new(true, 1.0));
+        rt.set_system_reduced_motion(true); rt.frame(0.0);
+        rt.presented("composer-grow").unwrap().0[3]
+    }
+    #[test] fn compact_editor_grows_then_scrolls_instead_of_filling_the_window() {
+        let short = height("Hello"); let medium = height("One\nTwo\nThree\nFour"); let long = height(&"More\n".repeat(50));
+        assert!(short >= 62.0 && short < medium, "short={short}, medium={medium}");
+        assert!(long <= 180.0 && long >= medium, "long={long}, medium={medium}");
+    }
+}

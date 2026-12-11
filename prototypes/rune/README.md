@@ -121,6 +121,17 @@ explicit fallbacks. Enlarged image/text previews use a modal with Escape and
 focus restoration; HTML is displayed only as text, never executed. Rich Discord
 embed/container layout and audio controls remain unported.
 
+### Chat parity: compact composer
+
+The composer uses the source's 930-point maximum width, 34-point gutters,
+15-point box radius, 13/23.4 input type and 34-point icon actions. It grows from
+62 to 180 points, then scrolls internally. Staged files stay inside the box and
+outgoing delivery receipts now appear as **You** messages in the transcript.
+Send and explicit Queue remain separate native actions with their existing
+keyboard shortcuts; no model, Stop, slash picker or expand button is shown until
+the corresponding workflow is implemented. Delivery journaling, duplicate-send
+blocking and restore-without-resend behavior are unchanged.
+
 ### Desktop / Start menu shortcut
 
 Open **ThreadDeck Rune Prototype** from the Windows desktop or Start menu. The
