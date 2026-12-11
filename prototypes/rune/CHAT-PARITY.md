@@ -25,8 +25,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Clipboard acknowledgement, failure feedback and stale-callback guards.
 - [x] Selectable streaming text, wide-content scrolling and safe HTTP(S) links.
 - [x] Known Discord conversation links navigate internally.
-- [ ] Exact source syntax palette, quote silhouette/margins and complete rich
-      published-Markdown copy (embeds/media are not reconstructed yet).
+- [x] Published-Markdown copy includes nested text, separators and embed fields.
+- [ ] Exact source syntax palette and quote silhouette/margins. Media URLs stay
+      excluded from copy, matching the renderer's published-Markdown serializer.
 
 ## 4. Attachments and rich content
 
@@ -34,7 +35,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Lazy bounded inline image thumbnails, loading/failure/size-limit fallbacks.
 - [x] Enlarged modal preview, Escape, focus restoration and decode error display.
 - [x] Staged attachment chips with removal controls.
-- [ ] Discord embed cards, accent containers, separators and interaction fallback.
+- [x] Discord embed cards, accent containers, separators and interaction fallback.
+- [x] Cached embed imagery only from allowlisted Discord proxy hosts; no original
+      website tracking images. Attachment-backed media is deduplicated.
 - [ ] In-app download/save dialog rather than OS/browser Open attachment.
 
 ## 5. Compact composer
@@ -53,7 +56,7 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] On-demand conversation find, paginated history and stable message reveal.
 - [x] Floating Jump to latest and existing reading/tail-follow protection.
 - [ ] Per-thread scroll restoration and measured prepend anchoring.
-- [ ] Discord fallback action directly inside the history error banner.
+- [x] Discord fallback action directly inside the history error banner.
 
 ## 7. Later functional parity
 

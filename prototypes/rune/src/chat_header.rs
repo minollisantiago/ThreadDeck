@@ -66,6 +66,7 @@ fn context(s: &State) -> Option<(&str, &Session, bool)> {
 pub fn working(s: &State) -> bool {
     !s.transcript_stale && context(s).is_some_and(|(_, session, verified)| verified && session.status == "working")
 }
+pub fn discord_url(s: &State) -> Option<String> { context(s).and_then(|(_, session, _)| discord_link(session)) }
 fn status_label(state: &str, verified: bool) -> (&'static str, &'static str) {
     if !verified { return ("Unknown", "unknown"); }
     match state {

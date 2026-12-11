@@ -77,7 +77,7 @@ pub fn outgoing(s: &State) -> El {
             body = body.child(el().key(format!("restore-{id}")).role("button").label("Restore failed prompt (does not send)").help("Put this prompt back in an empty editor without resending it").focusable(true).min_h(30.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
                 .child(text("Restore prompt").font(font(11.0)).color(t.ink)).disabled(!can_restore).on_press(move |s: &mut State| composer::restore(s, &id)));
         }
-        let prompt = Message { id: item.id.clone(), timestamp: String::new(), author: "You".into(), author_id: None, edited_at: None, body: "**ThreadDeck · local operator**".into(), bot: true, attachments: vec![] };
+        let prompt = Message { id: item.id.clone(), timestamp: String::new(), author: "You".into(), author_id: None, edited_at: None, body: "**ThreadDeck · local operator**".into(), bot: true, attachments: vec![], rich: Default::default() };
         out = out.child(row().key(format!("outgoing-{}", item.id)).role("article").label("Outgoing prompt").w_full().gap(16.0).pb(24.0)
             .child(crate::transcript::avatar(s, &prompt)).child(body));
     }

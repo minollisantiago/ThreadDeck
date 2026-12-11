@@ -97,10 +97,32 @@ impl Thumbnails {
         }
         if !self.busy && let Some((key, path)) = self.queue.pop_front() {
             self.busy = true;
-            self.worker.request((generation, key, port, path), |(generation, key, port, path)| (generation, key, download(port, &path, 10 * 1024 * 1024)));
+            self.worker.request((generation, key, port, path), |(generation, key, port, path)| {
+                let result = if path.starts_with("https://") {
+                    if crate::rich_content::proxy_image(&path) {
+                        (|| { let config = ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(30))).build();
+                            let mut response = ureq::Agent::new_with_config(config).get(&path).call().map_err(|e| e.to_string())?;
+                            response.body_mut().with_config().limit(10 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string()) })()
+                    } else { Err("Unsafe preview address".into()) }
+                } else { download(port, &path, 10 * 1024 * 1024) };
+                (generation, key, result)
+            });
         }
         changed
     }
+}
+pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool) -> El {
+    let t = s.preferences.theme(); let item = s.thumbnails.items.get(key); let key = key.to_owned(); let label = label.to_owned();
+    let mut image = el().key(key.clone()).role("image").label(label.clone()).w_full().max_w(if thumbnail { 80.0 } else { 400.0 }).h(if thumbnail { 80.0 } else { 200.0 }).radius(8.0).clip_rounded(8.0).center().fill(t.row);
+    if let Some(pixels) = item.and_then(|i| i.image.as_ref()).filter(|i| i.size().is_some() && i.error().is_none()) { image = image.pixels_fit(pixels.pixels(), rune::SurfaceFit::Fit); }
+    else { image = image.child(text(item.and_then(|i| i.error.as_deref()).unwrap_or(if s.thumbnails.items.len() >= 32 && item.is_none() { "Preview cache full" } else { "Loading cached preview…" })).font(TextStyle::new(10.0, 400.0)).color(t.subtle).wrap().padding(8.0)); }
+    let url = url.to_owned(); let generation = s.generation;
+    image.on_visible(move |s: &mut State, visible, tx| {
+        if visible && generation == s.generation && !s.thumbnails.items.contains_key(&key) && s.thumbnails.items.len() < 32 && crate::rich_content::proxy_image(&url) {
+            s.thumbnails.items.insert(key.clone(), Thumbnail { image: None, error: None, ready: false });
+            s.thumbnails.queue.push_back((key.clone(), url.clone())); tx.request_poll();
+        }
+    })
 }
 fn request_thumbnail(s: &mut State, message: &str, file: &Attachment) {
     if !is_image(file) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }

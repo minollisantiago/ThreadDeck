@@ -116,6 +116,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if state['mode'] == 'transcript-rich':
                     messages = [transcript_messages()[1]]
                     messages[0]['content'] = '## Native Markdown\n\n**Readable text** with `inline code` and a [safe link](https://example.com).\n\n```rust\nfn main() {\n    println!("ThreadDeck");\n}\n```\n\n> A quiet accent quote.\n\n| Feature | State |\n| --- | --- |\n| Tables | Ready |'
+                if state['mode'] == 'transcript-components':
+                    messages = [transcript_messages()[1]]
+                    messages[0]['content'] = ''
+                    messages[0]['components'] = [{'type': 17, 'accent_color': 0x88c1f2, 'components': [
+                        {'type': 10, 'content': '### A published container\n\nNested **Markdown** stays selectable.'},
+                        {'type': 14}, {'type': 2, 'label': 'Approve in Discord'}]}]
+                    messages[0]['embeds'] = [{'title': 'ThreadDeck reference', 'url': 'https://example.com',
+                        'description': 'A cached preview with native layout.', 'fields': [{'name': 'Status', 'value': 'Published'}],
+                        'image': {'url': 'https://tracking.example/private-image.png'}}]
                 self.respond({'messages': messages, 'before': None, 'cursor': 'fixture', 'stale': False})
                 return
             older = 'before=' in path.query
@@ -207,6 +216,16 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('transcript-components')
+            nodes, _ = capture('rich-components', [tap(.6, 'thread-0')], 2.5)
+            assert any(n.get('text') == 'ThreadDeck reference' for n in nodes)
+            assert any(n.get('text') == 'Approve in Discord' for n in nodes)
+            assert any(n.get('name') == 'Respond in Discord' for n in nodes)
+            assert any(n.get('text') == 'Published' for n in nodes)
+            assert not state['submits'] and not state['previews']
+            shutil.copy2(root / 'rich-components/screen.png', directory / 'rich-components.png')
+            print('PASS: nested containers, separators, embeds and honest Discord actions render without loading tracking images.')
+
             reset('empty-history')
             nodes, _ = capture('empty-history', [tap(.6, 'thread-0')], 2)
             assert any(n.get('text') == 'No published messages yet' for n in nodes)

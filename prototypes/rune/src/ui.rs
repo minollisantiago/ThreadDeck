@@ -56,6 +56,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         header = header.child(row().key("history-stale-banner").w_full().gap(12.0).center_y().py(10.0)
             .child(text(s.history_error.as_deref().unwrap_or("Published history may be out of date.")).role("alert").font(font(11.0)).color(t.danger).grow(1.0).min_w(0.0).wrap())
             .child(button(t, "reconnect-history", "Reconnect", false, |s, _| { s.next_poll = 0.0; crate::request_history(s); crate::refresh(s); })));
+        header = header.child(crate::rich_content::discord_action(s, "history-error-discord", "View history in Discord"));
     }
     let messages = s.shown_messages();
     let mut document = col().key("message-rows").w_full().max_w(848.0).px(24.0).py(32.0);
@@ -131,14 +132,13 @@ fn message_row(s: &State, index: usize) -> El {
     let mut content = col().grow(1.0).min_w(0.0).gap(0.0).focus_selected(matched);
     if index == start { content = content.child(crate::transcript::metadata(s, message, working)); }
     let body = crate::transcript::body(message);
-    if body.is_empty() {
+    if !message.rich.nodes.is_empty() || !message.attachments.is_empty() {
+        content = content.child(crate::rich_content::view(s, message, index));
+    } else if body.is_empty() {
         if s.replay_mode { content = content.child(text(if s.replay.running { "Receiving text…" } else { "Press Play to stream the workload." }).font(font(13.0)).color(t.muted)); }
         else if message.attachments.is_empty() { content = content.child(text("No text content · view rich content in Discord").font(font(12.0)).color(t.subtle).w_full().wrap()); }
     } else {
         content = content.child(crate::rich_text::view(s, message, index));
-    }
-    for attachment in &message.attachments {
-        content = content.child(crate::attachments::card(s, &message.id, attachment));
     }
     if let Some(edited) = &message.edited_at {
         content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle));

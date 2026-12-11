@@ -112,7 +112,8 @@ streaming text. Code/diff fences and completed assistant responses have copy
 controls with acknowledged success/failure feedback. Only HTTP(S) links may open;
 known guild/thread references navigate inside the client. Native syntax colors,
 quote fill/margins and platform font rasterization are not pixel-identical to the
-renderer. Rich embed/component rendering remains a separate parity section.
+renderer. Published-copy serialization also includes nested text, separators and
+embed fields without copying UI labels or invoking Discord actions.
 
 ### Chat parity: attachment cards and previews
 
@@ -122,7 +123,10 @@ thumbnail download at a time, a 10 MiB response cap and at most 32 thumbnails pe
 thread. Switching threads clears the cache. Loading/failed/over-limit images have
 explicit fallbacks. Enlarged image/text previews use a modal with Escape and
 focus restoration; HTML is displayed only as text, never executed. Rich Discord
-embed/container layout and audio controls remain unported.
+embeds, accent containers, separators and unsupported-interaction fallbacks now
+render natively. Image previews use only Discord's cached external-image hosts,
+never original website images. Nested content has depth/count limits. Audio
+controls remain unported.
 
 ### Chat parity: compact composer
 

@@ -27,6 +27,7 @@ pub struct Snapshot {
     #[serde(rename = "lastSuccessAt", default)] pub last_success_at: Option<u64>,
 }
 
+#[derive(Clone)]
 pub struct Message {
     pub id: String,
     pub timestamp: String,
@@ -36,12 +37,15 @@ pub struct Message {
     pub body: String,
     pub bot: bool,
     pub attachments: Vec<Attachment>,
+    pub rich: crate::rich_content::Content,
 }
 
 #[derive(Clone, Deserialize)]
 pub struct Attachment {
     pub id: String, pub filename: String, pub size: u64,
     #[serde(default)] pub content_type: Option<String>,
+    #[serde(default)] pub url: Option<String>,
+    #[serde(default)] pub proxy_url: Option<String>,
 }
 
 pub fn post(port: u16, path: &str, value: &Value) -> Result<Value, String> {
@@ -106,18 +110,9 @@ pub fn get(port: u16, path: &str) -> Result<Value, String> {
     response.body_mut().read_json().map_err(|e| format!("Invalid backend response: {e}"))
 }
 
-fn collect_text(value: &Value, parts: &mut Vec<String>) {
-    if let Some(content) = value.get("content").and_then(Value::as_str) {
-        if !content.is_empty() { parts.push(content.to_owned()); }
-    }
-    if let Some(children) = value.get("components").and_then(Value::as_array) {
-        for child in children { collect_text(child, parts); }
-    }
-}
-
 fn message(value: &Value) -> Result<Message, String> {
-    let mut parts = Vec::new();
-    collect_text(value, &mut parts);
+    let attachments: Vec<Attachment> = serde_json::from_value(value.get("attachments").cloned().unwrap_or_else(|| serde_json::json!([]))).map_err(|e| e.to_string())?;
+    let rich = crate::rich_content::parse(value, &attachments);
     Ok(Message {
         id: value.get("id").and_then(Value::as_str).ok_or("Message has no ID")?.into(),
         timestamp: value.get("timestamp").and_then(Value::as_str).unwrap_or("").into(),
@@ -125,9 +120,9 @@ fn message(value: &Value) -> Result<Message, String> {
             .or_else(|| value.pointer("/author/username").and_then(Value::as_str)).unwrap_or("Unknown").into(),
         author_id: value.pointer("/author/id").and_then(Value::as_str).map(str::to_owned),
         edited_at: value.get("edited_timestamp").and_then(Value::as_str).map(str::to_owned),
-        body: parts.join("\n\n"),
+        body: rich.markdown.clone(),
         bot: value.pointer("/author/bot").and_then(Value::as_bool).unwrap_or(false),
-        attachments: serde_json::from_value(value.get("attachments").cloned().unwrap_or_else(|| serde_json::json!([]))).map_err(|e| e.to_string())?,
+        attachments, rich,
     })
 }
 

@@ -60,9 +60,14 @@ pub fn style(s: &State) -> MarkdownStyle {
         .table_margin(20.0, 20.0).rule(t.rule).selection(t.accent.alpha(0.25))
 }
 pub fn view(s: &State, message: &Message, index: usize) -> El {
-    let t = s.preferences.theme(); let replay_stream = s.replay_mode && message.id == "replay-assistant";
-    let md = if replay_stream { Markdown::for_stream(StreamSourceKey::new(1, s.replay.epoch, message.body.len())) } else { Markdown::borrowed() };
-    let id = message.id.clone(); let copied_key = s.clipboard.key.clone(); let active = s.clipboard.phase;
+    render(s, &message.id, transcript::body(message), if s.replay_mode { message.id == "replay-assistant" && s.replay.running } else { index + 1 == s.shown_messages().len() },
+        (s.replay_mode && message.id == "replay-assistant").then_some((s.replay.epoch, message.body.len())))
+}
+pub fn fragment(s: &State, key: &str, source: &str, streaming: bool) -> El { render(s, key, source, streaming, None) }
+fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u64, usize)>) -> El {
+    let t = s.preferences.theme();
+    let md = if let Some((epoch, len)) = stream { Markdown::for_stream(StreamSourceKey::new(1, epoch, len)) } else { Markdown::borrowed() };
+    let id = key.to_owned(); let copied_key = s.clipboard.key.clone(); let active = s.clipboard.phase;
     let copy_icon = shell::icon(s, "Copy", 15.0, t.subtle); let check_icon = shell::icon(s, "Check", 15.0, t.ink);
     let code_frame = move |card: El, block: usize, source: &str| {
         let key = format!("copy-code-{id}-{block}"); let p = if copied_key == key { active } else { Phase::Idle };
@@ -72,12 +77,12 @@ pub fn view(s: &State, message: &Message, index: usize) -> El {
         frame
     };
     let diff_frame = code_frame.clone();
-    md.selectable(true).streaming(if s.replay_mode { replay_stream && s.replay.running } else { index + 1 == s.shown_messages().len() })
+    md.selectable(true).streaming(streaming)
         .streaming_motion(false).tasks_read_only().scroll_wide(true).wrap_anywhere(true)
-        .code_frame_key((&message.id, &s.clipboard.key, s.clipboard.phase, s.preferences.mode == Mode::Dark))
+        .code_frame_key((key, &s.clipboard.key, s.clipboard.phase, s.preferences.mode == Mode::Dark))
         .code_frame(move |card, c| code_frame(card, c.index, c.source))
         .diff_frame(move |card, c| diff_frame(card, c.index, c.source))
-        .on_link_tx(open_link).render_str(&style(s), transcript::body(message)).key("markdown").w_full()
+        .on_link_tx(open_link).render_str(&style(s), source).key(format!("markdown-{key}")).w_full()
 }
 pub fn safe_link(value: &str) -> Option<url::Url> {
     let url = url::Url::parse(value).ok()?;

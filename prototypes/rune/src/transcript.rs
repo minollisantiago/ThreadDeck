@@ -77,7 +77,7 @@ pub fn metadata(s: &State, first: &Message, working: bool) -> El {
 mod tests {
     use super::*;
     fn message(id: &str, author: Option<&str>, bot: bool, text: &str) -> Message {
-        Message { id: id.into(), author_id: author.map(str::to_owned), author: "Same display name".into(), timestamp: "2026-12-10T12:34:56Z".into(), edited_at: None, body: text.into(), bot, attachments: vec![] }
+        Message { id: id.into(), author_id: author.map(str::to_owned), author: "Same display name".into(), timestamp: "2026-12-10T12:34:56Z".into(), edited_at: None, body: text.into(), bot, attachments: vec![], rich: Default::default() }
     }
     #[test] fn continuations_keep_individual_ids_and_operator_boundaries() {
         let list = vec![message("1", Some("bot"), true, "First"), message("2", Some("bot"), true, "Second"),
