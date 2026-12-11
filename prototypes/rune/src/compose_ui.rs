@@ -11,7 +11,7 @@ fn icon_button(s: &State, key: &str, label: &str, icon: &str, active: bool, acti
 pub fn view(s: &State) -> El {
     if s.replay_mode || s.demo || s.thread.is_none() { return el(); }
     let t = s.preferences.theme(); let thread = s.thread.as_ref().unwrap(); let draft = s.composer.drafts.get(thread);
-    let blocked = s.composer.blocked(thread);
+    let blocked = s.composer.blocked(thread) || s.transcript_stale;
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
@@ -52,7 +52,8 @@ pub fn view(s: &State) -> El {
         .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long))
         .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
     panel = panel.child(editor.child(tools));
-    let feedback = if blocked { "Delivery/upload pending · do not resend".into() }
+    let feedback = if s.transcript_stale { "History unavailable or stale · reconnect before sending".into() }
+        else if blocked { "Delivery/upload pending · do not resend".into() }
         else if too_long { format!("{count} / 50,000 characters · over limit") }
         else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };
     panel.child(text(feedback).key("composer-feedback").role("status").font(font(10.0)).color(if too_long { t.danger } else { t.subtle }).w_full().wrap())

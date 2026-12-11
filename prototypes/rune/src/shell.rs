@@ -52,6 +52,10 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     s.shell.popup = None; tx.focus(trigger, true);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.shell.popup.is_none() && !s.preview.open && !s.replay_mode && s.thread.is_some() && event.mods.cmd
+        && matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("f")) {
+        s.navigation.open = true; tx.focus("message-find", true); return true;
+    }
     // App fallback only: text fields consume slash before this handler, so the
     // visible keyboard hint never steals slashes from search, drafts or IME.
     if s.shell.popup.is_none() && !event.mods.cmd && !event.mods.alt

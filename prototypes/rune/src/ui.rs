@@ -13,12 +13,13 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };
-    let mut header = col().w_full().px(24.0).py(10.0).gap(10.0)
-        .child(text(subtitle).role("status").font(font(10.0)).color(t.muted).w_full().wrap());
+    let utility_visible = s.preferences.diagnostics || s.replay_mode || s.navigation.open || s.before.is_some() || s.messages.len() > 50 || s.older_error.is_some();
+    let mut header = col().w_full().px(24.0).py(if utility_visible { 10.0 } else { 0.0 }).gap(10.0);
+    if s.preferences.diagnostics || s.replay_mode { header = header.child(text(subtitle).role("status").font(font(10.0)).color(t.muted).w_full().wrap()); }
     if s.replay_mode && !s.demo {
         header = header.child(button(t, "live-mode", "Live reader", false, |s, _| show_live(s)));
     }
-    if !s.replay_mode && !s.messages.is_empty() {
+    if !s.replay_mode && !s.messages.is_empty() && (s.before.is_some() || s.messages.len() > 50 || s.preferences.diagnostics || s.older_error.is_some()) {
         let mut tools = row().w_full().min_h(36.0).gap(8.0).center_y();
         if s.before.is_some() && !s.demo {
             tools = tools.child(button(t, "load-earlier", if s.loading_older { "Loading earlier…" } else { "Load earlier" }, false, |s, _| load_older(s)));
@@ -26,7 +27,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         if s.messages.len() > 50 {
             tools = tools.child(button(t, "oldest-loaded", "Oldest loaded", false, |s, tx| { tx.scroll_to_y(s.viewport_key(), 0.0); s.away = true; }));
         }
-        header = header.child(tools.child(text(format!("{} loaded · virtualized", s.messages.len())).key("loaded-count").font(font(10.0)).color(t.muted).wrap()));
+        if s.preferences.diagnostics { tools = tools.child(text(format!("{} loaded · virtualized", s.messages.len())).key("loaded-count").font(font(10.0)).color(t.muted).wrap()); }
+        header = header.child(tools);
         if let Some(error) = &s.older_error { header = header.child(text(error.clone()).key("history-page-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     }
     if s.replay_mode {
@@ -40,7 +42,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .child(button(t, "rate-fast", "160 char/s", s.replay.rate == 160, |s, _| { s.replay.rate = 160; s.replay.credit = 0.0; s.replay.last_tick = None; }))
             .child(button(t, "rate-burst", "Burst", s.replay.rate == 8192, |s, _| { s.replay.rate = 8192; s.replay.credit = 0.0; s.replay.last_tick = None; })));
     }
-    if !s.replay_mode && s.thread.is_some() {
+    if !s.replay_mode && s.thread.is_some() && s.navigation.open {
         header = header.child(row().w_full().gap(8.0)
             .child(text_input(&s.navigation.query, font(11.0)).key("message-find").label("Find words in published messages")
                 .placeholder("Find in conversation…", t.muted).color(t.text).grow(1.0).min_w(0.0).h(36.0).padding(8.0).fill(t.ground).radius(8.0)
@@ -50,25 +52,32 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .child(button(t, "cancel-find", "Clear", false, |s, _| s.navigation = Default::default())));
         if !s.navigation.status.is_empty() { header = header.child(text(s.navigation.status.clone()).key("find-status").role("status").font(font(10.0)).color(t.muted).w_full().wrap()); }
     }
+    if !s.replay_mode && s.thread.is_some() && (s.history_error.is_some() || (s.transcript_stale && !s.cursor.is_empty())) {
+        header = header.child(row().key("history-stale-banner").w_full().gap(12.0).center_y().py(10.0)
+            .child(text(s.history_error.as_deref().unwrap_or("Published history may be out of date.")).role("alert").font(font(11.0)).color(t.danger).grow(1.0).min_w(0.0).wrap())
+            .child(button(t, "reconnect-history", "Reconnect", false, |s, _| { s.next_poll = 0.0; crate::request_history(s); crate::refresh(s); })));
+    }
     let messages = s.shown_messages();
     let mut document = col().key("message-rows").w_full().max_w(848.0).px(24.0).py(32.0);
     if !messages.is_empty() {
         document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref())
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
     } else {
-        document = document.child(text("Select a thread to start reading.").font(font(13.0)).color(t.muted).w_full().wrap());
+        document = document.child(conversation_state(s));
     }
     let viewport = col().key(s.viewport_key()).w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap_if(40.0, |s: &mut State, away| {
             let changed = s.away != away; s.away = away;
             if !away { s.changed_while_away = false; } changed
         }).child(document).child(crate::compose_ui::outgoing(s));
-    let mut footer = col().w_full().px(24.0).py(12.0).gap(8.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule);
+    let mut transcript = col().key("transcript-host").w_full().grow(1.0).min_h(0.0).child(viewport);
     if s.away {
-        footer = footer.child(button(t, "jump-latest", if s.changed_while_away { "New text · Jump to latest" } else { "Jump to latest" }, true, |s, tx| {
+        transcript = transcript.child(el().pin(Some(0.0), None, Some(0.0), Some(12.0)).center()
+            .child(button(t, "jump-latest", if s.changed_while_away { "New text · Jump to latest" } else { "Jump to latest" }, true, |s, tx| {
             tx.scroll_to_bottom(s.viewport_key()); s.navigation.target = None; s.navigation.active = false; s.away = false; s.changed_while_away = false;
-        }));
+        }).border(1.0, t.rule)));
     }
+    let mut footer = col().w_full().px(24.0).py(12.0).gap(8.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule);
     if s.preferences.diagnostics {
         let metrics = if s.replay_mode { format!("{} chars/s · {} chars · {} updates · {:.1}s active", s.replay.rate, s.replay.delivered, s.replay.updates, s.replay.elapsed) }
             else { format!("Kimaki bridge · {} live upserts/deletes · 500 ms polling", s.live_changes) };
@@ -77,8 +86,8 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     }
     let chrome_motion = Curve::tween(0.26, Easing::cubic(0.22, 1.0, 0.36, 1.0));
     let conversation = col().key("conversation-pane").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(crate::chat_header::view(s)).child(header).child(viewport).child(el().w_full().items_center().child(crate::compose_ui::view(s)))
-        .child(if s.preferences.diagnostics || s.away { footer } else { el() });
+        .child(crate::chat_header::view(s)).child(header).child(transcript).child(el().w_full().items_center().child(crate::compose_ui::view(s)))
+        .child(if s.preferences.diagnostics { footer } else { el() });
     // Keep the fixed-width browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
     let hidden = s.preferences.sidebar_hidden;
@@ -89,6 +98,27 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
     let workspace = row().w_full().h_full().padding(12.0).fill(t.ground).child(crate::shell::rail(s))
         .child(el().w(12.0)).child(sidebar);
     el().w_full().h_full().child(workspace.child(conversation)).child(crate::shell::popup(s)).child(preview_view(s))
+}
+
+fn conversation_state(s: &State) -> El {
+    let t = s.preferences.theme();
+    if s.thread.is_some() && s.cursor.is_empty() && s.busy {
+        let mut loading = col().key("conversation-loading").role("status").label("Loading conversation").w_full().gap(24.0);
+        for width in [0.9, 0.65, 0.8] {
+            loading = loading.child(row().w_full().gap(16.0)
+                .child(el().size(32.0, 32.0).radius(9.0).fill(t.row).a11y_hidden())
+                .child(col().grow(1.0).gap(14.0).child(el().w(120.0).h(12.0).radius(4.0).fill(t.row))
+                    .child(el().w_full().max_w(width * 400.0).h(12.0).radius(4.0).fill(t.row)).child(el().w_full().max_w(220.0).h(12.0).radius(4.0).fill(t.row)).a11y_hidden()));
+        }
+        return loading;
+    }
+    let (title, detail) = if s.thread.is_none() { ("Pick a conversation", "Choose a thread from the sidebar, or use Ctrl+K to find one.") }
+        else if s.history_error.is_some() { ("Conversation unavailable", "Reconnect to load published history. Your draft is preserved.") }
+        else { ("No published messages yet", "Send a prompt below to start this conversation.") };
+    col().key("conversation-empty").w_full().min_h(220.0).center().gap(12.0)
+        .child(crate::shell::icon(s, "MessagesSquare", 28.0, t.subtle))
+        .child(text(title).font(TextStyle::new(16.0, 500.0)).color(t.text))
+        .child(text(detail).font(font(12.0)).color(t.subtle).w_full().wrap())
 }
 
 fn message_row(s: &State, index: usize) -> El {
@@ -102,7 +132,8 @@ fn message_row(s: &State, index: usize) -> El {
     if index == start { content = content.child(crate::transcript::metadata(s, message, working)); }
     let body = crate::transcript::body(message);
     if body.is_empty() {
-        content = content.child(text(if s.replay.running { "Receiving text…" } else { "Press Play to stream the workload." }).font(font(13.0)).color(t.muted));
+        if s.replay_mode { content = content.child(text(if s.replay.running { "Receiving text…" } else { "Press Play to stream the workload." }).font(font(13.0)).color(t.muted)); }
+        else if message.attachments.is_empty() { content = content.child(text("No text content · view rich content in Discord").font(font(12.0)).color(t.subtle).w_full().wrap()); }
     } else {
         content = content.child(crate::rich_text::view(s, message, index));
     }
@@ -112,7 +143,7 @@ fn message_row(s: &State, index: usize) -> El {
     if let Some(edited) = &message.edited_at {
         content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle));
     }
-    if index == end && assistant && !working {
+    if index == end && assistant && !working && (s.replay_mode || !s.transcript_stale) {
         content = content.child(crate::rich_text::response_copy(s, message,
             messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n")));
     }
@@ -136,6 +167,17 @@ fn preview_view(s: &State) -> El {
     el().key("attachment-preview-dialog").role("dialog").label(format!("Preview {}", s.preview.title)).absolute(0.0, 0.0).w_full().h_full().padding(32.0).center()
         .fill(crate::appearance::hex("#000000").alpha(0.7)).focus_return(s.preview.opener.clone())
         .modal_tx(true, |s: &mut State, _: &mut Tx| s.preview.close()).child(preview)
+}
+
+#[cfg(test)] mod conversation_state_tests {
+    use super::*;
+    use rune::{Env, Runtime};
+    #[test] fn loading_uses_skeletons_and_never_claims_the_thread_is_empty() {
+        let mut s = crate::initial(); s.messages.clear(); s.thread = Some("1580548865910898688".into()); s.cursor.clear(); s.busy = true;
+        let mut rt = Runtime::new(s, |s, _| conversation_state(s), (800.0, 500.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        assert!(rt.find("conversation-loading").is_some()); assert!(rt.find("conversation-empty").is_none());
+    }
 }
 
 #[cfg(test)]

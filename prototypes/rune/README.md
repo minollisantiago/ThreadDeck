@@ -78,6 +78,9 @@ launcher never terminates an existing Windows app to overwrite locked files.
 
 ### Chat parity: conversation header
 
+See [CHAT-PARITY.md](CHAT-PARITY.md) for the checked first-pass inventory and
+remaining source/native differences, including unported advanced workflows.
+
 The native conversation header now uses the Electron header's 24-point gutters,
 18-point vertical padding, project `#` badge, truncated 14-point title and compact
 status/link actions. Status comes from inventory metadata, not message polling;
@@ -131,6 +134,17 @@ Send and explicit Queue remain separate native actions with their existing
 keyboard shortcuts; no model, Stop, slash picker or expand button is shown until
 the corresponding workflow is implemented. Delivery journaling, duplicate-send
 blocking and restore-without-resend behavior are unchanged.
+
+### Chat parity: conversation states
+
+Empty, loading, unavailable and stale-history states are distinct. Reconnect
+retries existing backend reads without restarting services. Stale/unavailable
+history disables both pointer and keyboard submission while preserving drafts.
+Conversation find is opened from the header or Ctrl+F rather than permanently
+occupying the transcript; history-result navigation still opens it automatically.
+Jump to latest floats above the reading area without resizing it. Per-thread
+scroll restoration and exact prepend anchoring still need a dedicated pass;
+tail-follow protection and message-ID history navigation remain unchanged.
 
 ### Desktop / Start menu shortcut
 

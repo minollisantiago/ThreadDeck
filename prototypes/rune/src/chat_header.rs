@@ -93,6 +93,10 @@ pub fn view(s: &State) -> El {
                 .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(11.0, 400.0).lh(17.05)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
             .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()));
     if let Some((_, session, verified)) = current {
+        header = header.child(action(s, "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, tx| {
+            s.navigation.open = !s.navigation.open;
+            if s.navigation.open { tx.focus("message-find", true); }
+        }));
         let (label, state) = status_label(&session.status, verified);
         let (ink, fill) = s.preferences.badge(state);
         header = header.child(row().key("chat-thread-status").role("status").label(format!("Thread status: {label}"))

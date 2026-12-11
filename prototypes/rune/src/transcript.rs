@@ -46,13 +46,17 @@ pub fn timestamp(value: &str) -> (String, String) {
 pub fn avatar(s: &State, message: &Message) -> El {
     let t = s.preferences.theme();
     let assistant = role(message) == Role::Assistant;
-    let base = el().key(format!("message-avatar-{}", message.id)).size(32.0, 32.0).radius(if assistant { 16.0 } else { 9.0 }).clip_rounded(if assistant { 16.0 } else { 9.0 }).center().a11y_hidden();
+    let base = el().key(format!("message-avatar-{}", message.id)).size(32.0, 32.0).radius(16.0).clip_rounded(16.0).center().a11y_hidden();
     if assistant {
         return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(shell::icon(s, "Hush", 26.0, t.ink));
     }
     if uses_profile(message, s.identity.profile.as_ref().map(|p| p.id.as_str())) {
         if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) {
             return base.key(format!("message-profile-avatar-{}", message.id)).pixels_fit(image.pixels(), rune::SurfaceFit::Fill);
+        }
+        if let Some(profile) = &s.identity.profile {
+            let initials: String = profile.display_name.split_whitespace().take(2).filter_map(|word| word.chars().next()).flat_map(char::to_uppercase).collect();
+            if !initials.is_empty() { return base.fill(t.row).child(text(initials).font(TextStyle::new(12.0, 400.0)).color(t.muted)); }
         }
     }
     let author = if role(message) == Role::Operator { "You" } else { &message.author };

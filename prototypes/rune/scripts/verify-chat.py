@@ -105,6 +105,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.respond(b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
+            if state['mode'] == 'history-error':
+                self.respond({'error': 'Synthetic history outage'}, 503)
+                return
+            if state['mode'] == 'empty-history':
+                self.respond({'messages': [], 'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             if state['mode'].startswith('transcript'):
                 messages = transcript_messages()[:3] if state['mode'] == 'transcript-working' else transcript_messages()
                 if state['mode'] == 'transcript-rich':
@@ -116,9 +122,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if older:
                 state['pages'] += 1
             self.respond({'messages': [message(i) for i in (range(0, 50) if older else range(50, 100))],
-                          'before': None if older else mid(50), 'cursor': 'fixture', 'stale': False})
+                          'before': None if older else mid(50), 'cursor': 'fixture', 'stale': state['mode'] == 'stale-history'})
         elif path.path.endswith('/changes'):
-            self.respond({'cursor': 'fixture', 'resync': False, 'stale': False, 'changes': []})
+            self.respond({'cursor': 'fixture', 'resync': False, 'stale': state['mode'] == 'stale-history', 'changes': []})
         elif path.path == '/api/search':
             self.respond({'hits': [{'title': 'Native composer fixture', 'project': 'Fixture', 'threadId': A,
                                     'excerpt': 'The quiet lagoon'}], 'indexing': False, 'indexed': 2, 'error': None})
@@ -201,6 +207,26 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('empty-history')
+            nodes, _ = capture('empty-history', [tap(.6, 'thread-0')], 2)
+            assert any(n.get('text') == 'No published messages yet' for n in nodes)
+            assert not any(n.get('key') == 'message-find' and 'rect' in n for n in nodes)
+            print('PASS: empty conversations show guidance without an always-open search toolbar.')
+
+            reset('history-error')
+            nodes, _ = capture('history-error', [tap(.6, 'thread-0')], 2)
+            assert any(n.get('text') == 'Conversation unavailable' for n in nodes)
+            assert any(n.get('key') == 'reconnect-history' and 'rect' in n for n in nodes)
+            print('PASS: failed history offers an explicit reconnect action and preserves the composer.')
+
+            reset('stale-history')
+            nodes, _ = capture('stale-history', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep this draft'),
+                {'t': 1.8, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}], 2.5)
+            assert any(n.get('key') == 'history-stale-banner' and 'rect' in n for n in nodes)
+            assert any(n.get('text') == 'Keep this draft' for n in nodes)
+            assert not state['submits']
+            print('PASS: stale history is visibly marked and keyboard sends cannot bypass its delivery gate.')
+
             for mode in ('dark', 'light'):
                 reset('transcript')
                 nodes, _ = capture(f'transcript-{mode}', [tap(.6, 'thread-0')] + ([tap(.9, 'theme-toggle')] if mode == 'light' else []), 2)
@@ -228,6 +254,11 @@ exit $p.ExitCode"""
             assert any(n.get('key') == f'copy-{mid(1)}' for n in nodes)
             shutil.copy2(root / 'transcript-rich/screen.png', directory / 'transcript-rich.png')
             print('PASS: Markdown renders code-copy and completed-response controls alongside tables and quotes.')
+
+            reset()
+            nodes, _ = capture('conversation-find', [tap(.6, 'thread-0'), tap(.9, 'find-conversation')], 2)
+            assert any(n.get('key') == 'message-find' and 'rect' in n for n in nodes)
+            print('PASS: conversation search opens on demand from the header.')
 
             reset()
             nodes, _ = capture('chat-header', [tap(.6, 'thread-0')], 2)

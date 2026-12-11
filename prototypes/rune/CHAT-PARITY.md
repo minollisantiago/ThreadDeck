@@ -1,0 +1,78 @@
+# Native chat parity
+
+First-pass status. Checked items are implemented, not a claim of pixel-identical
+rendering. Keep Electron intact and never add inert buttons for missing workflows.
+
+## 1. Header
+
+- [x] Project badge, truncated title, verified status and stale fallback.
+- [x] Acknowledged copy link, Discord action, tooltips and keyboard focus.
+- [ ] Exact locale/platform typography and narrow-window comparison.
+
+## 2. Transcript layout
+
+- [x] 800-point content measure, 32-point avatar rail and 16-point gap.
+- [x] Group continuations by author ID without merging stable virtual rows.
+- [x] Separate local operator prompts, queued labels and stripped bot wrapper.
+- [x] Selected Discord profile only for local/matching authors; other initials.
+- [x] Approved Hush silhouette, verified working label, timestamps and edits.
+- [ ] Hush eye/tilt motion and exact locale-matched timestamp formatting.
+
+## 3. Message content
+
+- [x] Body/headings, strong text, inline code, lists, rules, tables and quotes.
+- [x] Code/diff cards with copy controls and completed-response text copy.
+- [x] Clipboard acknowledgement, failure feedback and stale-callback guards.
+- [x] Selectable streaming text, wide-content scrolling and safe HTTP(S) links.
+- [x] Known Discord conversation links navigate internally.
+- [ ] Exact source syntax palette, quote silhouette/margins and complete rich
+      published-Markdown copy (embeds/media are not reconstructed yet).
+
+## 4. Attachments and rich content
+
+- [x] File cards, size, native preview and Open attachment action.
+- [x] Lazy bounded inline image thumbnails, loading/failure/size-limit fallbacks.
+- [x] Enlarged modal preview, Escape, focus restoration and decode error display.
+- [x] Staged attachment chips with removal controls.
+- [ ] Discord embed cards, accent containers, separators and interaction fallback.
+- [ ] In-app download/save dialog rather than OS/browser Open attachment.
+
+## 5. Compact composer
+
+- [x] Source-derived width, gutters, box, input type, toolbar and focus border.
+- [x] Auto-growth (62–180 points), internal scrolling and activity indication.
+- [x] Attachment, Send, explicit Queue and keyboard shortcuts.
+- [x] Upload/limit feedback and outgoing prompts in transcript delivery states.
+- [x] One-shot IDs, uncertain-delivery lock, journal and non-destructive restore.
+- [ ] Native outgoing Markdown rendering (currently selectable plain text).
+
+## 6. Conversation states and reading
+
+- [x] Empty workspace, empty thread, loading skeleton and unavailable history.
+- [x] Reconnect, stale warning and stale-history submission gate.
+- [x] On-demand conversation find, paginated history and stable message reveal.
+- [x] Floating Jump to latest and existing reading/tail-follow protection.
+- [ ] Per-thread scroll restoration and measured prepend anchoring.
+- [ ] Discord fallback action directly inside the history error banner.
+
+## 7. Later functional parity
+
+- [ ] Stop with confirmation; model/thinking picker; command/skill picker.
+- [ ] Expanded editor; persistent drafts and cross-window conflicts.
+- [ ] Drag/drop and clipboard images; audio recording/playback/prompt controls.
+- [ ] Safe rendered HTML preview, pinning, detached windows and Vim mode.
+
+## 8. Verification
+
+- [x] Dark/light transcript captures from synthetic native D3D12 fixtures.
+- [x] Actual renderer capture and computed styles with matching fixture messages
+      (`scripts/capture-chat-reference.mjs`). JetBrains Mono verified via CDP.
+- [x] Group identity, operator boundaries, clipboard guards and editor-growth tests.
+- [x] Native regression coverage for sends/queues, journals, previews, stale states,
+      search, profile, appearance and sidebar motion unit tests.
+- [ ] Exact pixel parity across all hover/focus/loading/error/selection states.
+- [ ] Real coding-conversation validation with a human (no real prompts sent by tests).
+
+Current source/native differences: timestamp locale (24-hour native versus source
+browser locale), minor header/vertical spacing, platform font rasterization,
+native explicit Queue action, and the missing workflows/content marked above.

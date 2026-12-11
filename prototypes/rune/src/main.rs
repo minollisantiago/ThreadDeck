@@ -35,6 +35,7 @@ struct State {
     messages: Vec<Message>,
     status: String,
     transcript_stale: bool,
+    history_error: Option<String>,
     clipboard: rich_text::Feedback,
     inventory: Latest<Result<Snapshot, String>>,
     history: Latest<(u64, Result<Update, String>)>,
@@ -124,6 +125,7 @@ fn open_thread(s: &mut State, session: Session) {
     s.title = session.title;
     s.messages.clear();
     s.transcript_stale = true;
+    s.history_error = None;
     s.cursor.clear();
     s.generation += 1;
     s.busy = false;
@@ -213,6 +215,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             s.next_poll = now + 0.5;
             match result {
                 Ok(update) => {
+                    s.history_error = None;
                     let replaced = update.replace;
                     if replaced && !s.paged && !s.loading_older { s.before = update.before.clone(); }
                     for change in &update.changes {
@@ -235,6 +238,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     s.status = status;
                 }
                 Err(error) => {
+                    s.history_error = Some(error.clone());
                     s.transcript_stale = true;
                     changed |= s.status != error;
                     s.status = error;
@@ -309,6 +313,7 @@ fn initial() -> State {
         status: if stress { "Synthetic dataset · no network requests · variable-height rows" }
             else { "Select a thread · existing backend only" }.into(),
         transcript_stale: true,
+        history_error: None,
         clipboard: Default::default(),
         inventory: Latest::default(), history: Latest::default(), generation: 0,
         cursor: String::new(), busy: false, next_poll: 0.0, replay_mode, replay,

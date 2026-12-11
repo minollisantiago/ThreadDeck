@@ -3,12 +3,14 @@ use rune::{TextEdit, Tx};
 
 #[derive(Default)]
 pub struct Navigation {
+    pub open: bool,
     pub query: TextEdit, pub target: Option<String>, pub status: String,
     pub active: bool, remaining: usize, previous_len: usize, previous_before: Option<String>,
 }
 
 impl Navigation {
     pub fn start(&mut self, query: &str) {
+        self.open = true;
         self.query = TextEdit::new(query.to_owned());
         self.target = None; self.remaining = 20; self.previous_len = usize::MAX; self.previous_before = None;
         self.active = !query.trim().is_empty();

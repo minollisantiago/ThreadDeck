@@ -124,6 +124,7 @@ impl Composer {
 
 pub fn send(s: &mut State, delivery: &str) {
     if s.demo || s.replay_mode { return; }
+    if s.transcript_stale { s.composer.error = Some("History is unavailable or stale. Reconnect before sending.".into()); return; }
     let Some(thread) = s.thread.clone() else { return; };
     if s.composer.busy || s.composer.blocked(&thread) { return; }
     let draft = s.composer.drafts.entry(thread.clone()).or_default();
