@@ -5,6 +5,7 @@ use std::time::Duration;
 
 #[derive(Clone, Deserialize)]
 pub struct Session {
+    #[serde(default)] pub id: String,
     pub title: String,
     #[serde(rename = "threadId")]
     pub thread_id: Option<String>,

@@ -43,9 +43,10 @@ drafts/windows as part of a rename.
       unsupported/native-platform gaps; not a workspace implementation claim.
 - [x] Native backend-folder discovery and confirmed project registration;
       registration never sends a prompt, uncertain completion uses read-only checks.
-- [ ] Audit thread/project creation, project discovery and rename against the
-      current Electron client; finish project-scoped conversation creation and
-      acknowledged rename workflows (discovery/registration now implemented).
+- [x] Acknowledged conversation rename using real session IDs, title validation,
+      explicit `/rename` confirmation and read-only checks for uncertain outcomes.
+- [ ] Finish project-scoped conversation creation with durable drafts and
+      receipt-driven navigation (discovery/registration and rename implemented).
 - [ ] Audit schedules, proposals, plugins and settings surfaces before calling
       this a complete Electron replacement. Do not silently narrow parity to chat.
 

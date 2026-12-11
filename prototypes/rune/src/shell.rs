@@ -25,6 +25,7 @@ impl Shell {
         icon!("Newspaper");
         icon!("Pin");
         icon!("AppWindow");
+        icon!("ArrowLeft"); icon!("ArrowRight"); icon!("Folder"); icon!("Pencil");
         self.cache = Some(cache);
     }
 }
@@ -57,7 +58,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     s.shell.popup = None; tx.focus(trigger, true);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open { return false; }
+    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open { return false; }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.alt && !event.mods.cmd && !event.mods.shift {
         match event.key {
             rune::Key::Left => { crate::route_history::go(s, false, tx); return true; }

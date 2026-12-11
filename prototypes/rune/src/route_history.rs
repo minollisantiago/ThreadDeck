@@ -16,6 +16,7 @@ impl History {
 fn capture(s: &State) -> Place {
     Place { session: s.thread.as_ref().map(|id| s.projects.iter().flat_map(|p| &p.sessions)
         .find(|session| session.thread_id.as_ref() == Some(id)).cloned().unwrap_or_else(|| Session {
+            id: String::new(),
             title: s.title.clone(), thread_id: Some(id.clone()), guild_id: None,
             status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0,
         })), project: s.project, search: s.finder.active, mode: s.finder.mode,
@@ -85,7 +86,7 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
                 crate::history_search::activate(s, tx); s.finder.query = TextEdit::new("quiet lagoon");
             }))
             .child(el().key("open").role("button").label("Open").focusable(true).size(40.0, 40.0).child(text("Open")).on_press(|s: &mut State, tx: &mut Tx| {
-                crate::open_thread(s, Session { title: "Second".into(), thread_id: Some("1580548865910898689".into()),
+                crate::open_thread(s, Session { id: String::new(), title: "Second".into(), thread_id: Some("1580548865910898689".into()),
                     guild_id: None, status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0 }, tx);
                 s.replay_mode = false; s.finder.clear();
             }))

@@ -98,6 +98,7 @@ pub fn view(s: &State) -> El {
                 .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(11.0, 400.0).lh(17.05)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
             .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()));
     if let Some((_, session, verified)) = current {
+        if crate::rename::available(s) { header = header.child(action(s, "rename-session", "Rename conversation", "Pencil", crate::rename::open)); }
         if !s.detached && !s.demo {
             let session = session.clone(); header = header.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
         }
@@ -151,7 +152,7 @@ pub fn view(s: &State) -> El {
 mod tests {
     use super::*;
     fn session(guild: Option<&str>, thread: &str) -> Session {
-        Session { title: "Fixture".into(), guild_id: guild.map(str::to_owned), thread_id: Some(thread.into()), status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0 }
+        Session { id: String::new(), title: "Fixture".into(), guild_id: guild.map(str::to_owned), thread_id: Some(thread.into()), status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0 }
     }
     #[test] fn links_require_real_guild_and_thread_ids() {
         assert_eq!(discord_link(&session(Some("100000000000000999"), "1580548865910898688")).as_deref(), Some("https://discord.com/channels/100000000000000999/1580548865910898688"));

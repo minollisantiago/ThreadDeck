@@ -98,14 +98,16 @@ pub fn modal(s: &State) -> El {
         let mut locations = row().w_full().gap(8.0);
         if let Some(parent) = &data.parent { let path = parent.clone(); locations = locations.child(button(s, "project-parent", "Parent folder", move |s, _| browse(s, path.clone())).disabled(b.busy)); }
         for (i, location) in data.locations.iter().take(3).enumerate() { let path = location.clone(); locations = locations.child(button(s, &format!("project-location-{i}"), &format!("Location {}", i + 1), move |s, _| browse(s, path.clone())).help(location).disabled(b.busy)); }
-        content = content.child(locations).child(col().key("project-folder-scroll").w_full().h(180.0).scroll(ScrollSpec::default())
+        content = content.child(locations);
+        if data.entries.is_empty() { content = content.child(text("No visible subfolders. Register this folder or enter another path.").key("project-folders-empty").font(font).color(t.subtle).w_full().wrap()); }
+        else { content = content.child(col().key("project-folder-scroll").w_full().h(180.0).scroll(ScrollSpec::default())
             .child(col().w_full().growth(rune::GrowthSpec::default()).virtual_rows(data.entries.len(), 44.0, |_: &State, i| format!("project-folder-{i}").into(), |s: &State, i| {
                 let entry = &s.project_browser.data.as_ref().unwrap().entries[i]; let path = entry.directory.clone();
                 let label = format!("{}{}{}", entry.name, if entry.repository { " · repository" } else { "" }, if entry.registered.is_some() { " · registered" } else { "" });
                 let t = s.preferences.theme();
                 el().key(format!("project-folder-{i}")).role("button").label(&label).help(&entry.directory).focusable(true).w_full().h(40.0).px(10.0).radius(8.0).center_y().hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
                     .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.ink).w_full().truncate()).disabled(s.project_browser.busy).on_press(move |s: &mut State, _: &mut Tx| browse(s, path.clone()))
-            })));
+            }))); }
         if let Some(project) = &data.registered {
             content = content.child(text(format!("Already registered: {}", project.name)).key("project-registered").role("status").font(font).color(t.ink).w_full().wrap());
         } else {

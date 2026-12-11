@@ -27,7 +27,7 @@ fn refresh(s: &mut State) {
     let Some(thread) = s.thread.clone() else { return; }; if !s.controls.supports("catalog") || s.commands.loading { return; }
     s.commands.loading = true; s.commands.error = None;
     s.commands.worker.request((s.port, thread, s.generation), |(port, thread, generation)| (generation, client::get(port, &format!("/api/chat/threads/{thread}/catalog"))
-        .and_then(|value| serde_json::from_value::<Catalog>(value).map(|catalog| catalog.entries.into_iter().filter(|e| !e.name.is_empty() && !e.name.contains(char::is_whitespace) && (["command", "skill"].contains(&e.kind.as_str()) || e.kind == "control" && model_control(&e.name))).collect()).map_err(|e| e.to_string()))));
+        .and_then(|value| serde_json::from_value::<Catalog>(value).map(|catalog| catalog.entries.into_iter().filter(|e| !e.name.is_empty() && !e.name.contains(char::is_whitespace) && (["command", "skill"].contains(&e.kind.as_str()) || e.kind == "control" && (model_control(&e.name) || e.name == "rename"))).collect()).map_err(|e| e.to_string()))));
 }
 pub fn poll(s: &mut State, now: f64) -> bool {
     let mut changed = false;
@@ -43,8 +43,11 @@ pub fn poll(s: &mut State, now: f64) -> bool {
         }, Err(error) => s.commands.error = Some(error) }
     } }
     if s.thread.is_some() && s.controls.supports("catalog") && !s.commands.loading && ((!s.commands.loaded && s.commands.error.is_none()) || now >= s.commands.next && s.commands.loaded) { refresh(s); }
+    if s.commands.loaded && crate::rename::available(s) && !s.commands.entries.iter().any(|entry| entry.kind == "control" && entry.name == "rename") {
+        s.commands.entries.push(Entry { kind: "control".into(), name: "rename".into(), description: Some("Rename the linked session and Discord thread without prompting an agent".into()) }); changed = true;
+    }
     let candidate = s.thread.as_ref().and_then(|thread| s.composer.drafts.get(thread)).filter(|draft|
-        (s.composer.focused || s.commands.inline && s.commands.inline_focused) && !s.models.open && !s.preview.open && !s.project_browser.open && s.shell.popup.is_none() && s.controls.stop_thread.is_none()
+        (s.composer.focused || s.commands.inline && s.commands.inline_focused) && !s.models.open && !s.preview.open && !s.project_browser.open && !s.rename.open && s.shell.popup.is_none() && s.controls.stop_thread.is_none()
         && !s.replay_mode && s.controls.supports("catalog") && draft.text.anchor == draft.text.focus
         && draft.text.focus == draft.text.text.len() && inline_candidate(&draft.text.text, &s.commands.entries))
         .map(|draft| draft.text.text.clone());
@@ -77,7 +80,7 @@ pub fn inline_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 pub fn active_option(s: &State) -> String { matches(s).get(s.commands.selected).map_or(String::new(), |i| format!("command-option-{i}")) }
 fn matches(s: &State) -> Vec<usize> {
     let needle = s.commands.query.text.trim_start_matches('/').to_lowercase();
-    let mut matches: Vec<_> = s.commands.entries.iter().enumerate().filter(|(_, e)| e.kind != "control" || s.controls.supports("model-controls"))
+    let mut matches: Vec<_> = s.commands.entries.iter().enumerate().filter(|(_, e)| e.kind != "control" || if e.name == "rename" { crate::rename::available(s) } else { s.controls.supports("model-controls") })
         .filter_map(|(i, e)| { let name = spelling(e, &s.commands.entries).to_lowercase(); let description = e.description.as_deref().unwrap_or("").to_lowercase();
             if name.trim_start_matches('/').starts_with(&needle) { Some((i, 0)) } else if name.contains(&needle) { Some((i, 1)) } else if description.contains(&needle) { Some((i, 2)) }
             else { let mut letters = needle.chars().peekable(); for c in name.chars() { if letters.peek() == Some(&c) { letters.next(); } } letters.peek().is_none().then_some((i, 3)) } }).collect();
@@ -98,8 +101,12 @@ pub fn modal(s: &State) -> El {
     if let Some(error) = &s.commands.error { options = options.child(text(error.clone()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()).child(controls::button(s, "command-retry", "Retry catalog", |s, _| refresh(s))); }
     else if s.commands.loading { options = options.child(text("Loading commands and skills…").role("status").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
     else { let hits = matches(s); if hits.is_empty() { options = options.child(text("No matching commands or skills.").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
-        for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; options = options.child(controls::button(s, &format!("command-option-{i}"), &spelling(entry, &s.commands.entries), move |s, tx| choose(s, i, tx)).role("option").a11y_selected(position == s.commands.selected).w_full().py(8.0).checked(position == s.commands.selected).fill(if position == s.commands.selected { t.row } else { t.surface })
-            .child(text(format!("{} · {}", entry.kind, entry.description.as_deref().unwrap_or(""))).font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap())); }
+        for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; let label = spelling(entry, &s.commands.entries);
+            options = options.child(col().key(format!("command-option-{i}")).role("option").label(&label).a11y_selected(position == s.commands.selected).focusable(true).w_full().min_h(48.0).padding(10.0).gap(4.0).radius(8.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink).fill(if position == s.commands.selected { t.row } else { t.surface })
+                .child(text(label).font(TextStyle::new(12.0, 500.0)).color(t.ink).w_full().wrap())
+                .child(text(format!("{} · {}", entry.kind, entry.description.as_deref().unwrap_or(""))).font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap())
+                .on_press(move |s: &mut State, tx: &mut Tx| choose(s, i, tx)));
+        }
     }
     if s.commands.inline {
         return col().key("inline-slash-picker").w(520.0).max_h(390.0).padding(12.0).gap(8.0).radius(12.0).fill(t.surface).border(1.0, t.rule)

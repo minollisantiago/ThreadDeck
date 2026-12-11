@@ -19,6 +19,7 @@ mod model_picker;
 mod command_picker;
 mod pins;
 mod project_browser;
+mod rename;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -91,6 +92,7 @@ struct State {
     commands: command_picker::Picker,
     pins: pins::Pins,
     project_browser: project_browser::Browser,
+    rename: rename::Rename,
     detached: bool, pending_thread: Option<Session>,
     windows: HashMap<String, rune::WindowHandle>,
 }
@@ -332,6 +334,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= model_picker::poll(s);
     changed |= command_picker::poll(s, now);
     changed |= project_browser::poll(s);
+    changed |= rename::poll(s, tx);
     changed
 }
 
@@ -349,13 +352,13 @@ fn initial() -> State {
     State {
         port, demo,
         projects: if demo { vec![Project { id: "demo".into(), name: "ThreadDeck".into(), sessions: vec![
-            Session { title: "Native streaming experiment".into(), thread_id: Some("1580548865910898688".into()), guild_id: None, status: "replay".into(), updated_at: 3, response_at: None, agent_count: 0 },
-            Session { title: "Search worker performance".into(), thread_id: Some("1580548865910898689".into()), guild_id: None, status: "idle".into(), updated_at: 2, response_at: None, agent_count: 0 },
-            Session { title: "Windows GPU rendering".into(), thread_id: Some("1580548865910898690".into()), guild_id: None, status: "idle".into(), updated_at: 1, response_at: None, agent_count: 0 },
+            Session { id: String::new(), title: "Native streaming experiment".into(), thread_id: Some("1580548865910898688".into()), guild_id: None, status: "replay".into(), updated_at: 3, response_at: None, agent_count: 0 },
+            Session { id: String::new(), title: "Search worker performance".into(), thread_id: Some("1580548865910898689".into()), guild_id: None, status: "idle".into(), updated_at: 2, response_at: None, agent_count: 0 },
+            Session { id: String::new(), title: "Windows GPU rendering".into(), thread_id: Some("1580548865910898690".into()), guild_id: None, status: "idle".into(), updated_at: 1, response_at: None, agent_count: 0 },
         ] }, Project { id: "sandbox".into(), name: "Sandbox".into(), sessions: vec![
-            Session { title: "Café Unicode navigation".into(), thread_id: Some("1580548865910898691".into()), guild_id: None, status: "idle".into(), updated_at: 6, response_at: None, agent_count: 0 },
-            Session { title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None, agent_count: 0 },
-            Session { title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None, agent_count: 0 },
+            Session { id: String::new(), title: "Café Unicode navigation".into(), thread_id: Some("1580548865910898691".into()), guild_id: None, status: "idle".into(), updated_at: 6, response_at: None, agent_count: 0 },
+            Session { id: String::new(), title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None, agent_count: 0 },
+            Session { id: String::new(), title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None, agent_count: 0 },
         ] }] } else { vec![] },
         project: 0, thread: stress.then(|| "1580548865910898688".into()),
         title: if stress { "1,000-message virtualized history · synthetic" } else { "Choose a conversation" }.into(),
@@ -389,6 +392,7 @@ fn initial() -> State {
         commands: command_picker::Picker::new(),
         pins: pins::Pins::new(demo),
         project_browser: project_browser::Browser::new(),
+        rename: rename::Rename::new(),
         detached: false, pending_thread: None, windows: HashMap::new(),
     }
 }
@@ -411,6 +415,7 @@ fn application(detached: bool) -> App<State> {
         s.controls.info_worker.set_waker(waker.clone()); s.controls.abort_worker.set_waker(waker.clone());
         s.models.worker.set_waker(waker.clone());
         s.project_browser.worker.set_waker(waker.clone());
+        s.rename.worker.set_waker(waker.clone());
         s.commands.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());

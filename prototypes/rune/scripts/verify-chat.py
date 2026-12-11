@@ -101,7 +101,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.respond({'health': 'stale' if state['mode'] == 'stale-header' else 'connected',
                           'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
-                {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] in ('transcript-working', 'stop-working', 'stop-unsupported') else 'idle', 'updatedAt': 2, 'responseAt': at},
+                {'id': 'ses_fixture' if state['mode'].startswith('rename') else '', 'title': state.get('renamed_title', 'Native composer fixture'), 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] in ('transcript-working', 'stop-working', 'stop-unsupported') else 'idle', 'updatedAt': 2, 'responseAt': at},
                 {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'updatedAt': 1, 'responseAt': at}]}]})
         elif path.path == '/api/projects/browse':
             directory = urllib.parse.parse_qs(path.query).get('directory', ['/srv/projects'])[0] or '/srv/projects'
@@ -211,7 +211,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/projects/register':
+        if self.path == '/api/sessions/ses_fixture/rename':
+            value = json.loads(body)
+            state.setdefault('renames', []).append(value)
+            state['renamed_title'] = value['title']
+            self.respond({'error': 'Synthetic partial rename'} if state['mode'] == 'rename-error' else {'title': value['title']}, 503 if state['mode'] == 'rename-error' else 200)
+        elif self.path == '/api/projects/register':
             state.setdefault('project_registrations', []).append(json.loads(body))
             state['project_registered'] = True
             if state['mode'] == 'project-uncertain':
@@ -301,11 +306,42 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('rename')
+            nodes, _ = capture('rename-cancel', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep this unsent draft'),
+                tap(1.7, 'rename-session'), tap(2.1, 'rename-cancel')], 2.8)
+            assert not state.get('renames') and not state['submits']
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == 'Keep this unsent draft' for n in nodes)
+            print('PASS: cancelling Rename preserves the ordinary composer draft and sends no request.')
+
+            reset('rename')
+            rename_events = [tap(.6, 'thread-0'), tap(.9, 'rename-session'), tap(1.2, 'rename-title'),
+                {'t': 1.3, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}, typing(1.5, '--help new title'), tap(2.2, 'rename-save')]
+            nodes, _ = capture('rename-confirm', rename_events, 3)
+            assert state.get('renames') == [{'title': '--help new title'}] and not state['submits'], [(n.get('key'), n.get('text'), n.get('name')) for n in nodes if n.get('text') or n.get('key', '').startswith('rename')]
+            assert any(n.get('key') == 'chat-title' and n.get('text') == '--help new title' for n in nodes)
+            shutil.copy2(root / 'rename-confirm/screen.png', directory / 'rename-rust.png')
+            print('PASS: Rename calls the session-ID metadata endpoint once and updates the acknowledged native title without prompting an agent.')
+
+            reset('rename-error')
+            nodes, _ = capture('rename-recheck', rename_events + [tap(2.7, 'rename-save'), tap(3.0, 'rename-check')], 3.8)
+            assert len(state['renames']) == 1 and not state['submits']
+            assert any(n.get('key') == 'rename-error' and 'Current published name: --help new title' in n.get('text', '') for n in nodes)
+            print('PASS: uncertain Rename blocks resubmission until a read-only inventory check and never retries automatically.')
+
+            reset('rename')
+            nodes, draft_root = capture('rename-slash', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, '/rename Slash title'),
+                {'t': 1.6, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}, tap(2.1, 'rename-save')], 3)
+            assert state['renames'] == [{'title': 'Slash title'}] and not state['submits']
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Slash title' for n in nodes)
+            assert any(n.get('key') == f'composer-{A}' and not n.get('text') for n in nodes)
+            print('PASS: /rename routes to explicit metadata confirmation and consumes only its exact draft after acknowledgement.')
+
             reset()
             nodes, _ = capture('project-discover', [tap(.6, 'discover-projects'), tap(1.2, 'project-folder-0')], 2.1)
             assert state['project_browses'] == ['/srv/projects', '/srv/projects/new-repo']
             assert any(n.get('key') == 'project-register' and 'rect' in n for n in nodes)
             assert not state.get('project_registrations') and not state['submits']
+            shutil.copy2(root / 'project-discover/screen.png', directory / 'projects-rust.png')
             print('PASS: project discovery browses backend-machine folders without registering or starting an agent.')
 
             reset()
@@ -331,6 +367,7 @@ exit $p.ExitCode"""
             assert any(n.get('key') == 'inline-slash-picker' and 'rect' in n for n in nodes)
             assert any(n.get('key') == f'composer-{A}' and n.get('text') == '/rev' for n in nodes)
             assert not any(n.get('key') == 'command-query' and 'rect' in n for n in nodes) and not state['submits']
+            shutil.copy2(root / 'inline-slash-open/screen.png', directory / 'inline-slash-rust.png')
             print('PASS: typing a leading slash automatically filters inline commands without stealing composer input.')
 
             reset('catalog')

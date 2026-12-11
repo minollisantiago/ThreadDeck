@@ -147,6 +147,10 @@ pub fn send(s: &mut State, delivery: &str) {
         s.composer.error = Some(s.commands.error.clone().unwrap_or_else(|| "Wait for the command catalog before invoking a command or skill.".into())); return;
     }
     if let Some((entry, arguments)) = &invocation {
+        if entry.kind == "control" && entry.name == "rename" {
+            if delivery == "queue" || !draft.files.is_empty() { s.composer.error = Some("Rename requires Send now and no attachments.".into()); return; }
+            crate::rename::open_invocation(s, arguments); return;
+        }
         if entry.kind == "skill" && delivery == "queue" { s.composer.error = Some("Skills cannot be queued. Choose Send now.".into()); return; }
         if entry.kind == "control" && crate::command_picker::model_control(&entry.name) {
             if delivery == "queue" || !draft.files.is_empty() { s.composer.error = Some("Model controls require Send now and no attachments.".into()); return; }

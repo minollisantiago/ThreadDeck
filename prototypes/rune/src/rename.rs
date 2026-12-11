@@ -1,0 +1,107 @@
+//! Rename is a real session metadata action, never an agent command/prompt.
+use crate::{State, client::{self, Session}, session_controls::button};
+use rune::{El, Latest, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
+const SESSION_PATH: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'_').remove(b'-').remove(b'.').remove(b'~').remove(b'!').remove(b'\'').remove(b'(').remove(b')').remove(b'*');
+
+pub struct Rename {
+    pub open: bool, pub worker: Latest<(String, String, Result<(), String>)>,
+    target: Option<Session>, title: TextEdit, saving: bool, checking: bool,
+    uncertain: bool, error: Option<String>, invocation: Option<String>,
+}
+impl Rename { pub fn new() -> Self { Self { open: false, worker: Latest::default(), target: None, title: TextEdit::new(""), saving: false, checking: false, uncertain: false, error: None, invocation: None } } }
+fn selected(s: &State) -> Option<&Session> {
+    s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.thread_id == s.thread && !session.id.is_empty())
+}
+pub fn available(s: &State) -> bool { !s.demo && !s.replay_mode && s.chat_header.connected() && selected(s).is_some() }
+pub fn open(s: &mut State, tx: &mut Tx) {
+    if !available(s) || s.rename.saving { return; } let Some(session) = selected(s).cloned() else { return; };
+    s.rename.title = TextEdit::new(session.title.clone()); s.rename.target = Some(session);
+    s.rename.open = true; s.rename.uncertain = false; s.rename.checking = false; s.rename.error = None; s.rename.invocation = None;
+    s.commands.open = false; tx.focus("rename-title", true);
+}
+pub fn open_invocation(s: &mut State, arguments: &str) {
+    if !available(s) || s.rename.saving { s.composer.error = Some("Refresh connected session metadata before renaming this conversation.".into()); return; }
+    let Some(session) = selected(s).cloned() else { return; };
+    s.rename.invocation = s.thread.as_ref().and_then(|id| s.composer.drafts.get(id)).map(|draft| draft.text.text.clone());
+    s.rename.title = TextEdit::new(if arguments.trim().is_empty() { session.title.clone() } else { arguments.trim().into() });
+    s.rename.target = Some(session); s.rename.open = true; s.rename.uncertain = false; s.rename.checking = false; s.rename.error = None; s.commands.open = false;
+}
+fn valid(value: &str) -> bool {
+    let value = value.trim(); (1..=100).contains(&value.encode_utf16().count()) && !value.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}')
+}
+fn save(s: &mut State) {
+    if s.rename.saving || s.rename.checking || s.rename.uncertain || !s.rename.open || s.demo { return; }
+    if !valid(&s.rename.title.text) { s.rename.error = Some("Enter a single-line name of 1–100 characters.".into()); return; }
+    let Some(target) = &s.rename.target else { return; };
+    let id = target.id.clone(); let title = s.rename.title.text.trim().to_owned();
+    s.rename.saving = true; s.rename.error = None;
+    s.rename.worker.request((s.port, id, title), |(port, id, title)| {
+        // The session endpoint matches the inventory ID literally (unlike URL
+        // parsers that decode path params). Preserve encodeURIComponent's safe
+        // ID characters, notably OpenCode's `ses_` prefix.
+        let encoded = percent_encoding::percent_encode(id.as_bytes(), SESSION_PATH);
+        let result = client::post(port, &format!("/api/sessions/{encoded}/rename"), &serde_json::json!({ "title": title }))
+            .and_then(|value| if value["title"].as_str() == Some(&title) { Ok(()) } else { Err("Unexpected rename acknowledgement".into()) });
+        (id, title, result)
+    });
+}
+pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    if s.rename.checking && !s.inventory_busy {
+        s.rename.checking = false; changed = true;
+        if s.chat_header.connected() && let Some(target) = &s.rename.target
+            && let Some(session) = s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.id == target.id) {
+            s.rename.uncertain = false;
+            s.rename.error = Some(format!("Current published name: {}. Verify the linked Discord name too before explicitly saving again.", session.title));
+        } else { s.rename.error = Some("Could not check the current name. Reconnect and refresh before retrying.".into()); }
+    }
+    if let Some((id, title, result)) = s.rename.worker.take() {
+        s.rename.saving = false; changed = true;
+        match result {
+            Ok(()) => {
+                for session in s.projects.iter_mut().flat_map(|p| &mut p.sessions).filter(|session| session.id == id) { session.title = title.clone(); }
+                if let Some(target) = &s.rename.target {
+                    if s.thread == target.thread_id { s.title = title.clone(); if s.detached { tx.set_title(format!("{title} · ThreadDeck Rust")); } }
+                    if let Some(thread) = &target.thread_id && let Some(invocation) = &s.rename.invocation
+                        && s.composer.drafts.get(thread).is_some_and(|draft| &draft.text.text == invocation && draft.files.is_empty()) {
+                        match s.draft_store.consume(thread) {
+                            Ok(()) => { s.composer.drafts.entry(thread.clone()).or_default().text = TextEdit::new(""); }
+                            Err(error) => s.composer.error = Some(format!("Renamed, but the invocation draft was kept: {error}")),
+                        }
+                    }
+                }
+                s.finder.reindex(&s.projects); s.rename.open = false; s.controls.status = Some("Conversation renamed".into());
+                crate::refresh(s);
+                if let Some(thread) = &s.thread { tx.focus(format!("composer-{thread}"), true); }
+            }
+            Err(error) => { s.rename.uncertain = true; s.rename.error = Some(format!("Rename could not be confirmed: {error}. The name may already have changed. Check the current name before retrying; no automatic retry will run.")); crate::refresh(s); }
+        }
+    }
+    changed
+}
+pub fn modal(s: &State) -> El {
+    if !s.rename.open { return el(); } let t = s.preferences.theme(); let r = &s.rename; let font = TextStyle::new(12.0, 400.0).lh(20.0);
+    let mut body = col().w_full().max_w(580.0).padding(20.0).gap(14.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
+        .child(text("Rename conversation").font(TextStyle::new(16.0, 500.0)).color(t.text))
+        .child(text("Changes the session title and linked Discord thread name. Does not send a prompt.").font(font).color(t.subtle).w_full().wrap())
+        .child(text_input(&r.title, font).key("rename-title").label("Conversation name · 1–100 characters").single_line().color(t.text).w_full().h(40.0).padding(9.0).radius(8.0).fill(t.row).focus_ring(2.0, 2.0, t.ink)
+            .disabled(r.saving || r.checking).invalid(!valid(&r.title.text)).described_by(if r.error.is_some() { "rename-error" } else { "" })
+            .on_edit(|s: &mut State| &mut s.rename.title).on_submit(|s: &mut State, _: &mut Tx| save(s)));
+    if let Some(error) = &r.error { body = body.child(text(error).key("rename-error").role("alert").font(font).color(t.danger).w_full().wrap()); }
+    if r.uncertain { body = body.child(button(s, "rename-check", if r.checking { "Checking…" } else { "Check current name" }, |s, _| { s.rename.checking = true; crate::refresh(s); }).disabled(r.saving || r.checking)); }
+    body = body.child(row().gap(10.0)
+        .child(button(s, "rename-cancel", "Cancel", |s, _| s.rename.open = false).disabled(r.saving || r.checking))
+        .child(button(s, "rename-save", if r.saving { "Saving…" } else { "Save name" }, |s, _| save(s)).disabled(r.saving || r.checking || r.uncertain || !valid(&r.title.text))));
+    el().key("rename-dialog").role("dialog").label("Rename conversation").absolute(0.0, 0.0).w_full().h_full().padding(24.0).center().fill(crate::appearance::hex("#000000").alpha(0.6))
+        .focus_return(s.thread.as_ref().map_or(String::new(), |thread| format!("composer-{thread}")))
+        .modal_tx(true, |s: &mut State, _: &mut Tx| { if !s.rename.saving && !s.rename.checking { s.rename.open = false; } }).child(body)
+}
+#[cfg(test)] mod tests {
+    #[test] fn session_path_preserves_the_real_inventory_id_prefix() {
+        assert_eq!(percent_encoding::percent_encode(b"ses_fixture", super::SESSION_PATH).to_string(), "ses_fixture");
+    }
+    #[test] fn title_validation_matches_server_utf16_and_single_line_contract() {
+        assert!(super::valid(" --help ")); assert!(super::valid(&"😀".repeat(50)));
+        assert!(!super::valid(&"😀".repeat(51))); assert!(!super::valid("two\nnames")); assert!(!super::valid("\u{7f}")); assert!(!super::valid("  "));
+    }
+}
