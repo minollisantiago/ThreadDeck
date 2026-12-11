@@ -140,6 +140,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
     let selected = s.thread == session.thread_id; let is_unread = unread(s, session);
     let label = match session.status.as_str() { "working" => "Working", "input" => "Input requested", "permission" => "Permission needed", "error" => "Error", _ => "Idle" };
     let session = session.clone();
+    let menu_session = session.clone(); let menu_anchor = format!("thread-{flat}");
     let attention = is_unread || ["input", "permission", "error"].contains(&session.status.as_str());
     let marker = el().absolute(0.0, 11.0).size(3.0, 20.0).radius(2.0).fill(if selected { t.accent } else { t.surface.alpha(0.0) });
     let mut flags = row().gap(5.0).center_y();
@@ -160,6 +161,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .child(el().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
             .focusable(true).focus_ring(2.0, 3.0, t.ink).hover_group().grow(1.0).min_w(0.0).radius(7.0)
             .fill(if selected { t.row } else { t.surface }).child(body).child(marker)
+            .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
             .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; }))
 }
 pub fn browser(s: &State) -> El {

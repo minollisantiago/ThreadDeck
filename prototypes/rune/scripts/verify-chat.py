@@ -309,6 +309,35 @@ exit $p.ExitCode"""
 
         try:
             reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), tap(1.0, 'detach-session'),
+                dict(tap(2.1, 'detach-session'), window=f'thread-{A}')]
+            nodes, _ = capture('detached-reuse-shared-registry', events, 3.5, window=f'thread-{A}')
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Native composer fixture' for n in nodes)
+            assert not any('Could not open thread window' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: detached windows share ownership and reopening the same thread reuses its window instead of creating a duplicate.')
+
+            reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), tap(1.0, 'detach-session'),
+                dict(tap(2.0, 'rune-caption-close'), window=f'thread-{A}'), dict(tap(2.9, 'detach-session'), window='main')]
+            nodes, _ = capture('detached-close-reopen', events, 4, window=f'thread-{A}')
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Native composer fixture' for n in nodes) and not state['submits']
+            print('PASS: closing a detached window clears its registry entry and the same thread can be opened again safely.')
+
+            reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), dict(tap(1.0, 'thread-1'), button='secondary'), {'t': 1.4, 'type': 'menu-pick', 'id': 'new-window'}]
+            nodes, _ = capture('detached-context-menu', events, 3, window=f'thread-{B}')
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Draft isolation fixture' for n in nodes) and not state['submits']
+            print('PASS: the sidebar context action opens the requested background thread in its own window without prompting an agent.')
+            reset()
+            events = [dict(tap(.6, 'thread-0'), window='main'), {'t': 1.0, 'focus_key': 'thread-1'},
+                {'t': 1.2, 'type': 'key', 'name': 'F10', 'shift': True}, {'t': 1.6, 'type': 'menu-pick', 'id': 'new-window'}]
+            nodes, _ = capture('detached-keyboard-context', events, 3, window=f'thread-{B}')
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Draft isolation fixture' for n in nodes) and not state['submits']
+            print('PASS: Shift+F10 exposes the same thread-window context action to keyboard users.')
+            if '--detached-only' in sys.argv:
+                return
+
+            reset()
             nodes, _ = capture('custom-chrome', [tap(.6, 'thread-0')], 2)
             bar = next(n['rect'] for n in nodes if n.get('key') == 'desktop-titlebar' and 'rect' in n)
             assert bar[1] == 0 and bar[3] == 38, bar

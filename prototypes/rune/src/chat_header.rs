@@ -99,7 +99,7 @@ pub fn view(s: &State) -> El {
             .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()));
     if let Some((_, session, verified)) = current {
         if crate::rename::available(s) { header = header.child(action(s, "rename-session", "Rename conversation", "Pencil", crate::rename::open)); }
-        if !s.detached && !s.demo {
+        if !s.demo {
             let session = session.clone(); header = header.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
         }
         let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));

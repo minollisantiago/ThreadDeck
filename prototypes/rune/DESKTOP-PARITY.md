@@ -31,7 +31,7 @@ continues to work without a startup config.
 - [ ] System tray, native alerts, sound/pause preferences and close-to-tray.
 - [x] Themed Windows titlebar through supported Rune custom-frame APIs.
 - [ ] Window bounds/maximize persistence and Windows taskbar identity.
-- [ ] Complete separate-thread-window parity; preserve existing native detach.
+- [x] Shared separate-thread-window ownership, reopen/refocus and context action.
 - [ ] Save for Later, manual per-thread/project read/unread and context actions.
 - [ ] Upload storage usage and explicit safe cleanup.
 - [ ] Shared live snapshot transport across native windows.
@@ -63,3 +63,24 @@ tests cover fullscreen layout and restoration. Windows 11 Snap-hover, Aero Snap
 gestures, Alt+Space interaction, mixed-monitor DPI changes and screen-reader
 speech remain unverified. Existing 1080/680-point minimum widths still restrict
 some Snap zones; this feature does not silently change the content layout policy.
+
+## Separate conversation windows
+
+The earlier native detach feature is retained, not reimplemented. Electron's
+`thread-windows.cjs` and header/sidebar UI entry points were inspected. The native
+registry is now shared by main and detached windows: a request for an existing
+thread refocuses/restores its window instead of attempting a duplicate key. If
+that window navigated elsewhere, its original requested conversation is selected
+again. New windows use Electron's 960x800 initial size, their own retained tree,
+polling, focus, editor and reading state. Header actions work from detached
+windows too; a sidebar right-click/keyboard context action opens a background
+thread without changing the main selection. Only validated thread metadata is
+accepted, never arbitrary window URLs/options. Existing guarded draft flush,
+cross-window conflicts and close behavior remain intact.
+
+Native GPU fixtures verify cross-window reuse, guarded close/reopen and sidebar
+context-menu opening, alongside the existing independent draft/finder checks.
+Window show/focus uses Rune's supported unminimize path; an actual minimized
+detached-window reactivation still needs a human OS check. Unlike Electron's
+main-window-close teardown, closing one native window intentionally leaves other
+native conversation windows alive, preserving the established native contract.

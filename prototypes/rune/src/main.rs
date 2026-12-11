@@ -22,6 +22,7 @@ mod project_browser;
 mod rename;
 mod startup;
 mod window_chrome;
+mod thread_windows;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -97,7 +98,7 @@ struct State {
     rename: rename::Rename,
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     detached: bool, pending_thread: Option<Session>,
-    windows: HashMap<String, rune::WindowHandle>,
+    windows: thread_windows::Registry,
 }
 
 impl State {
@@ -210,8 +211,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         tx.wake_after(Duration::from_millis(500));
     }
     if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
-    for handle in s.windows.values() { if let Some(error) = handle.failure() { s.chat_header.open_error = Some(format!("Could not open thread window: {error}")); changed = true; } }
-    s.windows.retain(|_, handle| !handle.is_closed());
+    changed |= thread_windows::poll(s);
     changed |= s.composer.poll(s.port, now, s.demo, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();
@@ -402,13 +402,13 @@ fn initial() -> State {
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
         startup, startup_status: None,
-        detached: false, pending_thread: None, windows: HashMap::new(),
+        detached: false, pending_thread: None, windows: Default::default(),
     }
 }
 
 fn application(detached: bool) -> App<State> {
     let title = "ThreadDeck · Rust client";
-    let mut spec = AppSpec::new(title, (if detached { 960.0 } else { 1440.0 }, 940.0), initial, ui::view);
+    let mut spec = AppSpec::new(title, (if detached { 960.0 } else { 1440.0 }, if detached { 800.0 } else { 940.0 }), initial, ui::view);
     spec.min_size = Some((if detached { 680.0 } else { 1080.0 }, 680.0));
     spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
     spec.families = ("JetBrains Mono", "JetBrains Mono");
@@ -457,14 +457,5 @@ fn main() {
 }
 
 fn detach(s: &mut State, session: Session) {
-    let Some(thread) = session.thread_id.as_ref().filter(|id| identity::valid_id(id)).cloned() else { return; };
-    if s.demo || s.replay_mode || s.detached { return; }
-    if let Some(handle) = s.windows.get(&thread).filter(|handle| !handle.is_closed()) { handle.show(); handle.focus(); return; }
-    // The new window restores the same private draft; never open it with a stale
-    // disk snapshot while this window still has an unsaved/conflicting edit.
-    if !draft_store::flush(s) { s.chat_header.open_error = Some("Resolve draft storage errors before opening another window.".into()); return; }
-    let port = s.port;
-    let app = application(true).init(move || { let mut child = initial(); child.port = port; child.detached = true; child.pending_thread = Some(session); child });
-    let handle = rune::open_window(rune::WindowSpec::from_app(format!("thread-{thread}"), app));
-    s.windows.insert(thread, handle);
+    thread_windows::open(s, session);
 }
