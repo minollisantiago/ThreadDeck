@@ -1,0 +1,6 @@
+{
+  "events": [
+    { "t": 0.4, "type": "tap", "key": "oldest-loaded", "hold": 0.03 },
+    { "t": 1.2, "type": "tap", "key": "jump-latest", "hold": 0.03 }
+  ]
+}

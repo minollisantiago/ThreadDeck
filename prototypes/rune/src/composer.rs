@@ -1,0 +1,233 @@
+//! Submission is one-shot; receipt checks never repeat the POST.
+use crate::{State, client};
+use rune::{Latest, TextEdit, Tx};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{collections::HashMap, io::Write, path::PathBuf, time::Duration};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct File { pub id: String, pub name: String }
+#[derive(Default)]
+pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Outgoing {
+    pub id: String, pub thread: String, pub text: String, pub files: Vec<File>, pub delivery: String,
+    pub state: String, pub error: Option<String>,
+    #[serde(default)] pub message_ids: Vec<String>,
+}
+impl Outgoing {
+    pub fn terminal(&self) -> bool { matches!(self.state.as_str(), "submitted" | "failed") }
+}
+#[derive(Deserialize)]
+struct Receipt {
+    id: String, state: String,
+    #[serde(rename = "messageIds")] message_ids: Vec<String>,
+    error: Option<String>,
+}
+pub struct Composer {
+    pub drafts: HashMap<String, Draft>, pub outgoing: Vec<Outgoing>, pub error: Option<String>,
+    pub worker: Latest<(String, Result<Value, String>)>,
+    pub uploads: Latest<(String, Vec<Result<File, String>>)>,
+    pub uploading: bool, busy: bool, next_check: f64, next_operation: usize,
+    journal: PathBuf,
+    journal_error: bool,
+}
+impl Composer {
+    pub fn new(demo: bool) -> Self {
+        let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+            .or_else(|| std::env::var_os("XDG_STATE_HOME").map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
+        let journal = root.join("ThreadDeckRunePrototype/operations");
+        let mut outgoing = Vec::new();
+        let mut error = None;
+        if !demo && journal.exists() {
+            match std::fs::read_dir(&journal) {
+                Ok(entries) => for entry in entries {
+                    let result = entry.map_err(|e| e.to_string()).and_then(|entry| {
+                        if entry.path().extension().is_none_or(|e| e != "json") { return Ok(None); }
+                        let bytes = std::fs::read(entry.path()).map_err(|e| e.to_string())?;
+                        let mut item: Outgoing = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                        if uuid::Uuid::parse_str(&item.id).is_err() { return Err("Invalid delivery journal ID".into()); }
+                        item.state = "unknown".into();
+                        item.error = Some("Recovered after restart; checking delivery, never resending automatically.".into());
+                        Ok(Some(item))
+                    });
+                    match result { Ok(Some(item)) => outgoing.push(item), Ok(None) => {}, Err(e) => error = Some(e) }
+                },
+                Err(e) => error = Some(e.to_string()),
+            }
+        }
+        let journal_error = error.is_some();
+        Self { drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
+            uploading: false, busy: false, next_check: 0.0, next_operation: 0, journal }
+    }
+    pub fn blocked(&self, thread: &str) -> bool {
+        self.journal_error || self.busy || self.uploading || self.outgoing.iter().any(|o| o.thread == thread && !o.terminal())
+    }
+    fn record(&self, item: &Outgoing) -> Result<(), String> {
+        std::fs::create_dir_all(&self.journal).map_err(|e| e.to_string())?;
+        #[cfg(unix)] {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&self.journal, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        }
+        let mut options = std::fs::OpenOptions::new(); options.write(true).create_new(true);
+        #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+        let mut file = options.open(self.journal.join(format!("{}.json", item.id))).map_err(|e| e.to_string())?;
+        file.write_all(&serde_json::to_vec(item).map_err(|e| e.to_string())?).and_then(|_| file.sync_all()).map_err(|e| e.to_string())
+    }
+    pub fn poll(&mut self, port: u16, now: f64, demo: bool, tx: &mut Tx) -> bool {
+        let mut changed = false;
+        if let Some((thread, results)) = self.uploads.take() {
+            self.uploading = false;
+            let draft = self.drafts.entry(thread).or_default();
+            for result in results {
+                match result { Ok(file) => draft.files.push(file), Err(e) => self.error = Some(e) }
+            }
+            changed = true;
+        }
+        if let Some((id, result)) = self.worker.take() {
+            self.busy = false;
+            self.next_check = now + 2.0;
+            if let Some(item) = self.outgoing.iter_mut().find(|o| o.id == id) {
+                let result = result.and_then(|value| serde_json::from_value::<Receipt>(value).map_err(|e| e.to_string()))
+                    .and_then(|r| if r.id == id && ["accepted", "creating", "publishing", "published", "transcribing", "dispatching", "submitted", "failed", "unknown"].contains(&r.state.as_str()) { Ok(r) } else { Err("Unexpected delivery receipt".into()) });
+                match result {
+                    Ok(receipt) => { item.state = receipt.state; item.error = receipt.error; item.message_ids = receipt.message_ids; }
+                    Err(error) => { item.state = "unknown".into(); item.error = Some(format!("Delivery uncertain: {error}. Do not resend; checking receipt.")); }
+                }
+                if item.terminal() && !demo {
+                    if let Err(e) = std::fs::remove_file(self.journal.join(format!("{id}.json"))) {
+                        self.error = Some(format!("Delivery resolved but journal cleanup failed: {e}"));
+                    }
+                }
+            }
+            changed = true;
+        }
+        if !demo && !self.busy && now >= self.next_check {
+            let count = self.outgoing.len();
+            if let Some(index) = (0..count).map(|i| (i + self.next_operation) % count).find(|i| !self.outgoing[*i].terminal()) {
+                self.next_operation = index + 1;
+                let id = self.outgoing[index].id.clone();
+                self.busy = true;
+                self.worker.request((port, id), |(port, id)| {
+                    let result = client::get(port, &format!("/api/chat/operations/{id}")); (id, result)
+                });
+            }
+        }
+        if self.outgoing.iter().any(|o| !o.terminal()) && !self.busy && !demo {
+            tx.wake_after(Duration::from_secs_f64((self.next_check - now).max(0.01)));
+        }
+        changed
+    }
+}
+
+pub fn send(s: &mut State, delivery: &str) {
+    if s.demo || s.replay_mode { return; }
+    let Some(thread) = s.thread.clone() else { return; };
+    if s.composer.busy || s.composer.blocked(&thread) { return; }
+    let draft = s.composer.drafts.entry(thread.clone()).or_default();
+    if draft.text.text.encode_utf16().count() > 50_000 || (draft.text.text.trim().is_empty() && draft.files.is_empty()) {
+        s.composer.error = Some("Enter a message or attach files; limit 50,000 characters.".into()); return;
+    }
+    let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: draft.text.text.clone(),
+        files: draft.files.clone(), delivery: delivery.into(), state: "pending".into(), error: None, message_ids: vec![] };
+    if let Err(e) = s.composer.record(&item) {
+        s.composer.error = Some(format!("Not sent: cannot save delivery journal: {e}")); return;
+    }
+    let body = json!({ "requestId": item.id, "threadId": thread, "kind": "prompt", "text": item.text,
+        "delivery": delivery, "files": item.files });
+    s.composer.drafts.insert(thread, Draft::default());
+    s.composer.error = None;
+    s.composer.busy = true;
+    let id = item.id.clone(); s.composer.outgoing.push(item);
+    s.composer.worker.request((s.port, id, body), |(port, id, body)| {
+        (id, client::post(port, "/api/chat/submit", &body))
+    });
+}
+
+pub fn attach(s: &mut State, tx: &mut Tx) {
+    if s.demo || s.replay_mode || s.composer.uploading || s.composer.journal_error { return; }
+    let Some(thread) = s.thread.clone() else { return; };
+    let options = rune::FileDialogOptions { title: "Attach up to 10 files · 10 MiB each".into(), add_to_recent: false, ..Default::default() };
+    tx.open_files(options, move |s: &mut State, result, _| {
+        match result {
+            Ok(Some(paths)) => {
+                if s.composer.uploading { return; }
+                if paths.len() + s.composer.drafts.entry(thread.clone()).or_default().files.len() > 10 {
+                    s.composer.error = Some("Attach at most 10 files.".into()); return;
+                }
+                s.composer.uploading = true; s.composer.error = None;
+                s.composer.uploads.request((s.port, thread.clone(), paths), |(port, thread, paths)| {
+                    let files = paths.into_iter().map(|p| client::upload(port, &p)
+                        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))).collect();
+                    (thread, files)
+                });
+            }
+            Ok(None) => {}, Err(e) => s.composer.error = Some(e.to_string()),
+        }
+    });
+}
+
+pub fn restore(s: &mut State, id: &str) {
+    let Some(item) = s.composer.outgoing.iter().find(|o| o.id == id && o.state == "failed").cloned() else { return; };
+    let draft = s.composer.drafts.entry(item.thread).or_default();
+    if !draft.text.text.is_empty() || !draft.files.is_empty() { s.composer.error = Some("Clear the current draft before restoring.".into()); return; }
+    draft.text = TextEdit::new(item.text); draft.files = item.files;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn item(state: &str) -> Outgoing {
+        Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: "1580548865910898688".into(), text: "Preserve me".into(),
+            delivery: "send".into(), files: vec![], state: state.into(), error: None, message_ids: vec![] }
+    }
+    #[test]
+    fn only_final_receipts_unlock_the_thread() {
+        let mut composer = Composer::new(true);
+        for state in ["pending", "accepted", "creating", "publishing", "published", "transcribing", "dispatching", "unknown", "submitted", "failed"] {
+            composer.outgoing = vec![item(state)];
+            assert_eq!(composer.blocked("1580548865910898688"), !composer.outgoing[0].terminal(), "{state}");
+        }
+    }
+    #[test]
+    fn malformed_journal_locks_delivery() {
+        let mut composer = Composer::new(true);
+        composer.journal_error = true;
+        assert!(composer.blocked("any-thread"));
+    }
+    #[test]
+    fn journal_cannot_overwrite_an_existing_intent() {
+        let mut composer = Composer::new(true);
+        composer.journal = std::env::temp_dir().join(format!("rune-test-{}", uuid::Uuid::new_v4()));
+        let original = item("pending");
+        composer.record(&original).unwrap();
+        let mut changed = original.clone(); changed.text = "Must not replace".into();
+        assert!(composer.record(&changed).is_err());
+        let path = composer.journal.join(format!("{}.json", original.id));
+        let stored: Outgoing = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(stored.text, original.text);
+        std::fs::remove_file(path).unwrap(); std::fs::remove_dir(composer.journal).unwrap();
+    }
+    #[test]
+    fn failed_restore_never_overwrites_a_draft_or_resends() {
+        let mut s = crate::initial(); s.composer = Composer::new(true);
+        let failed = item("failed"); let id = failed.id.clone(); let thread = failed.thread.clone();
+        s.composer.outgoing.push(failed);
+        s.composer.drafts.entry(thread.clone()).or_default().text = TextEdit::new("Existing draft");
+        restore(&mut s, &id);
+        assert_eq!(s.composer.drafts[&thread].text.text, "Existing draft");
+        s.composer.drafts.insert(thread.clone(), Draft::default());
+        restore(&mut s, &id);
+        assert_eq!(s.composer.drafts[&thread].text.text, "Preserve me");
+        assert!(!s.composer.busy);
+    }
+    #[test]
+    fn uncertain_prompts_cannot_be_restored_as_a_new_send() {
+        let mut s = crate::initial(); s.composer = Composer::new(true);
+        let uncertain = item("unknown"); let id = uncertain.id.clone();
+        s.composer.outgoing.push(uncertain);
+        restore(&mut s, &id);
+        assert!(s.composer.drafts.is_empty());
+    }
+}

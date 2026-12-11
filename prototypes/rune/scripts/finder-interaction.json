@@ -1,0 +1,13 @@
+{
+  "events": [
+    { "t": 0.1, "type": "key", "name": "k", "cmd": true, "ctrl": true },
+    { "t": 0.2, "type": "type", "text": "swp", "every": 0.05 },
+    { "t": 0.7, "type": "key", "name": "Enter" },
+    { "t": 1.0, "type": "key", "name": "k", "cmd": true, "ctrl": true },
+    { "t": 1.2, "type": "type", "text": "sandbox", "every": 0.05 },
+    { "t": 1.8, "type": "key", "name": "Down" },
+    { "t": 2.0, "type": "key", "name": "Enter" },
+    { "t": 2.4, "type": "key", "name": "k", "cmd": true, "ctrl": true },
+    { "t": 2.5, "type": "type", "text": "CAFÉ", "every": 0.05 }
+  ]
+}

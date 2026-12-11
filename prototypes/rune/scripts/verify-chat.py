@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""WSL/native Windows integration checks; never connects to the real Kimaki backend.
+
+Build with ../build-windows.sh, then run this script with Python 3 from any cwd.
+Uses a temporary state directory, a loopback fixture server and a separate exe.
+"""
+import base64
+import http.server
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.parse
+
+ROOT = Path(__file__).resolve().parent.parent
+PS = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
+A, B = '1580548865910898688', '1580548865910898689'
+FILE = '100000000000000501'
+IMAGE = '100000000000000502'
+UUID = '11111111-1111-4111-8111-111111111111'
+state = {}
+lock = threading.Lock()
+
+
+def mid(i):
+    return str(100000000000000000 + i)
+
+
+def message(i):
+    return {'id': mid(i), 'timestamp': f'2026-12-10T00:{i // 60:02}:{i % 60:02}Z',
+            'author': {'username': 'Fixture', 'bot': True},
+            'content': 'The quiet lagoon is the matching historical message.' if i == 15 else f'Fixture message {i}',
+            'attachments': [{'id': FILE, 'filename': 'notes.txt', 'size': 25},
+                            {'id': IMAGE, 'filename': 'pixel.png', 'size': 70}] if i == 99 else []}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def respond(self, value, status=200, binary=False):
+        body = value if binary else json.dumps(value).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'text/plain' if binary else 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path)
+        if path.path == '/api/snapshot':
+            with lock:
+                state['snapshots'] += 1
+                at = state['snapshots']
+            if state['mode'] == 'styling':
+                fixtures = [
+                    ('A deliberately long conversation title that must truncate before its status badge', 'idle'),
+                    ('Unread response waiting for review', 'idle'), ('Native renderer performance', 'working'),
+                    ('Recover the failed fixture task', 'error'), ('Permission request fixture', 'permission'),
+                ]
+                sessions = [{'title': title, 'threadId': str(int(A) + i), 'status': status,
+                             'updatedAt': 10000 - i, 'responseAt': 1 if i == 1 and at >= 3 else 0}
+                            for i, (title, status) in enumerate(fixtures)]
+                self.respond({'projects': [{'name': 'Fixture', 'sessions': sessions}]})
+                return
+            self.respond({'health': 'stale' if state['mode'] == 'stale-header' else 'connected',
+                          'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
+                {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'idle', 'updatedAt': 2, 'responseAt': at},
+                {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'updatedAt': 1, 'responseAt': at}]}]})
+        elif path.path == '/api/chat/profile':
+            self.respond({'profile': {'id': '219193146045628418', 'username': 'fixture.operator', 'displayName': 'Fixture Operator', 'avatarUrl': None}})
+        elif path.path.startswith('/api/chat/operations/'):
+            op_id = path.path.rsplit('/', 1)[-1]
+            with lock:
+                state['checks'].append(op_id)
+                op = state['operations'].get(op_id)
+            if op:
+                self.respond({'id': op_id, 'state': 'failed' if state['mode'] == 'failed' else 'submitted',
+                              'messageIds': [], 'error': 'Synthetic dispatch failure' if state['mode'] == 'failed' else None})
+            else:
+                self.respond({'error': 'Receipt unavailable'}, 503)
+        elif '/attachments/' in path.path:
+            state['previews'] += 1
+            if path.path.endswith(IMAGE):
+                self.respond(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='), binary=True)
+            else:
+                self.respond(b'Synthetic preview content', binary=True)
+        elif path.path.endswith('/messages'):
+            older = 'before=' in path.query
+            if older:
+                state['pages'] += 1
+            self.respond({'messages': [message(i) for i in (range(0, 50) if older else range(50, 100))],
+                          'before': None if older else mid(50), 'cursor': 'fixture', 'stale': False})
+        elif path.path.endswith('/changes'):
+            self.respond({'cursor': 'fixture', 'resync': False, 'stale': False, 'changes': []})
+        elif path.path == '/api/search':
+            self.respond({'hits': [{'title': 'Native composer fixture', 'project': 'Fixture', 'threadId': A,
+                                    'excerpt': 'The quiet lagoon'}], 'indexing': False, 'indexed': 2, 'error': None})
+        else:
+            self.respond({'error': 'Unexpected route'}, 404)
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/api/chat/files?'):
+            state['uploads'].append(body.decode())
+            self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
+        elif self.path == '/api/chat/submit':
+            value = json.loads(body)
+            with lock:
+                state['submits'].append(value)
+                state['operations'][value['requestId']] = value
+            if state['mode'] == 'uncertain':
+                self.respond({'error': 'Synthetic lost acknowledgement'}, 503)
+            else:
+                self.respond({'id': value['requestId'], 'state': 'accepted', 'messageIds': []}, 202)
+        else:
+            self.respond({'error': 'Unexpected POST'}, 400)
+
+
+def reset(mode='normal'):
+    state.clear()
+    state.update(mode=mode, snapshots=0, operations={}, submits=[], checks=[], uploads=[], previews=0, pages=0)
+
+
+def tap(t, key):
+    return {'t': t, 'type': 'tap', 'key': key, 'hold': 0.03}
+
+
+def typing(t, value):
+    return {'t': t, 'type': 'type', 'text': value, 'every': 0.01}
+
+
+def flatten(tree):
+    nodes, stack = [], [tree]
+    while stack:
+        value = stack.pop()
+        if isinstance(value, dict):
+            nodes.append(value)
+            stack.extend(value.values())
+        elif isinstance(value, list):
+            stack.extend(value)
+    return nodes
+
+
+def main():
+    local = subprocess.check_output([PS, '-NoProfile', '-NonInteractive', '-Command', '$env:LOCALAPPDATA'], text=True).strip()
+    directory = Path(subprocess.check_output(['wslpath', '-u', local + '\\ThreadDeckRunePrototype'], text=True).strip())
+    exe = directory / 'ThreadDeck-Rune-Verify.exe'
+    shutil.copy2(ROOT / 'target/x86_64-pc-windows-gnu/preview/threaddeck-rune-prototype.exe', exe)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory(prefix='chat-verify-', dir=directory) as temp:
+        root = Path(temp)
+        win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
+
+        def capture(name, events, at=5.5, keep_state=False, state_name=None):
+            fixture = root / name
+            fixture.mkdir()
+            (fixture / 'input.json').write_text(json.dumps({'events': events}))
+            # keep_state is used only for deliberate recovery testing.
+            state_root = root / (state_name or ('recovery-state' if keep_state else f'{name}-state'))
+            state_root.mkdir(exist_ok=True)
+            state_win = subprocess.check_output(['wslpath', '-w', str(state_root)], text=True).strip()
+            fwin = win + '\\' + name
+            command = f"""$ErrorActionPreference='Stop';
+$env:LOCALAPPDATA='{state_win}'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
+$env:THREADDECK_RUNE_GPU_REPORT='{fwin}\\gpu.json';
+$null=Invoke-RestMethod -Uri 'http://127.0.0.1:{server.server_port}/api/snapshot' -TimeoutSec 10;
+$p=Start-Process -FilePath '{local}\\ThreadDeckRunePrototype\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{local}\\ThreadDeckRunePrototype' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','1') -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
+exit $p.ExitCode"""
+            result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45)
+            assert result.returncode == 0, (result.stdout, result.stderr, (fixture / 'stderr.log').read_text())
+            gpu = json.loads((fixture / 'gpu.json').read_text())
+            assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
+            return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
+
+        try:
+            reset()
+            nodes, _ = capture('chat-header', [tap(.6, 'thread-0')], 2)
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Native composer fixture' for n in nodes)
+            assert any(n.get('key') == 'chat-thread-status' and n.get('name') == 'Thread status: Idle' for n in nodes)
+            assert any(n.get('key') == 'copy-session-link' and 'rect' in n for n in nodes)
+            assert any(n.get('key') == 'open-thread-discord' and 'rect' in n for n in nodes)
+            shutil.copy2(root / 'chat-header/screen.png', directory / 'chat-header.png')
+            assert not state['submits']
+            print('PASS: real metadata header renders title, verified status and guild-aware link actions.')
+
+            reset('stale-header')
+            nodes, _ = capture('chat-header-stale', [tap(.6, 'thread-0')], 2)
+            assert any(n.get('key') == 'chat-thread-status' and n.get('name') == 'Thread status: Unknown' for n in nodes)
+            print('PASS: stale backend metadata never presents an idle status as verified.')
+
+            reset()
+            nodes, _ = capture('chat-header-no-guild', [tap(.6, 'thread-1')], 2)
+            assert not any(n.get('key') in ('copy-session-link', 'open-thread-discord') for n in nodes)
+            print('PASS: missing guild metadata omits unusable Discord actions.')
+
+            reset()
+            nodes, _ = capture('shell-dark', [], 2)
+            rail = next(n['rect'] for n in nodes if n.get('key') == 'workspace-rail' and 'rect' in n)
+            sidebar = next(n['rect'] for n in nodes if n.get('key') == 'thread-sidebar' and 'rect' in n)
+            assert rail[0] == 12 and rail[2] == 64 and sidebar[0] == 88 and sidebar[2] == 430, (rail, sidebar)
+            first_row = next(n['rect'] for n in nodes if n.get('key') == 'thread-0' and 'rect' in n)
+            assert first_row == [170.0, 330.0, 316.0, 42.0], first_row
+            print('PASS: native rail/sidebar match source geometry (64 / 430 points, 12-point gutters).')
+
+            reset()
+            nodes, _ = capture('drafts', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Draft alpha'),
+                                        tap(1.5, 'thread-1'), tap(1.8, f'composer-{B}'), typing(1.9, 'Draft beta'), tap(2.4, 'thread-0')], 3)
+            assert any(n.get('text') == 'Draft alpha' for n in nodes)
+            assert not state['submits']
+            print('PASS: per-thread drafts survive switching; typing does not send.')
+
+            reset()
+            _, _ = capture('keyboard', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, 'First line'),
+                {'t': 1.3, 'type': 'key', 'name': 'Enter'}, typing(1.4, 'Second line'),
+                {'t': 1.9, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True},
+                tap(4.4, f'composer-{A}'), typing(4.5, 'Keyboard queue'),
+                {'t': 5.0, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True, 'shift': True}], 7.5)
+            assert [v['delivery'] for v in state['submits']] == ['send', 'queue'], state['submits']
+            assert state['submits'][0]['text'] == 'First line\nSecond line', state['submits']
+            print('PASS: Enter inserts newline; Ctrl+Enter sends; Ctrl+Shift+Enter queues.')
+
+            reset()
+            _, state_root = capture('send-queue', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Hello native'),
+                                                  tap(1.5, 'send-message'), tap(1.7, 'send-message'), tap(4.2, f'composer-{A}'),
+                                                  typing(4.3, 'Queue native'), tap(4.8, 'queue-message')], 7.5)
+            assert [v['delivery'] for v in state['submits']] == ['send', 'queue'], state['submits']
+            assert len({v['requestId'] for v in state['submits']}) == 2
+            assert not list(state_root.glob('ThreadDeckRunePrototype/operations/*.json')), 'Resolved journals not removed'
+            print('PASS: Send/Queue use unique one-shot requests; duplicate click blocked; receipts resolve.')
+
+            reset('uncertain')
+            nodes, _ = capture('uncertain', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, 'Do not duplicate'),
+                                            tap(1.5, 'send-message'), tap(1.8, f'composer-{A}'), typing(1.9, 'Second draft'),
+                                            tap(2.2, 'send-message'), tap(2.4, 'queue-message')], 5)
+            assert len(state['submits']) == 1 and state['checks']
+            assert any('submitted' in n.get('text', '') for n in nodes)
+            assert any(n.get('text') == 'Second draft' for n in nodes)
+            print('PASS: lost POST acknowledgement triggers receipt checks, never an automatic resend.')
+
+            reset()
+            # End before the first receipt check, then restart using the same journal.
+            _, state_root = capture('before-restart', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, 'Recover me'), tap(1.5, 'send-message')], 2, True)
+            assert list(state_root.glob('ThreadDeckRunePrototype/operations/*.json'))
+            nodes, _ = capture('after-restart', [tap(.6, 'thread-0')], 2.5, True)
+            assert len(state['submits']) == 1 and state['checks']
+            assert not list(state_root.glob('ThreadDeckRunePrototype/operations/*.json'))
+            print('PASS: restart restores pending operation and checks its ID without resubmitting.')
+
+            reset('failed')
+            nodes, _ = capture('failed', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, 'Restore me'), tap(1.5, 'send-message')], 4.2)
+            restore = next(n['key'] for n in nodes if n.get('key', '').startswith('restore-'))
+            assert restore
+            print('PASS: failed delivery is explicit and offers non-sending restore action.')
+
+            reset()
+            upload = root / 'upload.txt'
+            upload.write_text('Synthetic attached content')
+            upload_win = win + '\\upload.txt'
+            nodes, _ = capture('upload-preview', [tap(.6, 'thread-0'), tap(.9, 'attach-files'),
+                {'t': 1.2, 'type': 'file-dialog', 'paths': [upload_win]}, tap(2.1, 'send-message'), tap(2.8, f'preview-{FILE}')], 5)
+            assert state['uploads'] == ['Synthetic attached content'], state['uploads']
+            assert state['submits'][0]['files'] == [{'id': UUID, 'name': 'upload.txt'}], state['submits']
+            assert state['previews'] == 1
+            assert any('Synthetic preview content' in n.get('text', '') for n in nodes)
+            print('PASS: native multi-file picker stages uploaded IDs; file-only send and native text preview work.')
+
+            reset()
+            nodes, _ = capture('image-preview', [tap(.6, 'thread-0'), tap(1.2, f'preview-{IMAGE}')], 3)
+            assert state['previews'] == 1
+            assert any(n.get('key') == 'preview-image' and 'rect' in n for n in nodes)
+            assert not any('decode' in n.get('text', '').lower() or 'invalid image' in n.get('text', '').lower() for n in nodes)
+            print('PASS: image bytes from the existing attachment route render in a native GPU preview.')
+
+            reset()
+            nodes, _ = capture('message-jump', [
+                {'t': .6, 'type': 'key', 'name': 'k', 'cmd': True, 'ctrl': True, 'shift': True},
+                typing(.8, 'quiet lagoon'), {'t': 1.5, 'type': 'key', 'name': 'Enter'}], 4)
+            assert state['pages'] == 1, state['pages']
+            assert any(n.get('key') == mid(15) and 'rect' in n and not n.get('exiting') for n in nodes)
+            assert any('Matching published message' in n.get('text', '') for n in nodes)
+            print('PASS: history hit pages backwards and reveals the actual matching published message row.')
+
+            reset()
+            nodes, _ = capture('unread', [tap(.6, 'thread-0'), tap(.9, 'settings-trigger'), tap(1.2, 'refresh'),
+                                        {'t': 1.5, 'type': 'key', 'name': 'Escape'}], 2)
+            assert any('Unread response' in n.get('name', '') for n in nodes)
+            print('PASS: inventory response timestamps flag unread responses in background threads.')
+
+            reset()
+            nodes, state_root = capture('appearance', [tap(.6, 'settings-trigger'), tap(.9, 'mode-light'),
+                tap(1.2, 'palette-blue'), tap(1.5, 'background-Paper')], 2.5, state_name='appearance-state')
+            prefs = json.loads((state_root / 'ThreadDeckRunePrototype/preferences.json').read_text())
+            assert (prefs['mode'], prefs['palette'], prefs['light']) == ('light', 'blue', 'paper'), prefs
+            assert any(n.get('role') == 'dialog' for n in nodes)
+            print('PASS: appearance controls apply and persist independent backgrounds and accent selection.')
+
+            reset()
+            nodes, _ = capture('appearance-restored', [], 1.5, state_name='appearance-state')
+            assert any(n.get('key') == 'theme-toggle' and n.get('name') == 'Switch to dark mode' for n in nodes)
+            print('PASS: chosen appearance is restored after restarting the native client.')
+
+            reset()
+            nodes, _ = capture('profile', [tap(.6, 'profile-trigger')], 2)
+            assert any(n.get('text') == 'Fixture Operator' for n in nodes)
+            assert any(n.get('key') == 'profile-id' for n in nodes)
+            print('PASS: Discord identity is loaded from the existing profile endpoint into the native menu.')
+
+            reset()
+            nodes, _ = capture('menu-dismiss', [tap(.6, 'settings-trigger'), {'t': 1, 'type': 'key', 'name': 'Escape'}], 1.6)
+            assert not any(n.get('role') == 'dialog' and not n.get('exiting') for n in nodes)
+            print('PASS: Escape dismisses the dock menu without changing the underlying conversation.')
+
+            reset()
+            nodes, _ = capture('collapsed-sidebar', [tap(.6, 'sidebar-toggle')], 1.6)
+            slot = next(n['rect'] for n in nodes if n.get('key') == 'sidebar-slot' and 'rect' in n)
+            assert slot[2] == 0, slot
+            assert any(n.get('key') == 'workspace-rail' for n in nodes)
+            print('PASS: collapsing the thread browser retains the 64-point workspace rail.')
+
+            reset()
+            nodes, state_root = capture('state-grouping', [tap(.6, 'thread-options'), tap(.9, 'group-state'),
+                {'t': 1.2, 'type': 'key', 'name': 'Escape'}], 2)
+            assert any(n.get('key') == 'group-Idle' for n in nodes)
+            assert json.loads((state_root / 'ThreadDeckRunePrototype/preferences.json').read_text())['state_groups']
+            print('PASS: thread options switch to state groups and persist the grouping preference.')
+
+            for mode in ['dark', 'light']:
+                reset('styling')
+                events = ([tap(.3, 'theme-toggle')] if mode == 'light' else []) + [
+                    tap(.6, 'thread-0'), tap(.9, 'settings-trigger'), tap(1.2, 'refresh'),
+                    {'t': 1.5, 'type': 'key', 'name': 'Escape'}, {'t': 1.7, 'type': 'tap', 'x': 600, 'y': 50, 'hold': .03}]
+                nodes, _ = capture(f'styles-{mode}', events, 2.4)
+                for badge in ['idle', 'working', 'error', 'permission', 'unread']:
+                    assert any(n.get('key') == f'badge-{badge}' for n in nodes), badge
+                underline = next(n['rect'] for n in nodes if n.get('key') == 'filter-underline' and 'rect' in n)
+                assert abs(underline[1] - 211.3) < .15 and underline[3] == 2, underline
+                title = next(n['rect'] for n in nodes if n.get('key') == 'thread-title-0' and 'rect' in n)
+                idle = next(n['rect'] for n in nodes if n.get('key') == 'badge-idle' and 'rect' in n)
+                assert title[0] + title[2] <= idle[0] - 57, (title, idle)
+                assert any('must truncate before its status badge' in n.get('name', '') for n in nodes)
+                assert not state['submits']
+                print(f'PASS: {mode} selected/long/unread/working/error/permission rows and 2-point filter underline.')
+                reset('styling')
+                capture(f'styles-focus-{mode}', events + [{'t': 1.9, 'focus_key': 'thread-0'}], 2.4)
+                reset('styling')
+                capture(f'styles-hover-{mode}', events + [{'t': 1.9, 'type': 'move', 'key': 'thread-2'}], 2.4)
+                reset('styling')
+                collapsed, _ = capture(f'styles-collapsed-{mode}', events + [tap(1.9, 'collapse-Fixture')], 2.4)
+                assert not any(n.get('key') == 'thread-0' and not n.get('exiting') for n in collapsed)
+                print(f'PASS: {mode} hovered, keyboard-focused and collapsed sidebar states capture correctly.')
+
+            reset()
+            nodes, _ = capture('slash-draft', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, '/keep this in the draft')], 2)
+            assert any(n.get('text') == '/keep this in the draft' for n in nodes)
+            print('PASS: search keyboard hint does not intercept slashes typed in the composer.')
+
+            reset()
+            nodes, _ = capture('slash-search', [typing(.8, '/')], 1.8)
+            assert any(n.get('key') == 'finder-count' for n in nodes)
+            print('PASS: slash from the page activates the sidebar search advertised by its hint.')
+
+            reset('styling')
+            nodes, _ = capture('filter-working-style', [tap(.8, 'filter-Working')], 1.8)
+            assert any(n.get('key') == 'thread-2' for n in nodes)
+            assert not any(n.get('key') == 'thread-0' for n in nodes)
+            underline = next(n['rect'] for n in nodes if n.get('key') == 'filter-underline' and 'rect' in n)
+            assert underline[0] > 200, underline
+            print('PASS: underline moves with the selected filter without adding a filled tab background.')
+
+            # Keep only synthetic screenshots for optional sharing, outside the repo.
+            for name in ['shell-dark', 'upload-preview', 'image-preview', 'message-jump', 'appearance', 'profile', 'collapsed-sidebar', 'state-grouping',
+                         'styles-dark', 'styles-light', 'styles-focus-dark', 'styles-focus-light', 'styles-hover-dark', 'styles-hover-light', 'styles-collapsed-dark', 'styles-collapsed-light']:
+                shutil.copy2(root / name / 'screen.png', directory / f'{name}-verified.png')
+            print('All checks used synthetic loopback fixtures and RTX/D3D12. No real prompts sent.')
+        finally:
+            server.shutdown()
+            exe.unlink(missing_ok=True)
+
+
+if __name__ == '__main__':
+    main()

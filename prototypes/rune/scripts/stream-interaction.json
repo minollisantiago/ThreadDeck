@@ -1,0 +1,9 @@
+{
+  "events": [
+    { "t": 1.0, "type": "tap", "key": "replay-play", "hold": 0.03 },
+    { "t": 1.5, "type": "tap", "key": "replay-play", "hold": 0.03 },
+    { "t": 7.5, "type": "wheel", "key": "replay-scroll", "dy": 1200 },
+    { "t": 8.5, "type": "tap", "key": "jump-latest", "hold": 0.03 },
+    { "t": 9.0, "type": "tap", "key": "rate-burst", "hold": 0.03 }
+  ]
+}

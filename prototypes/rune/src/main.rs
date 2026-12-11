@@ -1,0 +1,346 @@
+//! Native frontend for the existing Kimaki bridge; no service management.
+#![forbid(unsafe_code)]
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+
+mod client;
+mod attachments;
+mod appearance;
+mod identity;
+mod chat_header;
+mod shell;
+mod composer;
+mod navigation;
+mod finder;
+mod gpu;
+mod history_search;
+mod replay;
+mod ui;
+
+use client::{Message, Page, Project, Session, Snapshot, Update};
+use replay::Replay;
+use rune::{App, AppSpec, Latest, Tx};
+use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+
+struct State {
+    port: u16,
+    demo: bool,
+    projects: Vec<Project>,
+    project: usize,
+    thread: Option<String>,
+    title: String,
+    messages: Vec<Message>,
+    status: String,
+    inventory: Latest<Result<Snapshot, String>>,
+    history: Latest<(u64, Result<Update, String>)>,
+    generation: u64,
+    cursor: String,
+    busy: bool,
+    next_poll: f64,
+    replay_mode: bool,
+    replay: Replay,
+    away: bool,
+    changed_while_away: bool,
+    live_changes: usize,
+    renderer: String,
+    finder: finder::Finder,
+    search: history_search::Search,
+    before: Option<String>,
+    older: Latest<(u64, String, Result<Page, String>)>,
+    loading_older: bool,
+    older_error: Option<String>,
+    paged: bool,
+    deleted: HashSet<String>,
+    composer: composer::Composer,
+    preview: attachments::Preview,
+    navigation: navigation::Navigation,
+    seen: HashMap<String, u64>,
+    inventory_busy: bool,
+    next_inventory: f64,
+    preferences: appearance::Preferences,
+    shell: shell::Shell,
+    identity: identity::Identity,
+    chat_header: chat_header::Header,
+}
+
+impl State {
+    fn save_preferences(&mut self) {
+        if self.demo { return; }
+        self.shell.error = appearance::save(&self.preferences).err().map(|e| format!("Could not save preferences: {e}"));
+    }
+    fn shown_messages(&self) -> &[Message] { if self.replay_mode { &self.replay.messages } else { &self.messages } }
+    fn viewport_key(&self) -> String { if self.replay_mode { "replay-scroll".into() } else { format!("live-scroll-{}", self.generation) } }
+}
+
+fn load_older(s: &mut State) {
+    if s.demo || s.replay_mode || s.loading_older { return; }
+    let (Some(thread), Some(before)) = (s.thread.clone(), s.before.clone()) else { return; };
+    s.loading_older = true;
+    s.older_error = None;
+    s.older.request((s.port, thread, before, s.generation), |(port, thread, before, generation)| {
+        let page = client::fetch_page(port, &thread, &before);
+        (generation, before, page)
+    });
+}
+
+fn refresh(s: &mut State) {
+    if s.demo || s.inventory_busy { return; }
+    s.inventory_busy = true;
+    s.status = "Loading projects…".into();
+    s.inventory.request(s.port, |port| {
+        client::get(port, "/api/snapshot")
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+    });
+}
+
+fn request_history(s: &mut State) {
+    if s.demo || s.replay_mode || s.busy { return; }
+    let Some(thread) = s.thread.clone() else { return; };
+    s.busy = true;
+    s.history.request((s.port, thread, s.cursor.clone(), s.generation), |(port, id, cursor, generation)| {
+        (generation, client::fetch_update(port, &id, &cursor))
+    });
+}
+
+fn open_thread(s: &mut State, session: Session) {
+    let Some(id) = session.thread_id.as_ref() else { return; };
+    if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    chat_header::select(s, &session);
+    let id = id.clone();
+    let response_at = session.response_at.unwrap_or(0);
+    s.seen.entry(id.clone()).and_modify(|seen| *seen = (*seen).max(response_at)).or_insert(response_at);
+    s.composer.drafts.entry(id.clone()).or_default();
+    s.navigation = navigation::Navigation::default();
+    s.preview.close();
+    s.thread = Some(id);
+    s.title = session.title;
+    s.messages.clear();
+    s.cursor.clear();
+    s.generation += 1;
+    s.busy = false;
+    s.live_changes = 0;
+    s.before = None;
+    s.loading_older = false;
+    s.older_error = None;
+    s.paged = false;
+    s.deleted.clear();
+    s.away = false;
+    s.changed_while_away = false;
+    s.replay.running = false;
+    s.replay_mode = s.demo;
+    s.status = if s.demo { "Synthetic replay · no network requests" } else { "Loading published messages…" }.into();
+    request_history(s);
+}
+
+fn show_replay(s: &mut State) {
+    s.preview.close();
+    s.replay_mode = true;
+    s.replay.last_tick = None;
+    s.away = false;
+    s.changed_while_away = false;
+}
+
+fn show_live(s: &mut State) {
+    if s.demo { return; }
+    s.replay_mode = false;
+    s.replay.running = false;
+    s.away = false;
+    s.next_poll = 0.0;
+}
+
+fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    changed |= s.composer.poll(s.port, now, s.demo, tx);
+    changed |= s.preview.poll();
+    changed |= s.identity.poll();
+    if let Some(report) = gpu::take() {
+        s.renderer = format!("{} · {} · {}", report.backend, report.adapter,
+            if report.hardware { "hardware GPU" } else { "SOFTWARE RENDERING" });
+        changed = true;
+    }
+    changed |= s.search.poll(s.finder.active && s.finder.mode == finder::Mode::History,
+        s.demo, s.port, &s.finder.query.text, now, tx);
+    if s.finder.active && s.finder.mode == finder::Mode::History {
+        let selected = s.finder.selected.min(s.search.hits().len().saturating_sub(1));
+        if selected != s.finder.selected {
+            s.finder.selected = selected;
+            changed = true;
+            if !s.search.hits().is_empty() { tx.scroll_into_view(format!("finder-hit-{selected}")); }
+        }
+    }
+    if let Some(result) = s.inventory.take() {
+        s.inventory_busy = false;
+        s.next_inventory = now + 10.0;
+        changed = true;
+        match result {
+            Ok(mut snapshot) => {
+                s.chat_header.accept_snapshot(&snapshot, now);
+                for project in &mut snapshot.projects {
+                    project.sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
+                    for session in &project.sessions {
+                        if let Some(id) = &session.thread_id {
+                            let at = session.response_at.unwrap_or(0);
+                            s.seen.entry(id.clone()).or_insert(at);
+                            if s.thread.as_ref() == Some(id) && !s.away && !s.replay_mode { s.seen.insert(id.clone(), at); }
+                        }
+                    }
+                }
+                s.projects = snapshot.projects;
+                s.finder.reindex(&s.projects);
+                if s.finder.active && !s.finder.hits.is_empty() { tx.scroll_into_view("finder-hit-0"); }
+                s.project = s.project.min(s.projects.len().saturating_sub(1));
+                s.status = format!("Existing backend · 127.0.0.1:{}", s.port);
+            }
+            Err(error) => { s.chat_header.invalidate(); s.status = error; }
+        }
+    }
+    if !s.demo && !s.inventory_busy {
+        if now >= s.next_inventory { refresh(s); }
+        else { tx.wake_after(Duration::from_secs_f64((s.next_inventory - now).max(0.01))); }
+    }
+    if let Some((generation, result)) = s.history.take() {
+        if generation == s.generation {
+            s.busy = false;
+            s.next_poll = now + 0.5;
+            match result {
+                Ok(update) => {
+                    let replaced = update.replace;
+                    if replaced && !s.paged && !s.loading_older { s.before = update.before.clone(); }
+                    for change in &update.changes {
+                        match change {
+                            client::Change::Delete(id) => { s.deleted.insert(id.clone()); }
+                            client::Change::Upsert(message) => { s.deleted.remove(&message.id); }
+                        }
+                    }
+                    let (cursor, stale, count) = client::apply(&mut s.messages, update, s.paged || s.loading_older);
+                    s.cursor = cursor;
+                    s.live_changes += count;
+                    if count > 0 && s.away && !s.replay_mode { s.changed_while_away = true; }
+                    let status = if stale {
+                        "Backend reports stale data · retrying".into()
+                    } else {
+                        format!("{} loaded messages · live edits every 500 ms · virtualized history", s.messages.len())
+                    };
+                    changed |= count > 0 || replaced || s.status != status;
+                    s.status = status;
+                }
+                Err(error) => {
+                    changed |= s.status != error;
+                    s.status = error;
+                    s.next_poll = now + 3.0;
+                }
+            }
+        }
+    }
+    if let Some((generation, requested_before, result)) = s.older.take() {
+        if generation == s.generation {
+            s.loading_older = false;
+            changed = true;
+            match result {
+                Ok(page) => {
+                    if page.before.as_deref() == Some(&requested_before) {
+                        s.older_error = Some("History cursor did not advance. Try again later.".into());
+                    } else {
+                        for message in page.messages {
+                            if !s.deleted.contains(&message.id) && !s.messages.iter().any(|m| m.id == message.id) { s.messages.push(message); }
+                        }
+                        s.messages.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then_with(|| a.id.cmp(&b.id)));
+                        s.before = page.before;
+                        s.paged = true;
+                        s.older_error = page.stale.then(|| "Backend reports stale history; displayed messages may be out of date.".into());
+                    }
+                }
+                Err(error) => s.older_error = Some(error),
+            }
+        }
+    }
+    if s.replay_mode {
+        if s.replay.tick(now) {
+            changed = true;
+            if s.away { s.changed_while_away = true; }
+        }
+        if s.replay.running { tx.wake_after(Duration::from_millis(50)); }
+    } else if !s.demo && s.thread.is_some() {
+        if !s.busy && now >= s.next_poll { request_history(s); }
+        if !s.busy { tx.wake_after(Duration::from_secs_f64((s.next_poll - now).max(0.01))); }
+    }
+    changed |= navigation::poll(s, tx);
+    changed |= s.chat_header.poll(now, tx);
+    changed
+}
+
+fn initial() -> State {
+    let stress = std::env::args().any(|a| a == "--stress");
+    let demo = stress || std::env::args().any(|a| a == "--demo");
+    let replay_mode = !stress && (demo || std::env::args().any(|a| a == "--replay"));
+    let port = std::env::var("THREADDECK_RUNE_PORT").unwrap_or_else(|_| "43127".into())
+        .parse::<u16>().expect("THREADDECK_RUNE_PORT must be a valid port number");
+    assert!(port >= 1024, "Use an unprivileged backend port");
+    let mut replay = Replay::new();
+    let (preferences, preference_error) = appearance::load(demo);
+    replay.running = std::env::args().any(|a| a == "--replay");
+    State {
+        port, demo,
+        projects: if demo { vec![Project { name: "ThreadDeck".into(), sessions: vec![
+            Session { title: "Native streaming experiment".into(), thread_id: Some("1580548865910898688".into()), guild_id: None, status: "replay".into(), updated_at: 3, response_at: None },
+            Session { title: "Search worker performance".into(), thread_id: Some("1580548865910898689".into()), guild_id: None, status: "idle".into(), updated_at: 2, response_at: None },
+            Session { title: "Windows GPU rendering".into(), thread_id: Some("1580548865910898690".into()), guild_id: None, status: "idle".into(), updated_at: 1, response_at: None },
+        ] }, Project { name: "Sandbox".into(), sessions: vec![
+            Session { title: "Café Unicode navigation".into(), thread_id: Some("1580548865910898691".into()), guild_id: None, status: "idle".into(), updated_at: 6, response_at: None },
+            Session { title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None },
+            Session { title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None },
+        ] }] } else { vec![] },
+        project: 0, thread: stress.then(|| "1580548865910898688".into()),
+        title: if stress { "1,000-message virtualized history · synthetic" } else { "Choose a conversation" }.into(),
+        messages: if stress { replay::stress_messages() } else { vec![] },
+        status: if stress { "Synthetic dataset · no network requests · variable-height rows" }
+            else { "Select a thread · existing backend only" }.into(),
+        inventory: Latest::default(), history: Latest::default(), generation: 0,
+        cursor: String::new(), busy: false, next_poll: 0.0, replay_mode, replay,
+        away: false, changed_while_away: false, live_changes: 0,
+        renderer: "Renderer initializing…".into(),
+        finder: finder::Finder::new(),
+        search: history_search::Search::new(), before: None, older: Latest::default(), loading_older: false,
+        older_error: None, paged: false, deleted: HashSet::new(),
+        composer: composer::Composer::new(demo), navigation: navigation::Navigation::default(),
+        preview: attachments::Preview::new(),
+        seen: HashMap::new(), inventory_busy: false, next_inventory: 10.0,
+        preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
+        chat_header: chat_header::Header::default(),
+    }
+}
+
+fn main() {
+    // ureq's provider-free Rustls feature requires explicit process setup before
+    // the avatar worker can make HTTPS requests (HTTP fixtures cannot catch it).
+    identity::initialize_tls();
+    let title = if cfg!(target_os = "windows") { "ThreadDeck Rune · Windows GPU Prototype" }
+        else { "ThreadDeck Rune · Prototype" };
+    let mut spec = AppSpec::new(title, (1440.0, 940.0), initial, ui::view);
+    spec.min_size = Some((1080.0, 680.0));
+    spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
+    spec.families = ("JetBrains Mono", "JetBrains Mono");
+    spec.setup = Some(|s: &mut State, waker| {
+        s.finder.reindex(&s.projects);
+        s.inventory.set_waker(waker.clone());
+        s.history.set_waker(waker.clone());
+        s.older.set_waker(waker.clone());
+        s.search.worker.set_waker(waker.clone());
+        s.composer.worker.set_waker(waker.clone());
+        s.composer.uploads.set_waker(waker.clone());
+        s.preview.worker.set_waker(waker.clone());
+        s.preview.cache = Some(rune::ImageCache::new(waker.clone()));
+        s.identity.worker.set_waker(waker.clone());
+        s.identity.avatar_worker.set_waker(waker.clone());
+        s.identity.cache = Some(rune::ImageCache::new(waker.clone()));
+        s.shell.load_icons(waker.clone());
+        gpu::set_waker(waker);
+    });
+    spec.poll = Some(poll);
+    spec.on_key = Some(shell::input_key);
+    let app = App::new(spec).srgb_blend(true).compositor(gpu::Probe::default());
+    let handle = app.handle();
+    app.on_ready(move |_| handle.update(|s, tx| {
+        refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
+    })).run();
+}
