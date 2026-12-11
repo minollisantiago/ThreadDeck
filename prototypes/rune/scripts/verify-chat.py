@@ -271,6 +271,19 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('styling')
+            nodes, pin_root = capture('pin-write', [tap(.6, 'thread-0'), tap(1.0, 'pin-session')], 2.2, state_name='shared-pins')
+            assert A in json.loads((pin_root / 'ThreadDeckRunePrototype/pins.json').read_text()) and not state['submits']
+            reset('styling')
+            nodes, _ = capture('pin-read-active', [tap(.6, 'thread-1'), tap(1.0, 'filter-Active')], 2.2, state_name='shared-pins')
+            assert any(n.get('key') == 'thread-0' and 'rect' in n for n in nodes)
+            print('PASS: pinned idle threads survive restart and stay in Active while another conversation is selected.')
+
+            reset('styling')
+            nodes, pin_root = capture('pin-remove', [tap(.6, 'thread-0'), tap(1.0, 'pin-session')], 2.2, state_name='shared-pins')
+            assert A not in json.loads((pin_root / 'ThreadDeckRunePrototype/pins.json').read_text()) and not state['submits']
+            print('PASS: Unpin removes only the selected local pin without submitting an agent prompt.')
+
             reset()
             find_events = [tap(.6, 'thread-0'), tap(.9, 'find-conversation'), tap(1.1, 'message-find'), typing(1.2, 'Fixture message'), tap(1.7, 'find-message')]
             nodes, _ = capture('find-previous', find_events + [tap(2.3, 'find-previous')], 3.2)

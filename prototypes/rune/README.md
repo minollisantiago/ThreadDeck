@@ -24,6 +24,10 @@ loaded matches, and supports Next/Enter and Previous/Shift+Enter. Previous can
 page backward through older history with the same 20-page safety bound. Counts
 explicitly describe loaded rows, not the entire backend search index.
 
+Pin a conversation from its header to keep it in Active even when idle. Pins
+persist across restarts, sync when a window regains focus and update one thread
+under an OS lock so another window's pins are not overwritten.
+
 ## Catch Up
 
 The native Pending review workspace follows Electron's project grouping, latest

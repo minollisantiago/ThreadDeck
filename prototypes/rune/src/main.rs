@@ -16,6 +16,7 @@ mod catch_up;
 mod session_controls;
 mod model_picker;
 mod command_picker;
+mod pins;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -83,6 +84,7 @@ struct State {
     controls: session_controls::Controls,
     models: model_picker::Picker,
     commands: command_picker::Picker,
+    pins: pins::Pins,
 }
 
 impl State {
@@ -363,6 +365,7 @@ fn initial() -> State {
         controls: session_controls::Controls::new(),
         models: model_picker::Picker::new(),
         commands: command_picker::Picker::new(),
+        pins: pins::Pins::new(demo),
     }
 }
 
@@ -402,7 +405,7 @@ fn main() {
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
     let app = App::new(spec).srgb_blend(true).compositor(gpu::Probe::default())
-        .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); } })
+        .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); } })
         .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
         .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
     let handle = app.handle();

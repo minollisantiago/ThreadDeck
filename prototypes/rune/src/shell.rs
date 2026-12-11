@@ -23,6 +23,7 @@ impl Shell {
         icon!("Paperclip"); icon!("ArrowUp"); icon!("ListPlus");
         icon!("Expand"); icon!("Minimize2");
         icon!("Newspaper");
+        icon!("Pin");
         self.cache = Some(cache);
     }
 }
@@ -154,7 +155,7 @@ pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();
     let working = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| x.status == "working").count();
     let attention = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| ["input", "permission", "error"].contains(&x.status.as_str()) || unread(s, x)).count();
-    let active_projects = s.projects.iter().filter(|p| p.sessions.iter().any(|x| x.status != "idle" || unread(s, x) || x.thread_id == s.thread)).count();
+    let active_projects = s.projects.iter().filter(|p| p.sessions.iter().any(|x| x.status != "idle" || unread(s, x) || x.thread_id == s.thread || x.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)))).count();
     let mut list = col().w_full(); let mut flat = 0; let mut shown = 0; let mut group_count = 0;
     if s.finder.active {
         list = finder_results(s);
@@ -238,7 +239,7 @@ pub fn browser(s: &State) -> El {
 fn visible(s: &State, session: &crate::client::Session) -> bool {
     session.thread_id.is_some() && match s.preferences.filter {
         Filter::All => true,
-        Filter::Active => session.status != "idle" || unread(s, session) || s.thread == session.thread_id,
+        Filter::Active => session.status != "idle" || unread(s, session) || s.thread == session.thread_id || session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)),
         Filter::Attention => ["input", "permission", "error"].contains(&session.status.as_str()) || unread(s, session),
         Filter::Working => session.status == "working",
         Filter::Recent => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok_and(|now|

@@ -22,7 +22,8 @@ drafts/windows as part of a rename.
       where no native backend response action exists (no fake Approve/Deny controls).
 - [x] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy
       cache/retry/stale state, separate tab and seen-vs-read semantics.
-- [ ] Pinned conversations and detached native chat windows.
+- [x] Pinned conversations persist and keep idle threads in Active.
+- [ ] Detached native chat windows.
 - [ ] Thread/search back/forward navigation.
 - [x] Conversation find next/previous matches.
 - [ ] Unread divider and resume-reading navigation.

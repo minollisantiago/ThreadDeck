@@ -95,6 +95,9 @@ pub fn view(s: &State) -> El {
                 .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(11.0, 400.0).lh(17.05)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
             .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()));
     if let Some((_, session, verified)) = current {
+        let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
+        header = header.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", |s, _| crate::pins::toggle(s))
+            .checked(pinned).fill(if pinned { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }));
         header = header.child(action(s, "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, tx| {
             s.navigation.open = !s.navigation.open;
             if s.navigation.open { tx.focus("message-find", true); }
@@ -129,6 +132,7 @@ pub fn view(s: &State) -> El {
         }
     }
     let mut out = col().w_full().child(header);
+    if let Some(error) = &s.pins.error { out = out.child(text(error.clone()).key("pin-error").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).px(24.0).w_full().wrap()); }
     if s.chat_header.copy == CopyState::Copied {
         out = out.child(text("Session link copied").key("session-copy-status").role("status").font(TextStyle::new(10.0, 400.0)).color(t.muted).px(24.0));
     }
