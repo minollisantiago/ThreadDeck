@@ -70,7 +70,8 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [ ] Stop with confirmation; model/thinking picker; command/skill picker.
 - [x] Expanded native editor and Back to chat / Ctrl P, P transitions, preserving
       the draft and measured conversation reading position.
-- [ ] Persistent drafts and cross-window conflicts.
+- [x] Private persistent drafts, caret/selection, restored-file warnings and
+      cross-window revision conflicts with explicit Reload / Keep controls.
 - [ ] Drag/drop and clipboard images; audio recording/playback/prompt controls.
 - [ ] Safe rendered HTML preview, pinning, detached windows and Vim mode.
 

@@ -249,6 +249,12 @@ exit $p.ExitCode"""
             assert any(n.get('text') == 'Other window draft' for n in nodes) and not state['submits']
             print('PASS: explicit Reload replaces the local editor with the saved other-window draft.')
 
+            reset('draft-conflict')
+            nodes, draft_root = capture('draft-conflict-keep', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Local unsent draft'), tap(4.2, 'keep-draft')], 5.5)
+            assert json.loads((draft_root / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'Local unsent draft'
+            assert not any(n.get('key') == 'draft-store-error' for n in nodes) and not state['submits']
+            print('PASS: explicit Keep saves this window’s draft without silently overwriting or sending.')
+
             editor_events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Preserve expanded draft'), tap(1.5, 'toggle-composer'), {'t': 1.7, 'type': 'move', 'x': 800, 'y': 600}]
             reset()
             nodes, _ = capture('editor-expanded', editor_events, 2.5)

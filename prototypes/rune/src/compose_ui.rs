@@ -34,7 +34,9 @@ fn icon_button(s: &State, key: &str, label: &str, icon: &str, active: bool, acti
 pub fn view(s: &State) -> El {
     if s.replay_mode || s.demo || s.thread.is_none() { return el(); }
     let t = s.preferences.theme(); let thread = s.thread.as_ref().unwrap(); let draft = s.composer.drafts.get(thread);
-    let blocked = s.composer.blocked(thread) || s.transcript_stale;
+    let problem = s.draft_store.problem(thread);
+    let draft_problem = problem.is_some();
+    let blocked = s.composer.blocked(thread) || s.transcript_stale || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
@@ -45,6 +47,12 @@ pub fn view(s: &State) -> El {
                 .child(text("Back to chat · Ctrl P, P").font(font(11.0)).color(t.ink)).on_press(toggle));
     }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+    if let Some(problem) = problem {
+        panel = panel.child(text(problem).key("draft-store-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap())
+            .child(row().gap(12.0)
+                .child(el().key("reload-draft").role("button").label("Reload saved draft").focusable(true).min_h(30.0).focus_ring(2.0, 2.0, t.ink).child(text("Reload saved draft").font(font(11.0)).color(t.ink)).disabled(s.draft_store.loading()).on_press(|s: &mut State| crate::draft_store::reload(s)))
+                .child(el().key("keep-draft").role("button").label("Keep this draft").focusable(true).min_h(30.0).focus_ring(2.0, 2.0, t.ink).child(text("Keep this draft").font(font(11.0)).color(t.ink)).on_press(|s: &mut State| { if let Some(thread) = s.thread.clone() { s.draft_store.keep(&thread); } })));
+    }
     if let Some(error) = &s.downloads.error { panel = panel.child(text(error.clone()).key("download-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     let mut editor = col().key("composer-box").w_full().radius(15.0).clip_rounded(15.0).fill(t.surface)
@@ -71,7 +79,7 @@ pub fn view(s: &State) -> El {
             let id = file.id.clone(); let thread = thread.clone();
             files = files.child(row().w_full().padding(10.0).gap(10.0).center_y().radius(9.0).border(1.0, t.rule)
                 .child(shell::icon(s, "Paperclip", 14.0, t.ink))
-                .child(text(file.name.clone()).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help_when_truncated(file.name.clone()))
+                .child(text(format!("{}{}", file.name, if file.available { "" } else { " · reattach after restart" })).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help_when_truncated(file.name.clone()))
                 .child(icon_button(s, &format!("remove-{id}"), &format!("Remove attachment: {}", file.name), "X", false, move |s, _| {
                     s.composer.drafts.entry(thread.clone()).or_default().files.retain(|f| f.id != id);
                 }).disabled(s.composer.uploading)));
@@ -86,7 +94,9 @@ pub fn view(s: &State) -> El {
         .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long))
         .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
     panel = panel.child(editor.child(tools));
-    let feedback = if s.transcript_stale { "History unavailable or stale · reconnect before sending".into() }
+    let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
+        else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
+        else if s.transcript_stale { "History unavailable or stale · reconnect before sending".into() }
         else if blocked { "Delivery/upload pending · do not resend".into() }
         else if too_long { format!("{count} / 50,000 characters · over limit") }
         else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };

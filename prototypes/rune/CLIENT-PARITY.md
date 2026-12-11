@@ -12,7 +12,7 @@ drafts/windows as part of a rename.
 ## Delivery backlog
 
 - [x] Persistent private drafts with caret/selection and attachment metadata.
-- [ ] Cross-window revision conflicts, explicit reload/keep controls.
+- [x] Cross-window revision conflicts, explicit reload/keep controls.
 - [ ] Drag/drop files and clipboard-image attachments.
 - [ ] Connection/recovery indicators and preserved drafts.
 - [ ] Confirmed Stop turn/clear queue with backend acknowledgement.
