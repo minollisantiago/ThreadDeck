@@ -24,7 +24,7 @@ drafts/windows as part of a rename.
       cache/retry/stale state, separate tab and seen-vs-read semantics.
 - [ ] Pinned conversations and detached native chat windows.
 - [ ] Thread/search back/forward navigation.
-- [ ] Conversation find next/previous matches.
+- [x] Conversation find next/previous matches.
 - [ ] Unread divider and resume-reading navigation.
 - [ ] Safe HTML attachment preview with an explicit isolation boundary.
 - [ ] Audio playback, recording and transcription-prompt controls.

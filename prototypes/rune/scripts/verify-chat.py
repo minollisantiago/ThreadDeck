@@ -271,6 +271,22 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            find_events = [tap(.6, 'thread-0'), tap(.9, 'find-conversation'), tap(1.1, 'message-find'), typing(1.2, 'Fixture message'), tap(1.7, 'find-message')]
+            nodes, _ = capture('find-previous', find_events + [tap(2.3, 'find-previous')], 3.2)
+            assert any('Match 49 of 50 loaded' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: Previous selects the prior matching published message and reports its loaded-match position.')
+
+            reset()
+            nodes, _ = capture('find-next', find_events + [tap(2.3, 'find-next')], 3.2)
+            assert any('Match 1 of 50 loaded' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: Next wraps through loaded matching messages without losing the query or sending.')
+
+            reset()
+            nodes, _ = capture('find-older-match', find_events + [tap(2.3, 'find-next'), tap(2.7, 'find-previous')], 4.5)
+            assert state['pages'] == 1 and any('Match 49 of 99 loaded' in n.get('text', '') for n in nodes) and not state['submits']
+            print('PASS: Previous from the oldest loaded match pages backward and reveals an actual older match.')
+
             dropped = root / 'drop-fixture.txt'
             dropped.write_text('Dropped file contents')
             drop_win = win + '\\drop-fixture.txt'
@@ -688,7 +704,7 @@ exit $p.ExitCode"""
                 typing(.8, 'quiet lagoon'), {'t': 1.5, 'type': 'key', 'name': 'Enter'}], 4)
             assert state['pages'] == 1, state['pages']
             assert any(n.get('key') == mid(15) and 'rect' in n and not n.get('exiting') for n in nodes)
-            assert any('Matching published message' in n.get('text', '') for n in nodes)
+            assert any('Match 1 of 1 loaded' in n.get('text', '') for n in nodes)
             print('PASS: history hit pages backwards and reveals the actual matching published message row.')
 
             reset()

@@ -47,8 +47,13 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
             .child(text_input(&s.navigation.query, font(11.0)).key("message-find").label("Find words in published messages")
                 .placeholder("Find in conversation…", t.muted).color(t.text).grow(1.0).min_w(0.0).h(36.0).padding(8.0).fill(t.ground).radius(8.0)
                 .focus_ring(2.0, 2.0, t.ink).single_line().on_edit(|s: &mut State| &mut s.navigation.query)
-                .on_submit(|s: &mut State, _: &mut Tx| { let query = s.navigation.query.text.clone(); s.navigation.start(&query); }))
+                .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
+                    if event.key == rune::Key::Enter && event.mods.shift { crate::navigation::step(s, true, tx); return true; } false
+                })
+                .on_submit(|s: &mut State, tx: &mut Tx| crate::navigation::step(s, false, tx)))
             .child(button(t, "find-message", "Find", false, |s, _| { let query = s.navigation.query.text.clone(); s.navigation.start(&query); }))
+            .child(button(t, "find-previous", "Previous", false, |s, tx| crate::navigation::step(s, true, tx)).help("Previous matching message · Shift+Enter").disabled(s.navigation.active || s.navigation.query.text.trim().is_empty()))
+            .child(button(t, "find-next", "Next", false, |s, tx| crate::navigation::step(s, false, tx)).help("Next matching message · Enter").disabled(s.navigation.active || s.navigation.query.text.trim().is_empty()))
             .child(button(t, "cancel-find", "Clear", false, |s, _| s.navigation = Default::default())));
         if !s.navigation.status.is_empty() { header = header.child(text(s.navigation.status.clone()).key("find-status").role("status").font(font(10.0)).color(t.muted).w_full().wrap()); }
     }

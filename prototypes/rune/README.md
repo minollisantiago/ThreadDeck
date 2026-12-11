@@ -19,6 +19,11 @@ attachments. All three entry points (picker, drop, paste) share the ten-file,
 bytes upload directly from memory; no temporary screenshot files are written.
 Ordinary text paste retains native selection/undo behavior. Staging never sends.
 
+Conversation find selects matching published message rows, reports position among
+loaded matches, and supports Next/Enter and Previous/Shift+Enter. Previous can
+page backward through older history with the same 20-page safety bound. Counts
+explicitly describe loaded rows, not the entire backend search index.
+
 ## Catch Up
 
 The native Pending review workspace follows Electron's project grouping, latest
