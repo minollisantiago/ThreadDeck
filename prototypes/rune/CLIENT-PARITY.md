@@ -16,7 +16,7 @@ drafts/windows as part of a rename.
 - [ ] Drag/drop files and clipboard-image attachments.
 - [x] Connection/recovery indicators and preserved drafts.
 - [x] Confirmed Stop turn/clear queue with backend acknowledgement.
-- [ ] Model/thinking selectors with backend capability discovery.
+- [x] Model/thinking selectors with backend capability discovery.
 - [ ] Searchable command/skill picker and correctly typed submissions.
 - [ ] Permission/input-needed presentation and supported response actions.
 - [x] Catch Up: grouped pending-review batch, latest user/agent excerpts, lazy

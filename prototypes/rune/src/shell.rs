@@ -55,7 +55,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     s.shell.popup = None; tx.focus(trigger, true);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.controls.stop_thread.is_some() { return false; }
+    if s.controls.stop_thread.is_some() || s.models.open { return false; }
     if crate::compose_ui::input_key(s, event, tx) { return true; }
     if s.shell.popup.is_none() && !s.preview.open && !s.replay_mode && s.thread.is_some() && event.mods.cmd
         && (matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("f")) || matches!(event.key, rune::Key::Command('f'))) {

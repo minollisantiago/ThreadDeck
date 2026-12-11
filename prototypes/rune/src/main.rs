@@ -14,6 +14,7 @@ mod reading;
 mod draft_store;
 mod catch_up;
 mod session_controls;
+mod model_picker;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -79,6 +80,7 @@ struct State {
     catch_up: catch_up::CatchUp,
     window_focused: bool,
     controls: session_controls::Controls,
+    models: model_picker::Picker,
 }
 
 impl State {
@@ -130,6 +132,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     if !s.composer.drafts.contains_key(&id) { let draft = s.draft_store.load(&id); s.composer.drafts.insert(id.clone(), draft); }
     s.composer.expanded = false; s.composer.editor_anchor = None; s.composer.editor_prefix = None;
     s.controls.stop_thread = None; s.controls.status = None;
+    s.models.open = false;
     s.navigation = navigation::Navigation::default();
     s.clipboard = Default::default();
     s.preview.close();
@@ -301,6 +304,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.thumbnails.poll(s.generation, s.port);
     changed |= catch_up::poll(s, now, tx);
     changed |= session_controls::poll(s, now, tx);
+    changed |= model_picker::poll(s);
     changed
 }
 
@@ -352,6 +356,7 @@ fn initial() -> State {
         draft_store: draft_store::Store::new(demo),
         catch_up, window_focused: true,
         controls: session_controls::Controls::new(),
+        models: model_picker::Picker::new(),
     }
 }
 
@@ -374,6 +379,7 @@ fn main() {
         s.draft_store.worker.set_waker(waker.clone());
         s.catch_up.worker.set_waker(waker.clone()); s.catch_up.persist.set_waker(waker.clone());
         s.controls.info_worker.set_waker(waker.clone()); s.controls.abort_worker.set_waker(waker.clone());
+        s.models.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());
         s.preview.cache = Some(rune::ImageCache::new(waker.clone()));

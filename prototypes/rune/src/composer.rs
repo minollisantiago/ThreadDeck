@@ -160,6 +160,20 @@ pub fn send(s: &mut State, delivery: &str) {
     });
 }
 
+/// Session controls share the one-shot journal/receipt machinery but never
+/// consume the editor draft or dispatch as an ordinary agent prompt.
+pub fn control(s: &mut State, name: &str, arguments: &str) -> Option<String> {
+    if s.demo || s.replay_mode || s.transcript_stale || !s.controls.supports("model-controls") || name != "models" { return None; }
+    let thread = s.thread.clone()?;
+    if s.composer.blocked(&thread) || s.draft_store.problem(&thread).is_some() { return None; }
+    let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: format!("/{name} {arguments}"), files: vec![], delivery: "send".into(), state: "pending".into(), error: None, message_ids: vec![] };
+    if let Err(error) = s.composer.record(&item) { s.composer.error = Some(format!("Control not sent: cannot save delivery journal: {error}")); return None; }
+    let id = item.id.clone(); let body = json!({"requestId":id,"threadId":thread,"kind":"control","name":name,"text":arguments,"delivery":"send","files":[]});
+    s.composer.outgoing.push(item); s.composer.busy = true; s.composer.error = None;
+    s.composer.worker.request((s.port, id.clone(), body), |(port, id, body)| (id, client::post(port, "/api/chat/submit", &body)));
+    Some(id)
+}
+
 pub fn attach(s: &mut State, tx: &mut Tx) {
     if s.demo || s.replay_mode || s.composer.uploading || s.composer.journal_error { return; }
     if !s.controls.supports("files") { s.composer.error = Some("The bridge does not support file attachments.".into()); return; }

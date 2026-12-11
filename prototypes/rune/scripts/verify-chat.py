@@ -108,11 +108,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
             else:
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
+                if state['mode'] == 'models':
+                    capabilities.append('model-controls')
                 if state['mode'] == 'stop-unsupported':
                     capabilities.remove('abort')
                 self.respond({'protocol': 1, 'actor': 'local-operator', 'kimakiVersion': 'fixture', 'capabilities': capabilities})
         elif path.path == '/api/chat/profile':
             self.respond({'profile': {'id': '219193146045628418', 'username': 'fixture.operator', 'displayName': 'Fixture Operator', 'avatarUrl': None}})
+        elif path.path.endswith('/models'):
+            self.respond({'current': state.get('model_current', {'providerID': 'fixture', 'id': 'balanced', 'variant': 'default'}),
+                'models': [{'providerID': 'fixture', 'id': 'balanced', 'name': 'Balanced fixture', 'variants': ['low', 'high']},
+                           {'providerID': 'fixture', 'id': 'fast', 'name': 'Fast fixture', 'variants': []}]})
         elif path.path.startswith('/api/chat/operations/'):
             op_id = path.path.rsplit('/', 1)[-1]
             with lock:
@@ -182,6 +188,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
         elif self.path == '/api/chat/submit':
             value = json.loads(body)
+            if value.get('kind') == 'control' and value.get('name') == 'models':
+                arguments = value['text'].split()
+                provider, _, model = arguments[0].partition('/')
+                state['model_current'] = {'providerID': provider, 'id': model, 'variant': arguments[1] if len(arguments) > 1 else 'default'}
             with lock:
                 state['submits'].append(value)
                 state['operations'][value['requestId']] = value
@@ -255,6 +265,20 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('models')
+            nodes, _ = capture('model-cancel', [tap(.6, 'thread-0'), tap(1.0, 'select-session-model'), tap(1.7, 'model-cancel')], 2.5)
+            assert not state['submits'] and not any(n.get('key') == 'session-model-dialog' for n in nodes)
+            print('PASS: opening/cancelling the model picker neither sends a prompt nor mutates the session.')
+
+            reset('models')
+            nodes, draft_root = capture('model-apply', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep model draft'),
+                tap(1.5, 'select-session-model'), tap(2.0, 'model-variant-2'), tap(2.4, 'model-apply')], 6)
+            assert len(state['submits']) == 1 and state['submits'][0]['kind'] == 'control' and state['submits'][0]['name'] == 'models'
+            assert state['submits'][0]['text'] == 'fixture/balanced high' and state['submits'][0]['files'] == []
+            assert any(n.get('text') == 'Keep model draft' for n in nodes)
+            assert json.loads((draft_root / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'Keep model draft'
+            print('PASS: model/thinking selection is a journaled session control and preserves the unsent prompt draft.')
+
             reset('stop-working')
             nodes, _ = capture('stop-cancel', [tap(.6, 'thread-0'), tap(1.0, 'stop-turn'), tap(1.5, 'cancel-stop')], 2.5)
             assert not state.get('stops') and not state['submits']

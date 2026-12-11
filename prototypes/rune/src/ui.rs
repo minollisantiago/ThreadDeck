@@ -105,7 +105,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s))
 }
 
 fn conversation_state(s: &State) -> El {

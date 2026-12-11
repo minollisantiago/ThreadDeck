@@ -154,8 +154,10 @@ outgoing delivery receipts now appear as **You** messages in the transcript.
 Send and explicit Queue remain separate native actions with their existing
 keyboard shortcuts. Expand / Back to chat and Ctrl P, P switch to a full-pane
 native editor without losing the draft, caret or measured reading position.
-Outgoing prompts use native Markdown rendering. No model, Stop or slash picker
-button is shown until the corresponding workflow is implemented. Delivery journaling, duplicate-send
+Outgoing prompts use native Markdown rendering. Model/thinking controls and
+confirmed Stop are capability-gated. Model changes use journaled session-control
+requests and never consume an unrelated prompt draft or interrupt an agent.
+The command/skill picker is tracked separately. Delivery journaling, duplicate-send
 blocking and restore-without-resend behavior are unchanged.
 
 ### Chat parity: conversation states
