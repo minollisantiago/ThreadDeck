@@ -55,7 +55,7 @@ impl CatchUp {
             writing: false, retry: 0.0, path, error, disabled }
     }
 }
-pub fn unread(s: &State, session: &Session) -> bool { session.agent_count == 0 && session.thread_id.as_ref().is_some_and(|id| session.response_at.is_some_and(|at| at > s.seen.get(id).copied().unwrap_or(0))) }
+pub fn unread(s: &State, session: &Session) -> bool { session.thread_id.as_ref().is_some_and(|id| crate::read_actions::contains(s, id) || (session.agent_count == 0 && session.response_at.is_some_and(|at| at > s.seen.get(id).copied().unwrap_or(0)))) }
 fn pending(s: &State) -> Vec<Entry> {
     s.projects.iter().flat_map(|p| p.sessions.iter().filter(|session| unread(s, session)).map(|session| Entry { project: p.name.clone(), project_id: if p.id.is_empty() { p.name.clone() } else { p.id.clone() }, session: session.clone() })).collect()
 }
@@ -65,6 +65,11 @@ pub fn flush(s: &mut State) {
     if s.catch_up.disabled { return; }
     let desired = Marks { read: s.seen.clone(), reviewed: s.catch_up.reviewed.clone() };
     if desired != s.catch_up.saved { if let Ok(marks) = save(s.catch_up.path.clone(), desired) { s.catch_up.saved = marks; } }
+}
+pub fn flush_checked(s: &mut State) -> Result<(), String> {
+    if s.catch_up.disabled { return Ok(()); }
+    let marks = save(s.catch_up.path.clone(), Marks { read: s.seen.clone(), reviewed: s.catch_up.reviewed.clone() })?;
+    merge(&mut s.seen, marks.read.clone()); s.catch_up.saved = marks; Ok(())
 }
 fn update_batch(s: &mut State) {
     let pending = pending(s);
@@ -121,7 +126,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.window_focused && s.controls.supports("history") && s.chat_header.connected() && !s.catch_up.visible && !s.composer.expanded && !s.preview.open && !s.project_browser.open && !s.rename.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
         && s.messages.iter().any(|m| transcript::role(m) == transcript::Role::Assistant) {
         if let Some(session) = s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.thread_id == s.thread) {
-            if let Some(thread) = &s.thread { let at = session.response_at.unwrap_or(0); let seen = s.seen.entry(thread.clone()).or_default(); if at > *seen { *seen = at; changed = true; } }
+            if let Some(thread) = &s.thread {
+                if !crate::read_actions::contains(s, thread) || s.manual_read_allowed {
+                    let session = session.clone(); let at = session.response_at.unwrap_or(0);
+                    let seen = s.seen.entry(thread.clone()).or_default(); if at > *seen { *seen = at; changed = true; }
+                    if crate::read_actions::contains(s, thread) { crate::read_actions::mark(s, &session, false); changed = true; }
+                }
+            }
         }
     }
     if s.catch_up.visible { let before: Vec<_> = s.catch_up.entries.iter().map(Entry::key).collect(); update_batch(s); changed |= before != s.catch_up.entries.iter().map(Entry::key).collect::<Vec<_>>(); }

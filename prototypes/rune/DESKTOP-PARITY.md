@@ -33,7 +33,7 @@ continues to work without a startup config.
 - [ ] Window bounds/maximize persistence and Windows taskbar identity.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
 - [x] Save for Later, persistent filter and mouse/keyboard context actions.
-- [ ] Manual per-thread/project read/unread actions.
+- [x] Manual per-thread/project read/unread and global read actions.
 - [x] Upload storage usage and explicit safe cleanup (native attachment guard).
 - [ ] Shared live snapshot transport across native windows.
 
@@ -146,3 +146,22 @@ native windows share live state and reload external changes on focus.
 Verified: independent bookkeeping/shared-state unit test and the existing locked
 set concurrency test; native D3D12 save/filter/restart/keyboard-remove fixtures.
 All actions use synthetic conversation metadata and send no agent work.
+
+## Manual read/unread
+
+Thread context menus expose Mark as read/unread, with valid enabled states.
+Project-group context menus (right-click or Shift+F10) expose whole-project
+read/unread, including filtered-out threads. Global Mark all responses read also
+clears manual overrides. State grouping does not pretend a mixed group is a
+project. Manual unread is a separate persisted set in `manual-unread.json`:
+timestamps remain monotonic and Catch Up review marks remain independent.
+
+Marking the currently visible conversation unread defers automatic read evidence
+in every window. Explicit reopening resumes ordinary loaded/fresh/visible/tail
+evidence checks; merely focusing an existing window does not clear the marker.
+Native windows share manual overrides and monotonic receipts, with external
+process reload on focus. Failed preference/receipt writes are surfaced rather
+than silently acknowledged. Reading still never sends agent work.
+
+Verified: deferral/monotonic-receipt unit test; Windows D3D12 visible-thread unread,
+restart/re-entry, keyboard project read and global read of filtered-out threads.

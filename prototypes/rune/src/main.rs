@@ -25,6 +25,7 @@ mod window_chrome;
 mod thread_windows;
 mod upload_storage;
 mod later;
+mod read_actions;
 mod desktop;
 mod compose_ui;
 mod shell;
@@ -102,6 +103,7 @@ struct State {
     upload_storage: upload_storage::Storage,
     later: later::Shared,
     later_observed: HashSet<String>,
+    manual_unread: read_actions::Shared, manual_observed: HashSet<String>, manual_read_allowed: bool,
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
@@ -150,6 +152,7 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    read_actions::entering(s);
     if s.thread.as_deref() == Some(id) && !s.replay_mode {
         if s.finder.active { route_history::checkpoint(s); }
         catch_up::leave(s, tx); return;
@@ -345,6 +348,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.chat_header.poll(now, tx);
     changed |= s.clipboard.poll(now, tx);
     changed |= s.thumbnails.poll(s.generation, s.port);
+    changed |= read_actions::poll(s);
     changed |= catch_up::poll(s, now, tx);
     changed |= session_controls::poll(s, now, tx);
     changed |= model_picker::poll(s);
@@ -415,6 +419,7 @@ fn initial() -> State {
         upload_storage: Default::default(),
         later: later::new(demo),
         later_observed: HashSet::new(),
+        manual_unread: read_actions::new(demo), manual_observed: HashSet::new(), manual_read_allowed: true,
         startup, startup_status: None,
         detached: false, pending_thread: None, windows: Default::default(),
         desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
@@ -458,7 +463,7 @@ fn application(detached: bool) -> App<State> {
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
     let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=") && arg != "--native-chrome").collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
-        .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); later::sync(s); } })
+        .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s); } })
         .on_visibility(|s, visible, _| s.window_visible = visible)
         .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
         .on_close(|s, _| desktop::closed(s))

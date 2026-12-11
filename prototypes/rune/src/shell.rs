@@ -194,6 +194,7 @@ pub fn browser(s: &State) -> El {
         for (name, rows) in groups {
             if rows.is_empty() { continue; } shown += rows.len(); group_count += 1;
             let collapsed = s.preferences.collapsed.contains(&name); let key = name.clone();
+            let project_index = rows[0].0; let project_anchor = format!("collapse-{name}");
             let mut group = col().key(format!("group-{name}")).w_full().px(1.0).pb(16.0).radius(15.0)
                 .border(if s.preferences.mode == Mode::Light || s.preferences.dark != Dark::Original { 1.0 } else { 0.0 }, t.rule)
                 .child(row().key(format!("collapse-{name}")).role("button").label(format!("{} {name}", if collapsed { "Expand" } else { "Collapse" }))
@@ -204,6 +205,7 @@ pub fn browser(s: &State) -> El {
                     .child(el().px(7.0).py(2.0).radius(10.0).fill(s.preferences.badge("idle").1)
                         .child(text(format!("{} {}", rows.len(), if rows.len() == 1 { "session" } else { "sessions" })).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(if s.preferences.mode == Mode::Light { t.muted } else { t.subtle })))
                     .child(if !collapsed { el().absolute(42.0, 39.0).size(2.0, 15.0).fill(t.subtle.alpha(0.4)) } else { el() })
+                    .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| { if !s.preferences.state_groups { crate::read_actions::project_menu(s, project_index, project_anchor.clone(), tx); } }))
                     .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); }));
             if !collapsed {
                 let mut children = col().key(format!("rows-{name}")).w_full().pl(44.0).pr(14.0);
@@ -247,6 +249,7 @@ pub fn browser(s: &State) -> El {
             .child(icon_button(s, "thread-options", "Thread list options", "Ellipsis", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).size(30.0, 30.0)))
         .child(el().h(10.0))
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
+        .child(if let Some(error) = &s.manual_unread.borrow().error { text(error).key("manual-unread-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
         .child(row().w_full().min_h(52.0).center_y()
             .child(action(s, "bottom-finder", "Find conversation  Ctrl+K", false, finder::activate)))
@@ -367,7 +370,7 @@ pub fn popup(s: &State) -> El {
                 .child(action(s, "group-state", "State", s.preferences.state_groups, |s, _| { s.preferences.state_groups = true; s.save_preferences(); }))
                 .child(action(s, "collapse-all", "Collapse all projects", false, |s, _| { s.preferences.collapsed.extend(s.projects.iter().map(|p| p.name.clone())); s.preferences.collapsed.extend(["Working".into(), "Attention".into(), "Idle".into()]); s.save_preferences(); }))
                 .child(action(s, "expand-all", "Expand all projects", false, |s, _| { s.preferences.collapsed.clear(); s.save_preferences(); }))
-                .child(action(s, "mark-all-read", "Mark all responses read", false, |s, _| { for p in &s.projects { for session in &p.sessions { if let Some(id) = &session.thread_id { s.seen.insert(id.clone(), session.response_at.unwrap_or(0)); } } } }));
+                .child(action(s, "mark-all-read", "Mark all responses read", false, |s, _| crate::read_actions::all(s)));
         }
         Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
         Popup::Storage => { body = body.child(crate::upload_storage::view(s)); }

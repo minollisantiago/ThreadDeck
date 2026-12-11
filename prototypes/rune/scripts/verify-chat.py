@@ -320,6 +320,39 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            events = [tap(.6, 'thread-0'), dict(tap(1.2, 'thread-0'), button='secondary'), {'t': 1.5, 'type': 'menu-pick', 'id': 'mark-unread'}]
+            nodes, marks_root = capture('manual-unread-visible', events, 2.8, state_name='manual-state')
+            assert json.loads((marks_root / 'ThreadDeckRunePrototype/manual-unread.json').read_text()) == [A]
+            assert any(n.get('key') == 'thread-0' and 'Unread response' in n.get('name', '') for n in nodes) and not state['submits']
+            print('PASS: explicitly marking the visible thread unread survives automatic reading without reducing its read receipt.')
+            reset()
+            nodes, _ = capture('manual-unread-restart', [], 1.5, state_name='manual-state')
+            assert any(n.get('key') == 'thread-0' and 'Unread response' in n.get('name', '') for n in nodes)
+            reset()
+            nodes, _ = capture('manual-unread-reentry', [tap(.6, 'thread-0')], 2.5, state_name='manual-state')
+            assert json.loads((marks_root / 'ThreadDeckRunePrototype/manual-unread.json').read_text()) == [] and not state['submits']
+            print('PASS: manual unread survives restart and explicit reopening resumes evidence-based automatic reading.')
+            reset()
+            events = [dict(tap(.6, 'thread-1'), button='secondary'), {'t': .9, 'type': 'menu-pick', 'id': 'mark-read'},
+                dict(tap(1.2, 'thread-1'), button='secondary'), {'t': 1.5, 'type': 'menu-pick', 'id': 'mark-unread'},
+                {'t': 1.8, 'focus_key': 'collapse-Fixture'}, {'t': 2.0, 'type': 'key', 'name': 'F10', 'shift': True}, {'t': 2.3, 'type': 'menu-pick', 'id': 'project-read'}]
+            nodes, marks_root = capture('manual-project-read', events, 3, state_name='manual-project-state')
+            assert json.loads((marks_root / 'ThreadDeckRunePrototype/manual-unread.json').read_text()) == []
+            receipts = json.loads((marks_root / 'ThreadDeckRunePrototype/review-seen.json').read_text())['read']
+            assert receipts[A] > 0 and receipts[B] > 0 and not state['submits']
+            print('PASS: keyboard project context action clears manual unread and persists all project receipts without agent work.')
+            reset()
+            events = [dict(tap(.6, 'collapse-Fixture'), button='secondary'), {'t': .9, 'type': 'menu-pick', 'id': 'project-unread'},
+                tap(1.2, 'filter-Working'), tap(1.5, 'thread-options'), tap(1.8, 'mark-all-read')]
+            nodes, marks_root = capture('manual-all-read-hidden', events, 2.5)
+            assert json.loads((marks_root / 'ThreadDeckRunePrototype/manual-unread.json').read_text()) == [] and not state['submits']
+            receipts = json.loads((marks_root / 'ThreadDeckRunePrototype/review-seen.json').read_text())['read']
+            assert receipts[A] > 0 and receipts[B] > 0
+            print('PASS: project unread and global Mark all read include conversations hidden by the active filter.')
+            if '--read-actions-only' in sys.argv:
+                return
+
             later_menu = [dict(tap(.6, 'thread-1'), button='secondary'), {'t': .9, 'type': 'menu-pick', 'id': 'later'}]
             reset()
             nodes, later_root = capture('later-save', later_menu + [tap(1.3, 'filter-Later')], 2, state_name='later-state')

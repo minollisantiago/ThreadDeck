@@ -19,10 +19,10 @@ pub fn open(s: &mut State, session: Session) {
         window.handle.show(); window.handle.focus(); return;
     }
     if !crate::draft_store::flush(s) { s.chat_header.open_error = Some("Resolve draft storage errors before opening another window.".into()); return; }
-    let port = s.port; let registry = s.windows.clone(); let desktop = s.desktop.clone(); let later = s.later.clone();
+    let port = s.port; let registry = s.windows.clone(); let desktop = s.desktop.clone(); let later = s.later.clone(); let manual = s.manual_unread.clone();
     let app = crate::application(true).init(move || {
         let mut child = crate::initial(); child.port = port; child.detached = true;
-        child.windows = registry; child.desktop = desktop; child.later = later; child.pending_thread = Some(session); child
+        child.windows = registry; child.desktop = desktop; child.later = later; child.manual_unread = manual; child.pending_thread = Some(session); child
     });
     let app_handle = app.handle();
     let handle = rune::open_window(rune::WindowSpec::from_app(format!("thread-{thread}"), app));
@@ -32,9 +32,12 @@ pub fn menu(s: &mut State, session: Session, anchor: String, tx: &mut Tx) {
     if s.demo || s.replay_mode || session.thread_id.as_ref().is_none_or(|id| !crate::identity::valid_id(id)) { return; }
     let id = session.thread_id.clone().unwrap(); let saved = crate::later::contains(s, &id);
     let menu = PopupMenu::new().item(PopupItem::new("new-window", "Open thread in a separate window"))
-        .item(PopupItem::new("later", if saved { "Remove from Later" } else { "Save for later" }));
+        .item(PopupItem::new("later", if saved { "Remove from Later" } else { "Save for later" }))
+        .item(PopupItem::new("mark-read", "Mark as read").enabled(crate::catch_up::unread(s, &session)))
+        .item(PopupItem::new("mark-unread", "Mark as unread").enabled(!crate::catch_up::unread(s, &session)));
     tx.popup_menu(menu, anchor, move |s: &mut State, picked, _| { match picked {
-        Some("new-window") => open(s, session), Some("later") => crate::later::toggle(s, &id), _ => {}
+        Some("new-window") => open(s, session), Some("later") => crate::later::toggle(s, &id),
+        Some("mark-read") => crate::read_actions::mark(s, &session, false), Some("mark-unread") => crate::read_actions::mark(s, &session, true), _ => {}
     } });
 }
 #[cfg(test)] mod tests {
