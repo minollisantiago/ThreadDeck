@@ -100,6 +100,17 @@ local-time timestamps, full-date tooltips, edited markers and verified Working
 labels. Hush uses the approved silhouette; its eye/tilt animation is not yet
 ported. Native keyboard selection, history reveal and pagination remain intact.
 
+### Chat parity: Markdown and copy actions
+
+Body text uses Electron's 14/25.9 typography and muted ink, with matching heading
+sizes, code-card radius/gutters, table cells and accent quote rules. Rune retains
+native syntax highlighting, horizontal code/table scrolling and selectable
+streaming text. Code/diff fences and completed assistant responses have copy
+controls with acknowledged success/failure feedback. Only HTTP(S) links may open;
+known guild/thread references navigate inside the client. Native syntax colors,
+quote fill/margins and platform font rasterization are not pixel-identical to the
+renderer. Rich embed/component rendering remains a separate parity section.
+
 ### Desktop / Start menu shortcut
 
 Open **ThreadDeck Rune Prototype** from the Windows desktop or Start menu. The

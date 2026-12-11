@@ -8,6 +8,7 @@ mod appearance;
 mod identity;
 mod chat_header;
 mod transcript;
+mod rich_text;
 mod shell;
 mod composer;
 mod navigation;
@@ -33,6 +34,7 @@ struct State {
     messages: Vec<Message>,
     status: String,
     transcript_stale: bool,
+    clipboard: rich_text::Feedback,
     inventory: Latest<Result<Snapshot, String>>,
     history: Latest<(u64, Result<Update, String>)>,
     generation: u64,
@@ -113,6 +115,7 @@ fn open_thread(s: &mut State, session: Session) {
     s.seen.entry(id.clone()).and_modify(|seen| *seen = (*seen).max(response_at)).or_insert(response_at);
     s.composer.drafts.entry(id.clone()).or_default();
     s.navigation = navigation::Navigation::default();
+    s.clipboard = Default::default();
     s.preview.close();
     s.thread = Some(id);
     s.title = session.title;
@@ -271,6 +274,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= navigation::poll(s, tx);
     changed |= s.chat_header.poll(now, tx);
+    changed |= s.clipboard.poll(now, tx);
     changed
 }
 
@@ -301,6 +305,7 @@ fn initial() -> State {
         status: if stress { "Synthetic dataset · no network requests · variable-height rows" }
             else { "Select a thread · existing backend only" }.into(),
         transcript_stale: true,
+        clipboard: Default::default(),
         inventory: Latest::default(), history: Latest::default(), generation: 0,
         cursor: String::new(), busy: false, next_poll: 0.0, replay_mode, replay,
         away: false, changed_while_away: false, live_changes: 0,

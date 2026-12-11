@@ -1,0 +1,114 @@
+//! Electron-derived Markdown styling and acknowledged clipboard actions.
+use crate::{State, appearance::{Mode, Theme}, client::Message, shell, transcript};
+use rune::{El, TextStyle, Tx, col, el, text};
+use rune_kit::{Markdown, MarkdownStyle, markdown::StreamSourceKey};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+pub enum Phase { #[default] Idle, Pending, Copied, Failed }
+#[derive(Default)]
+pub struct Feedback { pub key: String, pub phase: Phase, pub error: Option<String>, deadline: Option<f64> }
+impl Feedback {
+    fn finish(&mut self, requested: u64, current: u64, key: &str, result: Result<(), String>) {
+        if requested != current || self.key != key { return; }
+        self.phase = if result.is_ok() { Phase::Copied } else { Phase::Failed };
+        self.error = result.err().map(|e| format!("Could not copy: {e}. Try again."));
+    }
+    pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
+        if self.phase != Phase::Copied { return false; }
+        let end = *self.deadline.get_or_insert(now + 1.8);
+        if now >= end { *self = Self::default(); return true; }
+        tx.wake_after(Duration::from_secs_f64((end - now).max(0.01))); false
+    }
+}
+fn copy(s: &mut State, tx: &mut Tx, key: String, source: String) {
+    if s.clipboard.phase == Phase::Pending { return; }
+    s.clipboard = Feedback { key: key.clone(), phase: Phase::Pending, ..Default::default() };
+    let generation = s.generation;
+    tx.copy_then(source, move |s: &mut State, result, _| {
+        s.clipboard.finish(generation, s.generation, &key, result.map_err(|e| e.to_string()));
+    });
+}
+fn control(t: Theme, key: String, phase: Phase, source: String, icon: El) -> El {
+    el().key(key.clone()).role("button").label(if phase == Phase::Copied { "Copied!" } else { "Copy published Markdown" })
+        .help(if phase == Phase::Copied { "Copied!" } else { "Copy published Markdown" }).focusable(true)
+        .size(30.0, 30.0).radius(8.0).center().hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        .child(icon).disabled(phase == Phase::Pending)
+        .on_press(move |s: &mut State, tx: &mut Tx| copy(s, tx, key.clone(), source.clone()))
+}
+fn phase(s: &State, key: &str) -> Phase { if s.clipboard.key == key { s.clipboard.phase } else { Phase::Idle } }
+pub fn response_copy(s: &State, message: &Message, source: String) -> El {
+    let key = format!("copy-{}", message.id); let p = phase(s, &key); let t = s.preferences.theme();
+    let mut out = col().w_full().pt(12.0).child(control(t, key, p, source,
+        shell::icon(s, if p == Phase::Copied { "Check" } else { "Copy" }, 15.0, if p == Phase::Copied { t.ink } else { t.subtle })));
+    if p == Phase::Copied { out = out.child(text("Markdown copied").role("status").font(TextStyle::new(10.0, 400.0)).color(t.subtle)); }
+    if p == Phase::Failed { out = out.child(text(s.clipboard.error.clone().unwrap_or_default()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()); }
+    out
+}
+pub fn style(s: &State) -> MarkdownStyle {
+    let t = s.preferences.theme();
+    MarkdownStyle::neutral(s.preferences.mode == Mode::Dark).text(t.muted).muted(t.subtle).link(t.ink)
+        .body_font(TextStyle::new(14.0, 400.0).lh(25.9)).strong_color(t.text).strong_weight(600.0)
+        .code_block_font(TextStyle::new(12.0, 400.0).lh(22.8).mono()).code_block_text(t.text)
+        .heading_color(t.text).heading_font(1, TextStyle::new(22.0, 600.0).lh(34.1))
+        .heading_font(2, TextStyle::new(19.0, 600.0).lh(29.45)).heading_font(3, TextStyle::new(16.0, 600.0).lh(24.8))
+        .heading_margin(1, 16.0, 12.0).heading_margin(2, 16.0, 12.0).heading_margin(3, 16.0, 12.0)
+        .paragraph_margin(0.0, 16.0).list(22.0, 4.0).list_markers_outside(true)
+        .code_block(t.surface, t.rule).code_block_radius(12.0).code_block_padding(20.0, 26.0)
+        .inline_code_bg(t.row).inline_code_text(t.text).quote(t.accent, 4.0, 17.0, t.muted)
+        .table(t.rule, t.surface).table_font(TextStyle::new(12.0, 400.0).lh(22.2)).table_cell_padding(12.0, 10.0)
+        .table_margin(20.0, 20.0).rule(t.rule).selection(t.accent.alpha(0.25))
+}
+pub fn view(s: &State, message: &Message, index: usize) -> El {
+    let t = s.preferences.theme(); let replay_stream = s.replay_mode && message.id == "replay-assistant";
+    let md = if replay_stream { Markdown::for_stream(StreamSourceKey::new(1, s.replay.epoch, message.body.len())) } else { Markdown::borrowed() };
+    let id = message.id.clone(); let copied_key = s.clipboard.key.clone(); let active = s.clipboard.phase;
+    let copy_icon = shell::icon(s, "Copy", 15.0, t.subtle); let check_icon = shell::icon(s, "Check", 15.0, t.ink);
+    let code_frame = move |card: El, block: usize, source: &str| {
+        let key = format!("copy-code-{id}-{block}"); let p = if copied_key == key { active } else { Phase::Idle };
+        let mut frame = el().w_full().child(card.pt(52.0).pb(26.0)).child(control(t, key, p, source.into(),
+            if p == Phase::Copied { check_icon.clone() } else { copy_icon.clone() }).label("Copy code").help(if p == Phase::Copied { "Code copied" } else { "Copy code" }).pin(None, Some(10.0), Some(10.0), None));
+        if p == Phase::Failed { frame = col().w_full().child(frame).child(text("Could not copy code. Try again.").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger)); }
+        frame
+    };
+    let diff_frame = code_frame.clone();
+    md.selectable(true).streaming(if s.replay_mode { replay_stream && s.replay.running } else { index + 1 == s.shown_messages().len() })
+        .streaming_motion(false).tasks_read_only().scroll_wide(true).wrap_anywhere(true)
+        .code_frame_key((&message.id, &s.clipboard.key, s.clipboard.phase, s.preferences.mode == Mode::Dark))
+        .code_frame(move |card, c| code_frame(card, c.index, c.source))
+        .diff_frame(move |card, c| diff_frame(card, c.index, c.source))
+        .on_link_tx(open_link).render_str(&style(s), transcript::body(message)).key("markdown").w_full()
+}
+pub fn safe_link(value: &str) -> Option<url::Url> {
+    let url = url::Url::parse(value).ok()?;
+    (["http", "https"].contains(&url.scheme()) && url.host_str().is_some() && url.username().is_empty() && url.password().is_none()).then_some(url)
+}
+fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
+    let Some(url) = safe_link(value) else { s.composer.error = Some("This link uses an unsupported or unsafe address.".into()); return; };
+    if url.scheme() == "https" && url.host_str() == Some("discord.com") && url.port().is_none() && url.query().is_none() && url.fragment().is_none() {
+        let path: Vec<_> = url.path().trim_end_matches('/').split('/').collect();
+        if let ["", "channels", guild, thread] = path.as_slice() {
+            let session = s.projects.iter().flat_map(|p| &p.sessions).find(|item| item.guild_id.as_deref() == Some(*guild) && item.thread_id.as_deref() == Some(*thread)).cloned();
+            if let Some(session) = session { crate::open_thread(s, session); return; }
+        }
+    }
+    let generation = s.generation;
+    if let Err(error) = tx.open_url_then(url.as_str(), move |s: &mut State, result, _| {
+        if s.generation == generation { if let Err(error) = result { s.composer.error = Some(format!("Could not open link: {error}")); } }
+    }) { s.composer.error = Some(format!("Could not open link: {error}")); }
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn links_reject_local_files_scripts_and_credentials() {
+        for value in ["file:///C:/private.txt", "javascript:alert(1)", "data:text/html,bad", "https://user:pass@example.com", "not a URL"] { assert!(safe_link(value).is_none()); }
+        assert!(safe_link("https://example.com/path?q=x").is_some());
+    }
+    #[test] fn copy_feedback_acknowledges_failure_and_ignores_old_threads() {
+        let mut feedback = Feedback { key: "code-1".into(), phase: Phase::Pending, ..Default::default() };
+        feedback.finish(1, 2, "code-1", Ok(())); assert_eq!(feedback.phase, Phase::Pending);
+        feedback.finish(2, 2, "code-2", Ok(())); assert_eq!(feedback.phase, Phase::Pending);
+        feedback.finish(2, 2, "code-1", Err("Clipboard unavailable".into())); assert_eq!(feedback.phase, Phase::Failed);
+        feedback.finish(2, 2, "code-1", Ok(())); assert_eq!(feedback.phase, Phase::Copied);
+    }
+}

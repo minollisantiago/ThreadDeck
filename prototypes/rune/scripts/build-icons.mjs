@@ -8,7 +8,7 @@ const target = new URL('../assets/icons/', import.meta.url)
 await mkdir(target, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 64, height: 64 }, deviceScaleFactor: 1 })
-for (const name of ['PanelLeft', 'MessagesSquare', 'Search', 'SearchCode', 'Sun', 'Moon', 'Settings', 'UserRound', 'RefreshCw', 'ChevronDown', 'ChevronRight', 'Hash', 'Ellipsis', 'X', 'Keyboard', 'ExternalLink', 'Link', 'Check']) {
+for (const name of ['PanelLeft', 'MessagesSquare', 'Search', 'SearchCode', 'Sun', 'Moon', 'Settings', 'UserRound', 'RefreshCw', 'ChevronDown', 'ChevronRight', 'Hash', 'Ellipsis', 'X', 'Keyboard', 'ExternalLink', 'Link', 'Check', 'Copy']) {
   const svg = renderToStaticMarkup(React.createElement(lucide[name], { size: 64, color: 'white', strokeWidth: 1.8 }))
   await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg}`)
   await page.screenshot({ path: new URL(`${name}.png`, target).pathname, omitBackground: true })

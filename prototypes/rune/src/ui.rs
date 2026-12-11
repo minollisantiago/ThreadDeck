@@ -1,6 +1,5 @@
 use crate::{State, appearance::Theme, load_older, show_live};
 use rune::{Curve, Cx, Easing, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
-use rune_kit::{Markdown, MarkdownStyle, markdown::StreamSourceKey};
 
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bool,
@@ -105,16 +104,7 @@ fn message_row(s: &State, index: usize) -> El {
     if body.is_empty() {
         content = content.child(text(if s.replay.running { "Receiving text…" } else { "Press Play to stream the workload." }).font(font(13.0)).color(t.muted));
     } else {
-        let style = MarkdownStyle::neutral(s.preferences.mode == crate::appearance::Mode::Dark).text(t.text).muted(t.muted).link(t.ink)
-            .body_font(font(13.0)).code_block_font(font(12.0).mono())
-            .heading_font(1, TextStyle::new(19.0, 600.0).lh(28.0)).heading_font(2, TextStyle::new(17.0, 600.0).lh(26.0)).heading_font(3, TextStyle::new(14.0, 600.0).lh(23.0))
-            .paragraph_margin(0.0, 14.0).code_block(t.ground, t.rule).code_block_radius(10.0).code_block_padding(16.0, 14.0)
-            .inline_code_bg(t.row).inline_code_text(t.ink).selection(t.accent.alpha(0.25));
-        let replay_stream = s.replay_mode && message.id == "replay-assistant";
-        let markdown = if replay_stream { Markdown::for_stream(StreamSourceKey::new(1, s.replay.epoch, message.body.len())) } else { Markdown::borrowed() };
-        let streaming = if s.replay_mode { replay_stream && s.replay.running } else { index + 1 == messages.len() };
-        content = content.child(markdown.selectable(true).streaming(streaming).streaming_motion(false).tasks_read_only().scroll_wide(true)
-            .render_str(&style, body).key("markdown").w_full());
+        content = content.child(crate::rich_text::view(s, message, index));
     }
     for attachment in &message.attachments {
         let Some(thread) = &s.thread else { continue; };
@@ -129,14 +119,8 @@ fn message_row(s: &State, index: usize) -> El {
         content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle));
     }
     if index == end && assistant && !working {
-        let id = message.id.clone(); let replay_mode = s.replay_mode;
-        content = content.child(button(t, format!("copy-{}", message.id), "Copy response text", false, move |s, tx| {
-            let messages = if replay_mode { &s.replay.messages } else { &s.messages };
-            if let Some(index) = messages.iter().position(|m| m.id == id) {
-                let start = crate::transcript::group_start(messages, index);
-                tx.copy(messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n"));
-            }
-        }));
+        content = content.child(crate::rich_text::response_copy(s, message,
+            messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n")));
     }
     if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
     row().w_full().gap(16.0).pb(if index == end { 36.0 } else { 8.0 })

@@ -105,7 +105,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond(b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
             if state['mode'].startswith('transcript'):
-                self.respond({'messages': transcript_messages()[:3] if state['mode'] == 'transcript-working' else transcript_messages(), 'before': None, 'cursor': 'fixture', 'stale': False})
+                messages = transcript_messages()[:3] if state['mode'] == 'transcript-working' else transcript_messages()
+                if state['mode'] == 'transcript-rich':
+                    messages = [transcript_messages()[1]]
+                    messages[0]['content'] = '## Native Markdown\n\n**Readable text** with `inline code` and a [safe link](https://example.com).\n\n```rust\nfn main() {\n    println!("ThreadDeck");\n}\n```\n\n> A quiet accent quote.\n\n| Feature | State |\n| --- | --- |\n| Tables | Ready |'
+                self.respond({'messages': messages, 'before': None, 'cursor': 'fixture', 'stale': False})
                 return
             older = 'before=' in path.query
             if older:
@@ -213,6 +217,13 @@ exit $p.ExitCode"""
             assert any(n.get('text') == 'Working…' for n in nodes)
             assert not any(n.get('key') == f'copy-{mid(2)}' for n in nodes)
             print('PASS: latest working response uses verified status, not HTTP request activity.')
+
+            reset('transcript-rich')
+            nodes, _ = capture('transcript-rich', [tap(.6, 'thread-0')], 2)
+            assert any(n.get('key', '').startswith(f'copy-code-{mid(1)}-') for n in nodes)
+            assert any(n.get('key') == f'copy-{mid(1)}' for n in nodes)
+            shutil.copy2(root / 'transcript-rich/screen.png', directory / 'transcript-rich.png')
+            print('PASS: Markdown renders code-copy and completed-response controls alongside tables and quotes.')
 
             reset()
             nodes, _ = capture('chat-header', [tap(.6, 'thread-0')], 2)
