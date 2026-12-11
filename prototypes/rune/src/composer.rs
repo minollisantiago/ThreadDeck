@@ -129,6 +129,8 @@ impl Composer {
 
 pub fn send(s: &mut State, delivery: &str) {
     if s.demo || s.replay_mode { return; }
+    if !s.controls.supports("prompt") { s.composer.error = Some("The local client bridge is unavailable. Reconnect before sending.".into()); return; }
+    if delivery == "queue" && !s.controls.supports("queue") { s.composer.error = Some("This bridge does not support queued prompts.".into()); return; }
     if s.transcript_stale { s.composer.error = Some("History is unavailable or stale. Reconnect before sending.".into()); return; }
     let Some(thread) = s.thread.clone() else { return; };
     if s.composer.busy || s.composer.blocked(&thread) { return; }
@@ -160,6 +162,7 @@ pub fn send(s: &mut State, delivery: &str) {
 
 pub fn attach(s: &mut State, tx: &mut Tx) {
     if s.demo || s.replay_mode || s.composer.uploading || s.composer.journal_error { return; }
+    if !s.controls.supports("files") { s.composer.error = Some("The bridge does not support file attachments.".into()); return; }
     let Some(thread) = s.thread.clone() else { return; };
     let options = rune::FileDialogOptions { title: "Attach up to 10 files · 10 MiB each".into(), add_to_recent: false, ..Default::default() };
     tx.open_files(options, move |s: &mut State, result, _| {

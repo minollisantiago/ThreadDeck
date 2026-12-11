@@ -67,7 +67,8 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 
 ## 7. Later functional parity
 
-- [ ] Stop with confirmation; model/thinking picker; command/skill picker.
+- [x] Capability-gated Stop with confirmation and backend acknowledgement.
+- [ ] Model/thinking picker; command/skill picker.
 - [x] Expanded native editor and Back to chat / Ctrl P, P transitions, preserving
       the draft and measured conversation reading position.
 - [x] Private persistent drafts, caret/selection, restored-file warnings and

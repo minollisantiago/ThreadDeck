@@ -101,8 +101,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.respond({'health': 'stale' if state['mode'] == 'stale-header' else 'connected',
                           'lastSuccessAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
-                {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] == 'transcript-working' else 'idle', 'updatedAt': 2, 'responseAt': at},
+                {'title': 'Native composer fixture', 'guildId': '100000000000000999', 'threadId': A, 'status': 'working' if state['mode'] in ('transcript-working', 'stop-working', 'stop-unsupported') else 'idle', 'updatedAt': 2, 'responseAt': at},
                 {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'updatedAt': 1, 'responseAt': at}]}]})
+        elif path.path == '/api/chat/info':
+            if state['mode'] == 'info-error':
+                self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
+            else:
+                capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
+                if state['mode'] == 'stop-unsupported':
+                    capabilities.remove('abort')
+                self.respond({'protocol': 1, 'actor': 'local-operator', 'kimakiVersion': 'fixture', 'capabilities': capabilities})
         elif path.path == '/api/chat/profile':
             self.respond({'profile': {'id': '219193146045628418', 'username': 'fixture.operator', 'displayName': 'Fixture Operator', 'avatarUrl': None}})
         elif path.path.startswith('/api/chat/operations/'):
@@ -181,6 +189,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic lost acknowledgement'}, 503)
             else:
                 self.respond({'id': value['requestId'], 'state': 'accepted', 'messageIds': []}, 202)
+        elif self.path.endswith('/abort'):
+            state.setdefault('stops', []).append(self.path.split('/')[-2])
+            self.respond({'stopped': True})
         else:
             self.respond({'error': 'Unexpected POST'}, 400)
 
@@ -244,6 +255,30 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('stop-working')
+            nodes, _ = capture('stop-cancel', [tap(.6, 'thread-0'), tap(1.0, 'stop-turn'), tap(1.5, 'cancel-stop')], 2.5)
+            assert not state.get('stops') and not state['submits']
+            assert not any(n.get('key') == 'stop-confirmation' for n in nodes)
+            print('PASS: cancelling Stop keeps the turn and queue untouched.')
+
+            reset('stop-working')
+            nodes, _ = capture('stop-confirm', [tap(.6, 'thread-0'), tap(1.0, 'stop-turn'), tap(1.5, 'confirm-stop')], 3)
+            assert state.get('stops') == [A] and not state['submits']
+            assert any('Current turn stopped' in n.get('text', '') for n in nodes)
+            print('PASS: confirmed Stop calls the existing abort endpoint exactly once without sending a prompt.')
+
+            reset('stop-unsupported')
+            nodes, _ = capture('stop-unsupported', [tap(.6, 'thread-0')], 2)
+            assert not any(n.get('key') == 'stop-turn' and 'rect' in n for n in nodes)
+            print('PASS: unsupported Stop controls are omitted based on real bridge capabilities.')
+
+            reset('info-error')
+            nodes, _ = capture('bridge-unavailable', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Preserve while disconnected'),
+                {'t': 1.9, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}], 2.5)
+            assert any(n.get('key') == 'bridge-connection' and 'rect' in n for n in nodes)
+            assert not state['submits'] and any(n.get('text') == 'Preserve while disconnected' for n in nodes)
+            print('PASS: missing bridge capabilities preserve drafts and block keyboard submission with a reconnect action.')
+
             reset('catch-up')
             nodes, review_root = capture('catch-up-summary', [tap(.6, 'catch-up-trigger')], 3)
             assert any(n.get('text') == 'Pending review' for n in nodes)

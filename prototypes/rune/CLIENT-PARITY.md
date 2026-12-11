@@ -14,8 +14,8 @@ drafts/windows as part of a rename.
 - [x] Persistent private drafts with caret/selection and attachment metadata.
 - [x] Cross-window revision conflicts, explicit reload/keep controls.
 - [ ] Drag/drop files and clipboard-image attachments.
-- [ ] Connection/recovery indicators and preserved drafts.
-- [ ] Confirmed Stop turn/clear queue with backend acknowledgement.
+- [x] Connection/recovery indicators and preserved drafts.
+- [x] Confirmed Stop turn/clear queue with backend acknowledgement.
 - [ ] Model/thinking selectors with backend capability discovery.
 - [ ] Searchable command/skill picker and correctly typed submissions.
 - [ ] Permission/input-needed presentation and supported response actions.

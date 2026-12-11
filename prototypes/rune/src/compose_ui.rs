@@ -36,7 +36,7 @@ pub fn view(s: &State) -> El {
     let t = s.preferences.theme(); let thread = s.thread.as_ref().unwrap(); let draft = s.composer.drafts.get(thread);
     let problem = s.draft_store.problem(thread);
     let draft_problem = problem.is_some();
-    let blocked = s.composer.blocked(thread) || s.transcript_stale || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
+    let blocked = s.composer.blocked(thread) || s.transcript_stale || !s.controls.supports("prompt") || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
@@ -47,6 +47,8 @@ pub fn view(s: &State) -> El {
                 .child(text("Back to chat · Ctrl P, P").font(font(11.0)).color(t.ink)).on_press(toggle));
     }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+    panel = panel.child(crate::session_controls::connection(s));
+    if let Some(status) = &s.controls.status { panel = panel.child(text(status.clone()).key("session-control-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     if let Some(problem) = problem {
         panel = panel.child(text(problem).key("draft-store-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap())
             .child(row().gap(12.0)
@@ -87,11 +89,12 @@ pub fn view(s: &State) -> El {
         if !draft.files.is_empty() { editor = editor.child(files); }
     }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
-        .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(s.composer.uploading || draft.is_some_and(|d| d.files.len() >= 10)));
+        .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(s.composer.uploading || !s.controls.supports("files") || draft.is_some_and(|d| d.files.len() >= 10)));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     tools = tools.child(el().grow(1.0))
+        .child(crate::session_controls::stop_button(s))
         .child(icon_button(s, "toggle-composer", if s.composer.expanded { "Restore compact composer · Ctrl P, P" } else { "Expand composer · Ctrl P, P" }, if s.composer.expanded { "Minimize2" } else { "Expand" }, false, toggle))
-        .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long))
+        .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long || !s.controls.supports("queue")))
         .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
     panel = panel.child(editor.child(tools));
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
