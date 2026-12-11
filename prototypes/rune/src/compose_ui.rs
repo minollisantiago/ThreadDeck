@@ -17,6 +17,8 @@ pub fn view(s: &State) -> El {
     let too_long = count > 50_000;
     let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(34.0).pb(14.0).gap(10.0);
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+    if let Some(error) = &s.downloads.error { panel = panel.child(text(error.clone()).key("download-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+    if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     let mut editor = col().key("composer-box").w_full().radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
         .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused);

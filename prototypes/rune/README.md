@@ -118,7 +118,10 @@ embed fields without copying UI labels or invoking Discord actions.
 
 ### Chat parity: attachment cards and previews
 
-File cards show name, exact size, native Preview and Open attachment actions.
+File cards show name, exact size, native Preview, Download and Open attachment actions.
+Download uses a native Save dialog, caps responses at 50 MiB and writes only a
+new filename. It never overwrites an existing destination or executes the file.
+Cancellation performs no download; completion/failure is visible in the composer.
 Visible image cards load on demand from the existing attachment route, with one
 thumbnail download at a time, a 10 MiB response cap and at most 32 thumbnails per
 thread. Switching threads clears the cache. Loading/failed/over-limit images have

@@ -67,6 +67,52 @@ fn download(port: u16, path: &str, limit: u64) -> Result<Vec<u8>, String> {
     let mut response = ureq::Agent::new_with_config(config).get(format!("http://127.0.0.1:{port}{path}")).call().map_err(|e| e.to_string())?;
     response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())
 }
+pub struct Downloads { pub worker: Latest<Result<String, String>>, pub busy: bool, pub status: Option<String>, pub error: Option<String> }
+impl Downloads {
+    pub fn new() -> Self { Self { worker: Latest::default(), busy: false, status: None, error: None } }
+    pub fn poll(&mut self) -> bool {
+        if let Some(result) = self.worker.take() {
+            self.busy = false;
+            match result { Ok(name) => self.status = Some(format!("Saved {name}")), Err(error) => self.error = Some(error) }
+            return true;
+        } false
+    }
+}
+fn suggested_name(name: &str) -> String {
+    let name: String = name.rsplit(['/', '\\']).next().unwrap_or("attachment").chars()
+        .filter(|c| !c.is_control() && !"<>:\"|?*".contains(*c)).take(180).collect();
+    let name = name.trim_matches([' ', '.']); if name.is_empty() { "attachment".into() } else { name.into() }
+}
+fn save_new(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    // Never replace an existing file, including when scripted native dialogs
+    // bypass the OS overwrite confirmation. Download failure cannot truncate it.
+    let mut file = std::fs::OpenOptions::new().create_new(true).write(true).open(path)
+        .map_err(|e| format!("Could not create download. Choose a new filename: {e}"))?;
+    let result = file.write_all(bytes).and_then(|_| file.sync_all());
+    if let Err(error) = result { drop(file); let _ = std::fs::remove_file(path); return Err(format!("Download could not be saved: {error}")); }
+    Ok(())
+}
+fn save(s: &mut State, message: &str, file: &Attachment, tx: &mut Tx) {
+    if s.downloads.busy || s.demo || file.size > 50 * 1024 * 1024 { return; }
+    let Some(thread) = &s.thread else { return; };
+    if ![thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) { return; }
+    let path = format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}", file.id); let port = s.port;
+    s.downloads.busy = true; s.downloads.status = None; s.downloads.error = None;
+    let options = rune::FileDialogOptions { title: "Save attachment · up to 50 MiB · choose a new filename".into(), file_name: Some(suggested_name(&file.filename)), add_to_recent: false, ..Default::default() };
+    tx.save_file(options, move |s: &mut State, result, _| match result {
+        Ok(Some(destination)) => {
+            s.downloads.status = Some("Downloading attachment…".into());
+            s.downloads.worker.request((port, path, destination), |(port, path, destination)| {
+                let bytes = download(port, &path, 50 * 1024 * 1024)?;
+                save_new(&destination, &bytes)?;
+                Ok(destination.file_name().map_or_else(|| "attachment".into(), |name| name.to_string_lossy().into_owned()))
+            });
+        }
+        Ok(None) => s.downloads.busy = false,
+        Err(error) => { s.downloads.busy = false; s.downloads.error = Some(error.to_string()); }
+    });
+}
 struct Thumbnail { image: Option<Image>, error: Option<String>, ready: bool }
 type Job = (String, String);
 pub struct Thumbnails {
@@ -164,9 +210,26 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
             actions = actions.child(link_button(s, format!("attachment-{}", file.id), "Open attachment", move |s, tx| {
                 if let Err(e) = tx.open_url_then(&url, |s: &mut State, result, _| { if let Err(e) = result { s.composer.error = Some(e.to_string()); } }) { s.composer.error = Some(e.to_string()); }
             }));
+            let id = message.to_owned(); let file = file.clone(); let too_large = file.size > 50 * 1024 * 1024;
+            actions = actions.child(link_button(s, format!("download-{}", file.id), "Download", move |s, tx| save(s, &id, &file, tx))
+                .help(if too_large { "Native downloads support files up to 50 MiB. Use Open attachment for larger files." } else { "Save attachment to a new file on your device" }).disabled(s.downloads.busy || too_large));
         }
     }
     details = details.child(actions); card.child(details)
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn download_names_cannot_supply_directories_or_windows_metacharacters() {
+        assert_eq!(suggested_name("../../notes.txt"), "notes.txt");
+        assert_eq!(suggested_name("C:\\private\\notes?.txt"), "notes.txt");
+        assert_eq!(suggested_name("..."), "attachment");
+    }
+    #[test] fn save_never_overwrites_an_existing_file() {
+        let path = std::env::temp_dir().join(format!("rune-download-{}", uuid::Uuid::new_v4()));
+        save_new(&path, b"existing").unwrap(); assert!(save_new(&path, b"replacement").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"existing"); std::fs::remove_file(path).unwrap();
+    }
 }
 fn link_button(s: &State, key: String, label: &str, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();

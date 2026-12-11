@@ -393,6 +393,27 @@ exit $p.ExitCode"""
             print('PASS: native multi-file picker stages uploaded IDs; file-only send and native text preview work.')
 
             reset()
+            saved = root / 'saved-notes.txt'
+            nodes, _ = capture('download-native', [tap(.6, 'thread-0'), tap(1.1, f'download-{FILE}'),
+                {'t': 1.4, 'type': 'file-dialog', 'path': win + '\\saved-notes.txt'}], 3)
+            assert saved.read_bytes() == b'Synthetic preview content'
+            assert any(n.get('text') == 'Saved saved-notes.txt' for n in nodes)
+            print('PASS: native Save dialog downloads attachment bytes without launching a browser.')
+
+            reset()
+            nodes, _ = capture('download-existing', [tap(.6, 'thread-0'), tap(1.1, f'download-{FILE}'),
+                {'t': 1.4, 'type': 'file-dialog', 'path': win + '\\saved-notes.txt'}], 3)
+            assert saved.read_bytes() == b'Synthetic preview content'
+            assert any(n.get('key') == 'download-error' for n in nodes)
+            print('PASS: download refuses to overwrite an existing destination, preserving its bytes.')
+
+            reset()
+            nodes, _ = capture('download-cancel', [tap(.6, 'thread-0'), tap(1.1, f'download-{FILE}'),
+                {'t': 1.4, 'type': 'file-dialog-cancel'}], 2.5)
+            assert FILE not in state['preview_files']
+            print('PASS: cancelling Save does not fetch attachment bytes or send a prompt.')
+
+            reset()
             nodes, _ = capture('inline-image', [tap(.6, 'thread-0')], 3)
             assert any(n.get('key') == f'inline-image-{IMAGE}' and 'rect' in n for n in nodes)
             assert state['preview_files'].count(IMAGE) == 1

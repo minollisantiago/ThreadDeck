@@ -62,6 +62,7 @@ struct State {
     composer: composer::Composer,
     preview: attachments::Preview,
     thumbnails: attachments::Thumbnails,
+    downloads: attachments::Downloads,
     navigation: navigation::Navigation,
     seen: HashMap<String, u64>,
     inventory_busy: bool,
@@ -169,6 +170,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     changed |= s.composer.poll(s.port, now, s.demo, tx);
     changed |= s.preview.poll();
+    changed |= s.downloads.poll();
     changed |= s.identity.poll();
     if let Some(report) = gpu::take() {
         s.renderer = format!("{} · {} · {}", report.backend, report.adapter,
@@ -332,6 +334,7 @@ fn initial() -> State {
         composer: composer::Composer::new(demo), navigation: navigation::Navigation::default(),
         preview: attachments::Preview::new(),
         thumbnails: attachments::Thumbnails::new(),
+        downloads: attachments::Downloads::new(),
         seen: HashMap::new(), inventory_busy: false, next_inventory: 10.0,
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
@@ -361,6 +364,7 @@ fn main() {
         s.preview.cache = Some(rune::ImageCache::new(waker.clone()));
         s.thumbnails.cache = Some(rune::ImageCache::new(waker.clone()));
         s.thumbnails.worker.set_waker(waker.clone());
+        s.downloads.worker.set_waker(waker.clone());
         s.identity.worker.set_waker(waker.clone());
         s.identity.avatar_worker.set_waker(waker.clone());
         s.identity.cache = Some(rune::ImageCache::new(waker.clone()));

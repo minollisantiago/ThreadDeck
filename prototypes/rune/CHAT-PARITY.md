@@ -40,7 +40,9 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Discord embed cards, accent containers, separators and interaction fallback.
 - [x] Cached embed imagery only from allowlisted Discord proxy hosts; no original
       website tracking images. Attachment-backed media is deduplicated.
-- [ ] In-app download/save dialog rather than OS/browser Open attachment.
+- [x] Native Save dialog with cancellation, completion/error feedback and a
+      50 MiB download cap. Never overwrites existing destinations; Open attachment
+      remains available for larger files or browser-managed downloads.
 
 ## 5. Compact composer
 
