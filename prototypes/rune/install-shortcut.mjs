@@ -1,6 +1,6 @@
 // Current-user Windows shortcuts only. Does not launch apps or manage services.
 import { execFileSync } from 'node:child_process'
-import { copyFile, readFile, readdir, stat } from 'node:fs/promises'
+import { copyFile, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -10,12 +10,14 @@ const run = (command, args) => execFileSync(command, args, { encoding: 'utf8' })
 const quote = value => `'${value.replaceAll("'", "''")}'`
 if (process.platform !== 'linux' || !process.env.WSL_DISTRO_NAME) throw new Error('Run this installer from WSL with Windows interop.')
 const args = process.argv.slice(2)
-if (args.length && (args.length !== 2 || args[0] !== '--exe')) throw new Error('Usage: node prototypes/rune/install-shortcut.mjs [--exe installed-filename.exe]')
+const standalone = args.includes('--standalone')
+const selection = args.filter(arg => arg !== '--standalone')
+if (selection.length && (selection.length !== 2 || selection[0] !== '--exe')) throw new Error('Usage: node prototypes/rune/install-shortcut.mjs [--exe installed-filename.exe] [--standalone]')
 const local = run(powershell, ['-NoProfile', '-NonInteractive', '-Command', '[Environment]::GetFolderPath("LocalApplicationData")'])
 const windowsDirectory = `${local}\\ThreadDeckRunePrototype`
 const directory = run('wslpath', ['-u', windowsDirectory])
 const supported = /^(?:ThreadDeck-Rust-[a-f0-9]{8}|ThreadDeck-Rune-(?:GPU|UI|(?:Style|Animated)-[a-f0-9]{8}))\.exe$/
-let executable = args[1]
+let executable = selection[1]
 if (!executable) {
   const candidates = await Promise.all((await readdir(directory)).filter(file => supported.test(file))
     .map(async name => ({ name, modified: (await stat(path.join(directory, name))).mtimeMs })))
@@ -24,6 +26,20 @@ if (!executable) {
 }
 if (!executable || !supported.test(executable)) throw new Error('No installed Rust client found. Build/install the native client first.')
 if (!(await stat(path.join(directory, executable))).isFile()) throw new Error('Rust client executable is unavailable.')
+let launchArguments = '--require-hardware'
+if (standalone) {
+  if (!executable.startsWith('ThreadDeck-Rust-')) throw new Error('Standalone startup requires a current ThreadDeck Rust build.')
+  // Reuse the clone primary worktree for services, not this isolated UI branch.
+  const servicesRoot = process.env.THREADDECK_SERVICES_ROOT || run('git', ['worktree', 'list', '--porcelain']).split('\n').find(line => line.startsWith('worktree '))?.slice(9)
+  if (!servicesRoot || !(await stat(path.join(servicesRoot, 'scripts/services.mjs'))).isFile()) throw new Error('Set THREADDECK_SERVICES_ROOT to the existing service checkout.')
+  const port = Number(process.env.THREADDECK_RUNE_PORT || 43127)
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid startup port')
+  const config = { distro: process.env.WSL_DISTRO_NAME, root: servicesRoot, node: process.execPath,
+    nodePath: [path.dirname(process.execPath), '/usr/local/bin', '/usr/bin', '/bin', `${process.env.HOME}/.kimaki/bin`, `${process.env.HOME}/.bun/bin`].join(':'),
+    port, windowsDirectory, wslDirectory: directory }
+  await writeFile(path.join(directory, 'rust-startup.json'), JSON.stringify(config, null, 2))
+  launchArguments += ` "--launch-services=${windowsDirectory}\\rust-startup.json"`
+}
 const icon = path.join(directory, 'ThreadDeck-Prototype.ico')
 const sourceIcon = path.resolve(root, '../../electron/ThreadDeck.ico')
 const sameIcon = await readFile(icon).then(bytes => readFile(sourceIcon).then(other => bytes.equals(other))).catch(() => false)
@@ -38,11 +54,11 @@ const command = `$ErrorActionPreference='Stop'; `
   + `if($old.Description -notin @('ThreadDeck Rune prototype - native GPU client','ThreadDeck Rust client - native GPU')) { throw "Refusing to overwrite an unmanaged shortcut: $link" } }; $links += $link; `
   + `$legacy=Join-Path $folder 'ThreadDeck Rune Prototype.lnk'; if(Test-Path -LiteralPath $legacy) { $old=$shell.CreateShortcut($legacy); if($old.Description -in @('ThreadDeck Rune prototype - native GPU client','ThreadDeck Rust client - native GPU')) { $links += $legacy } } }; `
   + `foreach($link in $links) { $shortcut=$shell.CreateShortcut($link); $shortcut.TargetPath=$target; `
-  + `$shortcut.Arguments='--require-hardware'; $shortcut.WorkingDirectory=$directory; `
+  + `$shortcut.Arguments=${quote(launchArguments)}; $shortcut.WorkingDirectory=$directory; `
   + `$shortcut.Description='ThreadDeck Rust client - native GPU'; `
   + `$shortcut.IconLocation=(Join-Path $directory 'ThreadDeck-Prototype.ico')+',0'; $shortcut.Save() }; `
   + `@($links | ForEach-Object { $check=$shell.CreateShortcut($_); `
-  + `if($check.TargetPath -ne $target -or $check.Arguments -ne '--require-hardware' -or $check.WorkingDirectory -ne $directory) { throw "Shortcut verification failed: $_" }; `
+  + `if($check.TargetPath -ne $target -or $check.Arguments -ne ${quote(launchArguments)} -or $check.WorkingDirectory -ne $directory) { throw "Shortcut verification failed: $_" }; `
   + `@{ shortcut=$_; target=$check.TargetPath; arguments=$check.Arguments } }) | ConvertTo-Json -Compress`
 console.log(run(powershell, ['-NoProfile', '-NonInteractive', '-Command', command]))
 console.log('Installed Desktop and Start menu shortcuts. No windows or services were started or stopped.')

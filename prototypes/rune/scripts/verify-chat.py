@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import urllib.parse
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 PS = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -282,7 +283,7 @@ def main():
         root = Path(temp)
         win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
-        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None):
+        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None, extra_args=()):
             fixture = root / name
             fixture.mkdir()
             (fixture / 'input.json').write_text(json.dumps({'events': events}))
@@ -293,6 +294,7 @@ def main():
             state_win = subprocess.check_output(['wslpath', '-w', str(state_root)], text=True).strip()
             fwin = win + '\\' + name
             selected_window = f",'--window','{window}'" if window else ''
+            selected_window += ''.join("," + "'" + value.replace("'", "''") + "'" for value in extra_args)
             command = f"""$ErrorActionPreference='Stop';
 $env:LOCALAPPDATA='{state_win}'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
 $env:THREADDECK_RUNE_GPU_REPORT='{fwin}\\gpu.json';
@@ -306,6 +308,17 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset()
+            invalid_startup = root / 'invalid-startup.json'
+            invalid_startup.write_text('{}')
+            nodes, _ = capture('startup-invalid-config', [], 1.5, extra_args=[f'--launch-services={win}\\invalid-startup.json'])
+            assert any(n.get('key') == 'desktop-startup' and 'rect' in n for n in nodes)
+            assert any('missing field' in n.get('text', '') for n in nodes) and not state['submits']
+            assert not any(n.get('key') == 'composer-panel' and 'rect' in n for n in nodes)
+            print('PASS: malformed standalone startup config renders a native recovery screen without starting services or exposing a hidden composer.')
+            if '--startup-only' in sys.argv:
+                return
+
             reset('rename')
             nodes, _ = capture('rename-cancel', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep this unsent draft'),
                 tap(1.7, 'rename-session'), tap(2.1, 'rename-cancel')], 2.8)

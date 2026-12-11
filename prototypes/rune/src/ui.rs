@@ -11,6 +11,7 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
 }
 
 pub fn view(s: &State, _: &mut Cx<State>) -> El {
+    if let Some(startup) = crate::startup::view(s) { return startup; }
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };
     let utility_visible = s.preferences.diagnostics || s.replay_mode || s.navigation.open || s.before.is_some() || s.messages.len() > 50 || s.older_error.is_some();

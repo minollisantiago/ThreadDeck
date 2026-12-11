@@ -20,6 +20,7 @@ mod command_picker;
 mod pins;
 mod project_browser;
 mod rename;
+mod startup;
 mod compose_ui;
 mod shell;
 mod composer;
@@ -93,6 +94,7 @@ struct State {
     pins: pins::Pins,
     project_browser: project_browser::Browser,
     rename: rename::Rename,
+    startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     detached: bool, pending_thread: Option<Session>,
     windows: HashMap<String, rune::WindowHandle>,
 }
@@ -202,6 +204,10 @@ fn show_live(s: &mut State) {
 
 fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+    if s.startup.configured {
+        let status = s.startup.status(); changed |= s.startup_status.as_ref() != Some(&status); s.startup_status = Some(status);
+        tx.wake_after(Duration::from_millis(500));
+    }
     if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
     for handle in s.windows.values() { if let Some(error) = handle.failure() { s.chat_header.open_error = Some(format!("Could not open thread window: {error}")); changed = true; } }
     s.windows.retain(|_, handle| !handle.is_closed());
@@ -341,8 +347,9 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 fn initial() -> State {
     let stress = std::env::args().any(|a| a == "--stress");
     let demo = stress || std::env::args().any(|a| a == "--demo");
+    let startup = startup::shared(demo);
     let replay_mode = !stress && (demo || std::env::args().any(|a| a == "--replay"));
-    let port = std::env::var("THREADDECK_RUNE_PORT").unwrap_or_else(|_| "43127".into())
+    let port = startup.port.map(|port| port.to_string()).unwrap_or_else(|| std::env::var("THREADDECK_RUNE_PORT").unwrap_or_else(|_| "43127".into()))
         .parse::<u16>().expect("THREADDECK_RUNE_PORT must be a valid port number");
     assert!(port >= 1024, "Use an unprivileged backend port");
     let mut replay = Replay::new();
@@ -393,6 +400,7 @@ fn initial() -> State {
         pins: pins::Pins::new(demo),
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
+        startup, startup_status: None,
         detached: false, pending_thread: None, windows: HashMap::new(),
     }
 }
@@ -431,7 +439,7 @@ fn application(detached: bool) -> App<State> {
     });
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
-    let app = App::new(spec).srgb_blend(true).compositor(gpu::Probe::default())
+    let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=")).collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
         .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); } })
         .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::CloseResponse::Close } else { rune::CloseResponse::Defer })
         .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
