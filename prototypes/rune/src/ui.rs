@@ -110,7 +110,7 @@ fn workspace(s: &State) -> El {
     // Keep the fixed-width browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
     let hidden = s.preferences.sidebar_hidden;
-    let mut browser = (if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).absolute(0.0, 0.0).offset(if hidden { -430.0 } else { 0.0 }, 0.0)
+    let mut browser = (if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).absolute(0.0, 0.0).offset(if hidden { -430.0 } else { 0.0 }, 0.0)
         .offset_motion(chrome_motion);
     if hidden { browser = browser.inert().a11y_hidden(); }
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);

@@ -68,6 +68,9 @@ def calendar_fixture(request):
             'minute': 480, 'duration': 60, 'lane': 0, 'lanes': 1}],
         'notes': ['Synthetic coverage limitation'], 'method': 'Retained evidence only',
         'summary': {'lines': ['Native calendar summary'], 'followups': []},
+        'usage': {'total': 1200, 'recorded': 2, 'missing': 1, 'input': 1000, 'output': 200, 'delegated': 1},
+        'branches': [{'project': 'Calendar café', 'name': 'fixture/historical', 'commits': 2}],
+        'inventory': [{'project': 'Calendar café', 'sessions': 1, 'excludedSubagents': 1}],
         'repositoryActivity': [{'directory': '/fixture', 'days': [{'available': False, 'commits': 0} for _ in dates]}]}}
 
 
@@ -382,6 +385,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if state.get('calendar_refreshed'):
                 report['id'] = PROPOSAL
+            if state['mode'] == 'calendar-filter':
+                report['data']['projects'].append({'name': 'Other retained repository', 'directory': '/other', 'color': '#abcdef', 'hours': 0, 'sessions': 0})
             if state['mode'] == 'calendar-error':
                 self.respond({'error': 'Synthetic Calendar unavailable'}, 503)
             else:
@@ -624,18 +629,42 @@ exit $p.ExitCode"""
                     assert state.get('calendar_calls') and all(op == 'read' for op, _ in state['calendar_calls'])
                     assert not state.get('plugin_posts') and not state['submits']
                     assert any(n.get('key') == ('calendar-error' if mode in ('calendar-error', 'calendar-invalid') else 'calendar-empty' if mode == 'calendar-empty' else 'calendar-report') for n in nodes), mode
+                    if mode == 'calendar':
+                        for key in ('calendar-sidebar', 'calendar-summary', 'calendar-timeline', 'calendar-repository-table', 'calendar-repository-0-0'):
+                            assert any(n.get('key') == key for n in nodes), key
+                        assert any('fixture/historical' in n.get('text', '') for n in nodes)
+                reset('calendar-filter')
+                nodes, _ = capture('calendar-filter-empty', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(2.0, 'calendar-summary-project-1')], 3.5)
+                assert not any(n.get('key') == 'calendar-block-0' for n in nodes)
+                assert any(n.get('key') == 'calendar-empty' for n in nodes)
+                nodes, _ = capture('calendar-filter-restore', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(2.0, 'calendar-summary-project-1'), tap(2.6, 'calendar-summary-all')], 4)
+                assert any(n.get('key') == 'calendar-block-0' for n in nodes)
+                assert all(op == 'read' for op, _ in state['calendar_calls']) and not state['submits']
                 reset('calendar')
-                nodes, _ = capture('calendar-saved', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-saved-id'),
-                    {'t': 2.2, 'type': 'type', 'text': UUID, 'every': .08}, tap(5.5, 'calendar-saved-open')], 7)
+                nodes, _ = capture('calendar-light', [tap(.3, 'theme-toggle'), tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open')], 3.5, scale=1.25)
+                assert any(n.get('key') == 'calendar-timeline' for n in nodes)
+                assert any(n.get('key') == 'calendar-summary' for n in nodes)
+                reset('calendar')
+                nodes, _ = capture('calendar-saved', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.8, 'calendar-settings'), tap(2.2, 'calendar-saved-id'),
+                    {'t': 2.5, 'type': 'type', 'text': UUID, 'every': .08}, {'t': 5.6, 'type': 'wheel', 'key': 'calendar-settings-form', 'dy': 220}, tap(6.2, 'calendar-saved-open')], 7.5)
                 assert any(op == 'saved' and value == {'id': UUID} for op, value in state['calendar_calls']), state.get('calendar_calls')
                 assert any('Saved snapshot' in n.get('text', '') for n in nodes)
+                reset('calendar')
+                nodes, _ = capture('calendar-invalid-zone-form', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.8, 'calendar-settings'), tap(2.2, 'calendar-zone'),
+                    {'t': 2.4, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}, {'t': 2.6, 'type': 'type', 'text': 'Not/AZone', 'every': .08}, tap(3.7, 'calendar-apply')], 5)
+                assert any(n.get('key') == 'calendar-settings-error' for n in nodes)
+                assert any(n.get('key') == 'calendar-settings-dialog' for n in nodes)
+                assert len(state['calendar_calls']) == 1 and state['calendar_calls'][0][0] == 'read'
+                reset('calendar')
+                nodes, _ = capture('calendar-reporting-projects', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.8, 'calendar-settings'), tap(2.2, 'calendar-projects'),
+                    {'t': 2.5, 'type': 'type', 'text': '/fixture\n/other', 'every': .08}, tap(4.2, 'calendar-apply')], 5.5)
+                assert state['calendar_calls'][-1][1]['projects'] == ['/fixture', '/other'], state['calendar_calls']
+                assert all(op == 'read' for op, _ in state['calendar_calls']) and not state['submits']
                 for mode in ('calendar', 'calendar-missing-session'):
                     reset(mode)
-                    nodes, _ = capture(f'{mode}-detail', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'),
-                        {'t': 2, 'type': 'wheel', 'key': 'calendar-body', 'dy': 470}, tap(2.7, 'calendar-block-0')], 4)
+                    nodes, _ = capture(f'{mode}-detail', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(2.7, 'calendar-block-0')], 4)
                     assert any(n.get('key') == 'calendar-detail-evidence' for n in nodes), mode
-                    nodes, _ = capture(f'{mode}-navigate', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'),
-                        {'t': 2, 'type': 'wheel', 'key': 'calendar-body', 'dy': 470}, tap(2.7, 'calendar-block-0'), tap(3.4, 'calendar-open-session')], 5)
+                    nodes, _ = capture(f'{mode}-navigate', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(2.7, 'calendar-block-0'), tap(3.4, 'calendar-open-session')], 5)
                     assert any(n.get('key') == ('conversation-pane' if mode == 'calendar' else 'calendar-detail-error') for n in nodes), mode
                     assert not state['submits'] and not state.get('plugin_posts')
                 reset('calendar')

@@ -47,8 +47,11 @@ drafts/windows as part of a rename.
       explicit `/rename` confirmation and read-only checks for uncertain outcomes.
 - [x] Finish project-scoped conversation creation with durable drafts and
       receipt-driven navigation (discovery/registration and rename implemented).
-- [ ] Audit schedules, proposals, plugins and settings surfaces before calling
-      this a complete Electron replacement. Do not silently narrow parity to chat.
+- [x] Native schedules, proposals and first-party Plugins/Calendar workspaces with
+      scoped durable mutations, retained recovery context and synthetic verification;
+      see `WORKSPACE-PARITY.md` for the source contracts and exact limitations.
+- [ ] Finish visual/platform/locale acceptance across all workspace surfaces before
+      calling this a complete Electron replacement. Do not narrow parity to chat.
 
 Acceptance: no inert controls, automatic resends, implicit agent prompts from
 Catch Up, silent draft overwrites, unsafe HTML execution or Electron/backend

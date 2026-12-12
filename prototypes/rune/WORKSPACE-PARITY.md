@@ -270,10 +270,37 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
   guards, checked local dismissal and cancellation without collection. Complete
   native RTX/D3D12 regression passed. Every collection used the synthetic fixture;
   no real WeekTrace engine, plugin setting, schedule, proposal or agent was run.
-- **Remaining**: graphical week grid and structured summary visual parity (complete
-  retained evidence is currently inspectable as JSON). Native intentionally requires
-  explicit collection rather than Electron's automatic stale-cache TTL refresh.
-  Human visual/platform acceptance remains open.
+- Native Calendar now renders a responsive 24-hour day/week grid with the published
+  lanes, minute offsets and durations. Day headings remain visible while hours
+  scroll; narrow grids scroll horizontally. Initial 07:00 and bounded window-local
+  range/zone/project-scoped offsets are retained independently of chat reading.
+  Minimum block hit targets never add reported time; repeated DST clock hours keep
+  their exact timezone offsets. Invalid cross-day timestamps and negative evidence
+  counts are rejected. Project colors are accepted only as safe hex colors.
+- A dedicated Calendar sidebar (inline when hidden/detached) replaces conversation
+  navigation with project filters, daily activity bars, repository/day evidence,
+  token breakdowns, delegated calls, branches, no-linked-commit sessions, summaries,
+  follow-ups and coverage. Unavailable Git/usage is not shown as zero; historical
+  branches are not inferred from current containment. Full JSON evidence remains
+  available in addition to these structured views. Modal detail focus returns to
+  the actual grid/summary trigger. Valid recorded Discord IDs have a separate
+  explicit browser fallback; no external URL is opened by tests.
+- Dates/timezone, multiple reporting directories (one per line), and saved snapshot
+  UUID/link controls live in a bounded keyboard-focus-managed dialog. Range errors
+  are announced and associated with invalid fields; cached range edits never collect.
+  Saved reports remain immutable and exact local links have acknowledged clipboard
+  feedback. Dark/light and fractional-scale native captures were visually inspected;
+  clipped always-visible form rows found during inspection were replaced with this
+  compact control surface rather than weakening tests or hiding missing controls.
+- Verified: 115 Rust client tests + adapter, Windows cross-build, targeted Calendar
+  native fixtures (including multiline reporting paths, invalid-zone input, project
+  filter empty/restore, structured evidence, dark/light), and complete RTX/D3D12
+  synthetic regression (154 lines, all green). Tests used only temporary native state
+  and `ThreadDeck-Rune-Verify.exe`; no real settings, reports or agent work were run.
+- **Remaining acceptance**: broader Electron/native visual comparisons, narrow-window
+  keyboard/screen-reader/platform and human coding checks. Native intentionally
+  requires explicit collection rather than Electron's automatic stale-cache TTL
+  refresh. No claim that Electron can be replaced yet.
 
 ## Settings and platform integration
 
