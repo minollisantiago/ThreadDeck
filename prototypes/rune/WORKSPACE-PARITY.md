@@ -247,11 +247,33 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
 - Verified: 110 client Rust tests + adapter, Windows build and targeted native
   RTX/D3D12 fixtures for cached/saved reads, invalid/empty/error reports, retained
   activity details, exact and unavailable session navigation, and return to Plugins.
-  No real plugin or report operations were run. The full native regression reached
-  67 passing groups before the 25-minute runner timeout; it was not a full green run.
-- **Remaining**: explicitly reviewed collection/refresh and recovery, a graphical
-  week grid and structured summary visual parity (complete retained evidence is
-  currently inspectable as JSON). Human visual/platform acceptance remains open.
+  No real plugin or report operations were run. The initial full native attempt
+  reached 67 passing groups before its 25-minute timeout; the later extended run
+  with collection support completed successfully (154 lines, all green).
+- Calendar collection now requires an explicit range/timezone/project review. The
+  private port-scoped `calendar-collections` journal claims a local UUID and exact
+  request before the sole strict `refresh` POST. Fresh plugin settings must still
+  be enabled/available. The local UUID is never sent to this endpoint. An HTTP
+  acknowledgement means only that the refresh request was acknowledged, never
+  that a report finished or any coding task completed. Visible active collection
+  polls only `read`; saved snapshots cannot refresh. Leaving does not cancel work.
+- Lost/rejected/malformed refresh responses retain their full payload and error
+  across windows/restart, with no automatic retry or TTL refresh. There is no
+  backend collection-request lookup; observing a new report does not retroactively
+  acknowledge an unknown request. Explicit read of the retained range is separate
+  from collection. Unknown local dismissal requires checked inspection of status
+  and other clients and does not cancel/undo/delete anything. Review/checked
+  confirmation pauses local journal polling so buttons remain stable.
+- Verified: 112 Rust client tests + adapter, Windows cross-build, targeted native
+  D3D12 fixtures for exact durable-before-POST collection, request acknowledgement,
+  active-status read polling, lost/rejected/mismatched replies, restart/second-client
+  guards, checked local dismissal and cancellation without collection. Complete
+  native RTX/D3D12 regression passed. Every collection used the synthetic fixture;
+  no real WeekTrace engine, plugin setting, schedule, proposal or agent was run.
+- **Remaining**: graphical week grid and structured summary visual parity (complete
+  retained evidence is currently inspectable as JSON). Native intentionally requires
+  explicit collection rather than Electron's automatic stale-cache TTL refresh.
+  Human visual/platform acceptance remains open.
 
 ## Settings and platform integration
 

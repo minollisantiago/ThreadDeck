@@ -38,6 +38,7 @@ mod proposal_delivery;
 mod proposal_resolution;
 mod plugins;
 mod calendar;
+mod calendar_collection;
 mod upload_storage;
 mod upload_refs;
 mod later;

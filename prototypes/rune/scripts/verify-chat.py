@@ -58,7 +58,7 @@ def calendar_fixture(request):
     start = datetime.fromisoformat(request['from']).replace(tzinfo=ZoneInfo(request['timezone']))
     end = datetime.fromisoformat(request['to']).replace(tzinfo=ZoneInfo(request['timezone']))
     dates = [int((start + timedelta(days=i)).timestamp() * 1000) for i in range((end - start).days + 1)]
-    return {'id': UUID, 'generatedAt': int(time.time() * 1000), 'request': request, 'data': {
+    return {'id': UUID, 'generatedAt': int(time.time() * 1000), 'request': json.loads(json.dumps(request)), 'data': {
         'week': request['from'], 'timezone': request['timezone'], 'hours': 1, 'daily': [1] + [0] * (len(dates) - 1), 'dates': dates,
         'projects': [{'name': 'Calendar café', 'directory': '/fixture', 'color': '#abcdef', 'hours': 1, 'sessions': 1}],
         'sessions': [{'id': 'ses_fixture', 'title': 'Recorded calendar café', 'directory': '/fixture', 'project': 'Calendar café',
@@ -360,13 +360,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             operation = self.path.rsplit('/', 1)[1]
             value = json.loads(body)
             state.setdefault('calendar_calls', []).append((operation, value))
-            assert operation in ('read', 'saved'), 'Cached exploration must never start collection'
+            assert operation in ('read', 'saved') or operation == 'refresh' and state['mode'].startswith('calendar-collect'), 'Cached exploration must never start collection'
             if operation == 'saved':
                 assert value == {'id': UUID}
                 report = calendar_fixture({'from': '2026-12-06', 'to': '2026-12-06', 'timezone': 'America/Bogota', 'projects': []})
             else:
                 assert set(value) == {'from', 'to', 'timezone', 'projects'}
                 report = calendar_fixture(value)
+            if operation == 'refresh':
+                journal = state['draft_path'].parents[1] / f'calendar-collections-{self.server.server_port}/current.json'
+                retained = json.loads(journal.read_text())
+                assert retained['request']['payload'] == value and retained['request']['operation'] == 'refresh'
+                if state['mode'] != 'calendar-collect-rejected':
+                    state['calendar_refreshed'] = True
+                if state['mode'] in ('calendar-collect-lost', 'calendar-collect-rejected'):
+                    self.respond({'error': 'Synthetic uncertain collection acknowledgement'}, 503)
+                    return
+                if state['mode'] == 'calendar-collect-bad-ack':
+                    report['request']['timezone'] = 'UTC'
+                self.respond({'report': report, 'refreshing': True, 'error': None})
+                return
+            if state.get('calendar_refreshed'):
+                report['id'] = PROPOSAL
             if state['mode'] == 'calendar-error':
                 self.respond({'error': 'Synthetic Calendar unavailable'}, 503)
             else:
@@ -627,6 +642,32 @@ exit $p.ExitCode"""
                 nodes, _ = capture('calendar-return', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-close')], 3)
                 assert any(n.get('key') == 'plugins-workspace' for n in nodes)
                 print('PASS: native Calendar cache/saved POST contracts, exact range/timezone evidence, honest empty/error states, activity details and fresh exact session navigation without collection or prompts.')
+                for mode in ('calendar-collect', 'calendar-collect-lost', 'calendar-collect-rejected', 'calendar-collect-bad-ack'):
+                    reset(mode)
+                    nodes, saved = capture(mode, [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-collect'), tap(2.5, 'calendar-collection-confirm')], 5.5, state_name=mode)
+                    refreshes = [v for op, v in state['calendar_calls'] if op == 'refresh']
+                    assert len(refreshes) == 1, (mode, state.get('calendar_calls'))
+                    journal = saved / f'ThreadDeckRunePrototype/calendar-collections-{server.server_port}/current.json'
+                    record = json.loads(journal.read_text())
+                    expected = 'succeeded' if mode == 'calendar-collect' else 'unknown'
+                    assert record['receipt']['state'] == expected, (mode, record)
+                    assert record['request']['payload'] == refreshes[0] and 'requestId' not in refreshes[0]
+                    nodes, _ = capture(f'{mode}-restart', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(2.1, 'calendar-collect')], 3.5, state_name=mode)
+                    assert len([op for op, _ in state['calendar_calls'] if op == 'refresh']) == 1
+                    assert json.loads(journal.read_text())['receipt']['state'] == expected
+                    assert any(n.get('key') == 'calendar-collection-status' for n in nodes)
+                    assert not any(n.get('key') == 'calendar-collection-review' for n in nodes)
+                    assert not state['submits'] and not state.get('plugin_posts')
+                    if mode == 'calendar-collect-lost':
+                        nodes, _ = capture(f'{mode}-dismiss', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'),
+                            tap(1.9, 'calendar-collection-dismiss'), tap(2.6, 'calendar-collection-dismiss')], 4, state_name=mode)
+                        assert not journal.exists() and not any(n.get('key') == 'calendar-collection-status' for n in nodes)
+                        assert len([op for op, _ in state['calendar_calls'] if op == 'refresh']) == 1
+                reset('calendar-collect')
+                nodes, _ = capture('calendar-collection-cancel', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-collect'), tap(2.5, 'calendar-collection-cancel')], 4)
+                assert all(op != 'refresh' for op, _ in state['calendar_calls'])
+                assert not any(n.get('key') == 'calendar-collection-review' for n in nodes)
+                print('PASS: reviewed Calendar collection journals the exact strict range before one POST, acknowledges request rather than completion, retains lost/rejected/mismatched results across restart and never automatically recollects.')
                 if '--calendar-only' in sys.argv:
                     return
             if '--schedules-only' not in sys.argv and '--proposals-only' not in sys.argv:

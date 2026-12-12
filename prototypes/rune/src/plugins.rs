@@ -17,12 +17,13 @@ pub fn decode(value: Value) -> Result<Inventory, String> {
 struct Outcome { data: Option<Inventory>, record: Option<Record> }
 pub struct Workspace {
     pub calendar_view: crate::calendar::Workspace,
+    pub calendar_collection: crate::calendar_collection::Collection,
     pub visible: bool, pub data: Option<Inventory>, worker: Latest<Result<Outcome, String>>,
     journal: Journal, record: Option<Record>, busy: bool, ready: bool, error: Option<String>,
     review: Option<bool>, dismiss_checked: bool, next_check: f64, fresh: Option<std::time::Instant>,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { calendar_view: crate::calendar::Workspace::new(), visible: false, data: None, worker: Latest::default(), journal: Journal::new("plugin-settings", port), record: None, busy: false, ready: false, error: None, review: None, dismiss_checked: false, next_check: 0.0, fresh: None } }
+    pub fn new(port: u16) -> Self { Self { calendar_collection: crate::calendar_collection::Collection::new(port), calendar_view: crate::calendar::Workspace::new(), visible: false, data: None, worker: Latest::default(), journal: Journal::new("plugin-settings", port), record: None, busy: false, ready: false, error: None, review: None, dismiss_checked: false, next_check: 0.0, fresh: None } }
     pub fn calendar(&self) -> Option<&Plugin> { self.data.as_ref()?.plugins.iter().find(|p| p.id == "calendar") }
     fn writable(&self) -> bool { self.ready && !self.busy && self.error.is_none() && self.record.is_none() && self.fresh.is_some_and(|at| at.elapsed().as_secs() < 30) && self.calendar().is_some() }
 }

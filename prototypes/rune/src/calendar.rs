@@ -15,7 +15,7 @@ fn date(value: &str) -> Result<NaiveDate, String> {
     if d.format("%Y-%m-%d").to_string() != value { return Err("Use a valid YYYY-MM-DD date".into()); } Ok(d)
 }
 impl Request {
-    fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), String> {
         let days = (date(&self.to)? - date(&self.from)?).num_days();
         if !(0..=6).contains(&days) { return Err("Choose 1–7 inclusive calendar days".into()); }
         if self.timezone.len() > 100 || self.timezone.parse::<chrono_tz::Tz>().is_err() { return Err("Use an IANA timezone".into()); }
@@ -51,8 +51,8 @@ pub struct Session {
 #[serde(rename_all = "camelCase")]
 pub struct Report { id: String, generated_at: i64, request: Request, data: Data }
 #[derive(Clone, Deserialize)] pub struct Status { report: Option<Report>, refreshing: bool, error: Option<String> }
-struct Loaded { status: Status, raw: Value }
-fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Result<Loaded, String> {
+pub(crate) struct Loaded { pub status: Status, raw: Value }
+pub(crate) fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Result<Loaded, String> {
     if !raw.get("report").is_some_and(|v| v.is_object() || v.is_null()) || !raw.get("error").is_some_and(|v| v.is_string() || v.is_null()) { return Err("Calendar status omitted report/error metadata".into()); }
     let status: Status = serde_json::from_value(raw.clone()).map_err(|e| format!("Invalid Calendar response: {e}"))?;
     if let Some(r) = &status.report {
@@ -76,9 +76,9 @@ fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Result<Loaded, 
     Ok(Loaded { status, raw })
 }
 pub struct Workspace {
-    pub visible: bool, request: Option<Request>, report: Option<Report>, raw: Option<Value>, saved: Option<String>,
+    pub visible: bool, pub(crate) request: Option<Request>, pub(crate) report: Option<Report>, raw: Option<Value>, pub(crate) saved: Option<String>,
     from: TextEdit, to: TextEdit, zone: TextEdit, projects: TextEdit, saved_input: TextEdit,
-    worker: Latest<Result<Loaded, String>>, busy: bool, refreshing: bool, error: Option<String>, next_poll: f64,
+    worker: Latest<Result<Loaded, String>>, pub(crate) busy: bool, pub(crate) refreshing: bool, error: Option<String>, next_poll: f64,
     filter: Option<String>, selected: Option<usize>, evidence: bool, feedback: Option<String>,
     link: Latest<(String, usize, Result<client::Session, String>)>, linking: bool,
 }
@@ -86,7 +86,7 @@ impl Workspace {
     pub fn new() -> Self { Self { visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, link: Latest::default(), linking: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); }
 }
-fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
+pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
 pub fn open(s: &mut State, tx: &mut Tx) {
     if !allowed(s) { return; }
     s.plugins.calendar_view.visible = true;
@@ -97,7 +97,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     read(s); tx.focus("calendar-read", true);
 }
 fn read(s: &mut State) {
-    if s.demo || !allowed(s) { return; } let w = &mut s.plugins.calendar_view;
+    if s.demo || !allowed(s) || s.plugins.calendar_collection.dispatching { return; } let w = &mut s.plugins.calendar_view;
     if w.busy { return; } let Some(request) = w.request.clone() else { return; };
     let saved = w.saved.clone(); w.busy = true; w.error = None;
     w.worker.request((s.port, request, saved), |(port, request, saved)| {
@@ -106,7 +106,7 @@ fn read(s: &mut State) {
         decode(raw, &request, saved.as_deref())
     });
 }
-fn browse(s: &mut State, r: Request) {
+pub(crate) fn browse(s: &mut State, r: Request) {
     if s.plugins.calendar_view.busy { return; }
     if let Err(e) = r.validate() { s.plugins.calendar_view.error = Some(e); return; }
     let w = &mut s.plugins.calendar_view; w.form(&r); w.request = Some(r); w.saved = None; w.report = None; w.raw = None; w.selected = None; w.filter = None; w.refreshing = false; w.evidence = false; w.feedback = None; read(s);
@@ -146,10 +146,11 @@ fn open_session(s: &mut State) {
     });
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let w = &mut s.plugins.calendar_view; let mut changed = false;
+    let mut changed = crate::calendar_collection::poll(s, now);
+    let w = &mut s.plugins.calendar_view;
     if let Some(result) = w.worker.take() {
         changed = true; w.busy = false; w.next_poll = now + 1.2;
-        match result { Ok(out) => { w.refreshing = out.status.refreshing; w.error = out.status.error; if w.saved.is_some() { if let Some(r) = &out.status.report { w.form(&r.request); } } if w.report.as_ref().map(|r| &r.id) != out.status.report.as_ref().map(|r| &r.id) { w.selected = None; w.filter = None; w.feedback = None; } w.report = out.status.report; w.raw = Some(out.raw); }, Err(e) => { w.error = Some(e); w.refreshing = false; } }
+        match result { Ok(out) => accept_collection(w,out,now), Err(e) => { w.error = Some(e); w.refreshing = false; } }
     }
     if let Some((id, selected, result)) = w.link.take() { changed = true; w.linking = false;
         // Results from a workspace left while loading must not steal navigation.
@@ -160,6 +161,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let w = &s.plugins.calendar_view;
     if s.plugins.visible && w.visible && allowed(s) && !w.busy && w.refreshing && w.saved.is_none() && now >= w.next_poll { read(s); }
     changed
+}
+pub(crate) fn accept_collection(w: &mut Workspace, out: Loaded, now: f64) {
+    w.next_poll=now+1.2; w.refreshing=out.status.refreshing; w.error=out.status.error;
+    if w.saved.is_some() { if let Some(r)=&out.status.report {w.form(&r.request);} }
+    if w.report.as_ref().map(|r|&r.id)!=out.status.report.as_ref().map(|r|&r.id) {w.selected=None;w.filter=None;w.feedback=None;}
+    w.report=out.status.report;w.raw=Some(out.raw);
 }
 fn copy(s: &State, value: impl Into<String>) -> El { crate::proposals::copy(s, value) }
 fn field(s: &State, edit: &TextEdit, key: &str, label: &str, get: fn(&mut State) -> &mut TextEdit) -> El {
@@ -177,7 +184,7 @@ fn commits(s: &State, values: &[Commit]) -> El {
 }
 pub fn view(s: &State) -> El {
     let w = &s.plugins.calendar_view; let t = s.preferences.theme();
-    let mut body = col().key("calendar-body").w_full().grow(1.0).min_h(0.0).padding(20.0).gap(12.0).scroll(ScrollSpec::default());
+    let mut body = col().key("calendar-body").w_full().grow(1.0).min_h(0.0).padding(20.0).gap(12.0).scroll(ScrollSpec::default()).child(crate::calendar_collection::status(s));
     if !allowed(s) { body = body.child(copy(s, s.plugins.calendar().and_then(|p| p.reason.clone()).unwrap_or_else(|| "Enable available Calendar in Plugins to explore reports.".into())).role("status")); }
     else {
         body = body.child(copy(s, "Browse retained activity. Opening reads cached reports only; it never starts collection or an agent. Default week: Sunday–Saturday."))
@@ -215,7 +222,8 @@ pub fn view(s: &State) -> El {
     }
     if let Some(e) = &w.error { body = body.child(copy(s,format!("{e}{}",if w.report.is_some() { " Showing the last collected report." } else { "" })).key("calendar-error").role("alert").color(t.danger)); }
     let mut view = col().key("calendar-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0,t.rule)
-        .child(row().w_full().padding(12.0).gap(8.0).wrap().child(copy(s,"Calendar · Recorded activity").grow(1.0)).child(button(s,"calendar-read","Read report status",|s,_| read(s)).disabled(w.busy || !allowed(s))).child(button(s,"calendar-close","Back to Plugins",|s,tx| { s.plugins.calendar_view.visible = false; tx.focus("plugin-calendar-open",true); }))).child(body);
+        .child(row().w_full().padding(12.0).gap(8.0).wrap().child(copy(s,"Calendar · Recorded activity").grow(1.0)).child(button(s,"calendar-collect","Review collecting this range…",crate::calendar_collection::begin).disabled(!crate::calendar_collection::writable(s))).child(button(s,"calendar-read","Read report status",|s,_| read(s)).disabled(w.busy || s.plugins.calendar_collection.dispatching || !allowed(s))).child(button(s,"calendar-close","Back to Plugins",|s,tx| { s.plugins.calendar_view.visible = false; tx.focus("plugin-calendar-open",true); }))).child(body);
+    view = view.child(crate::calendar_collection::review(s));
     if let Some((r,b,session)) = w.report.as_ref().and_then(|r| w.selected.and_then(|i| r.data.blocks.get(i)).and_then(|b| r.data.sessions.iter().find(|session| session.id == b.session).map(|session| (r,b,session)))) {
         let mut details = col().w_full().max_w(720.0).max_h(650.0).padding(20.0).gap(12.0).fill(t.surface).scroll(ScrollSpec::default())
             .child(button(s,"calendar-detail-close","Close activity details",|s,_| s.plugins.calendar_view.selected = None))
