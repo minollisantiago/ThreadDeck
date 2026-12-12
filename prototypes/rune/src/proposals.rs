@@ -63,9 +63,10 @@ pub struct Workspace {
     pub link_error: Option<String>,
     link: Latest<Result<client::Session, String>>, linking: bool,
     pub delivery: crate::proposal_delivery::Delivery,
+    pub resolution: crate::proposal_resolution::Resolution,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new() } }
+    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
 }
 pub fn accept(s: &mut State, data: Inventory) {
     if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); }
@@ -102,6 +103,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::proposal_actions::poll(s, now);
     changed |= crate::proposal_delivery::poll(s);
+    changed |= crate::proposal_resolution::poll(s, now);
     if let Some(result) = s.proposals.link.take() {
         s.proposals.linking = false; changed = true;
         match result { Ok(session) => crate::open_thread(s, session, tx), Err(error) => s.proposals.link_error = Some(error) }
@@ -175,6 +177,7 @@ pub fn view(s: &State) -> El {
     let w = &s.proposals; let t = s.preferences.theme();
     let mut body = col().key("proposals-document").w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default());
     if s.detached || s.preferences.sidebar_hidden { body = body.child(sidebar(s).w_full().h(250.0)); }
+    if w.resolution.visible() { body = body.child(crate::proposal_resolution::view(s)); }
     body = body.child(crate::proposal_actions::status(s));
     if let Some(error) = &w.link_error { body = body.child(copy(s, error).key("proposal-link-error").role("alert").color(t.danger)); }
     if let Some(error) = &w.delivery.error { body = body.child(copy(s, error).key("proposal-delivery-error").role("alert").color(t.danger)); }
@@ -183,6 +186,7 @@ pub fn view(s: &State) -> El {
     if let Some(p) = w.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == w.selected.as_ref())) {
         let project = s.projects.iter().find(|project| project.id == p.project_id);
         if p.pending() { body = body.child(button(s, "proposal-check-delivery", "Check delivery status (never relaunch)", |s, _| crate::proposal_delivery::check(s)).disabled(w.delivery.busy || w.actions.busy || !s.chat_header.connected())); }
+        if crate::proposal_resolution::eligible(p) { body = body.child(button(s, "proposal-resolve", "Review resolving backend delivery guard…", |s, _| crate::proposal_resolution::begin(s)).disabled(!crate::proposal_actions::writable(s) || w.actions.busy || project.is_none())); }
         body = body.child(copy(s, format!("PROPOSAL · {} · Reviewed {}", p.status, date(p.reviewed_at))))
             .child(copy(s, &p.title).key("proposal-title").font(TextStyle::new(20.0, 500.0)))
             .child(copy(s, &p.summary).key("proposal-summary"))

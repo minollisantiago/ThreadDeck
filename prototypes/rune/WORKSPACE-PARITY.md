@@ -174,9 +174,32 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
 - Verified: 99 client Rust tests + adapter, Windows build and targeted native D3D12
   fixtures for remote and locally journaled launches, exact submitted settlement,
   unknown/error/mismatched responses and no automatic reconciliation on restart.
-- **Remaining**: explicitly checked backend resolution of unknown/failed delivery.
-  A normal GET refresh does not reconcile a bridge operation. Catch Up
-  is not a substitute for Proposals. No real proposals were decided or launched.
+- Unknown/failed unresolved delivery now has a separate explicit backend-resolution
+  review. It warns to inspect Discord and check delivery first, requires a checked
+  acknowledgement, and never cancels/undoes work or implies AI completion. Only the
+  strict `{action:resolve,id,requestId:<existing launch UUID>,checked:true}` is sent.
+  A new local UUID and full original launch/project/prompt/approach are durably
+  retained in a separate port-scoped `proposal-resolutions` journal before dispatch.
+  The original launch journal is neither overwritten nor discarded to make room.
+  Stable paired journal locks atomically block competing decisions/launches and
+  resolutions across processes. Fresh connected registered-project and exact launch
+  evidence are checked before the sole POST; there is no silent retry or rebasing.
+- Resolution acknowledgement requires the same launch/project/prompt/approach and
+  positive `resolvedAt` evidence in the returned full inventory, not an operation
+  receipt. Read-only GET recovery can settle lost acknowledgements and the matching
+  original launch record. Missing, rejected, malformed or mismatched evidence keeps
+  the durable context and local errors guarded across restart. Local dismissal is
+  explicitly checked and does not change the backend guard. Exact final backend
+  evidence takes precedence over uncertain local-error timestamps; final journal
+  receipts still never regress. Local journal polling does not disable confirmation
+  controls while either proposal review/editor is active.
+- Verified: 103 Rust client tests + adapter, Windows cross-build, targeted native
+  proposal fixtures and the complete RTX/D3D12 synthetic regression. Fixtures cover
+  unchecked/stale refusal, durable-before-POST strict identity, lost/rejected/
+  mismatched replies, read-only restart, paired-journal concurrency and preservation
+  of the original reviewed launch. No real proposals, prompts or schedules were run.
+  A normal GET refresh does not reconcile a bridge operation. Catch Up is not a
+  substitute for Proposals.
 
 ## Plugins and Calendar
 

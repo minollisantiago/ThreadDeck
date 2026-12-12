@@ -7,7 +7,7 @@ use serde_json::json;
 pub struct Delivery { worker: Latest<Result<proposals::Inventory, String>>, pub busy: bool, pub error: Option<String> }
 impl Delivery { pub fn new() -> Self { Self { worker: Latest::default(), busy: false, error: None } } }
 pub fn check(s: &mut State) {
-    if s.demo || s.proposals.delivery.busy || s.proposals.actions.busy || !s.chat_header.connected() { return; }
+    if s.demo || s.proposals.delivery.busy || s.proposals.actions.busy || s.proposals.resolution.busy || !s.chat_header.connected() { return; }
     let Some(p) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == s.proposals.selected.as_ref())) else { return; };
     let Some(l) = p.launch.as_ref().filter(|l| l.resolved_at.is_none()) else { return; };
     let expected = Record { request: json!({"requestId":l.id,"projectId":p.project_id,"payload":{"action":"launch","id":p.id,"revision":p.revision,"requestId":l.id,"prompt":l.prompt,"approach":l.approach}}), receipt: None };

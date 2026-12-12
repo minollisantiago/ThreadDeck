@@ -33,7 +33,7 @@ impl Actions {
 }
 fn wall() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 pub fn writable(s: &State) -> bool {
-    !s.demo && s.chat_header.connected() && !s.proposals.busy && !s.proposals.delivery.busy && s.proposals.error.is_none()
+    !s.demo && s.chat_header.connected() && !s.proposals.busy && !s.proposals.delivery.busy && !s.proposals.resolution.locked() && s.proposals.error.is_none()
         && s.proposals.data.is_some() && s.proposals.fresh.is_some_and(|at| at.elapsed().as_secs() < 30)
 }
 fn validate(record: &Record) -> Result<(), String> {
@@ -124,7 +124,9 @@ pub fn submit(s: &mut State, project: String, payload: Value) -> Option<String> 
     let j = s.proposals.actions.journal.clone();
     s.proposals.actions.worker.request((j, s.port, request), |(j, port, request)| {
         fresh_project(port, request["projectId"].as_str().ok_or("Missing project")?)?;
-        let record = j.claim(request)?; // Only this claim authorizes one POST.
+        let record = j.claim_with(request, &crate::proposal_resolution::journal(port), |other| {
+            if other.is_some() { Err("A resolution result is retained; inspect it before changing proposals".into()) } else { Ok(()) }
+        })?; // Only this claim authorizes one POST.
         let result = client::post(port, "/api/proposals", &record.request["payload"]).and_then(proposals::decode).and_then(|data| acknowledge(&record, data)).and_then(|r| j.receipt(request_id(&record.request)?, r));
         if let Err(e) = result {
             let error = format!("{e}. This action may have completed. Inspect refreshed proposals and Discord before releasing the guard; this request will never be repeated automatically.");
@@ -175,7 +177,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     }
     // Do not briefly disable focused confirmation controls for a local disk read.
     // The durable claim still detects another process while an editor is open.
-    if now >= s.proposals.actions.next_check && !s.proposals.actions.busy && s.proposals.actions.editor.is_none() && s.proposals.actions.launch_editor.is_none() {
+    if now >= s.proposals.actions.next_check && !s.proposals.actions.busy && s.proposals.actions.editor.is_none() && s.proposals.actions.launch_editor.is_none() && !s.proposals.resolution.reviewing() {
         s.proposals.actions.busy = true; let j = s.proposals.actions.journal.clone();
         s.proposals.actions.worker.request(j, |j| load(&j));
     }

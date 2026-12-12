@@ -102,7 +102,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 p = state.get('proposal_value') or proposal_fixture(status if status in ('progress', 'snoozed', 'done', 'dismissed') else 'inbox')
                 if state['mode'] == 'proposals-invalid':
                     p['revision'] = 'invalid-revision'
-                if not state.get('proposal_value') and (state['mode'] == 'proposals-guarded' or state['mode'].startswith('proposals-reconcile')):
+                if not state.get('proposal_value') and (state['mode'] == 'proposals-guarded' or state['mode'].startswith(('proposals-reconcile', 'proposals-resolve'))):
                     p['launch'] = {'id': UUID, 'proposalId': PROPOSAL, 'prompt': 'Retained reviewed launch prompt', 'approach': 'investigate',
                         'receipt': {'id': UUID, 'state': 'unknown', 'messageIds': [], 'updatedAt': 4000, 'error': 'Synthetic uncertain delivery'}, 'createdAt': 3500, 'resolvedAt': None}
                 if state['mode'].startswith('proposals-linked'):
@@ -170,7 +170,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['snapshots'] += 1
                 at = state['snapshots']
             if state['mode'].startswith(('project-create', 'schedules', 'proposals')):
-                self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] in ('proposals-stale', 'proposals-launch-stale') and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
+                self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] in ('proposals-stale', 'proposals-launch-stale', 'proposals-resolve-stale') and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
                 return
@@ -329,6 +329,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers['Content-Length']))
         if self.path == '/api/proposals':
             value = json.loads(body)
+            if value['action'] == 'resolve':
+                assert set(value) == {'action', 'id', 'requestId', 'checked'} and value['checked'] is True
+                journal = state['draft_path'].parents[1] / f'proposal-resolutions-{self.server.server_port}/current.json'
+                retained = json.loads(journal.read_text())
+                assert retained['request']['payload'] == value
+                assert retained['request']['requestId'] != value['requestId'], 'Local followup ID must not replace backend launch ID'
+                state.setdefault('proposal_posts', []).append(value)
+                p = json.loads(json.dumps(state.get('proposal_value') or proposal_fixture()))
+                if p['launch'] is None:
+                    p['launch'] = {'id': UUID, 'proposalId': PROPOSAL, 'prompt': 'Retained reviewed launch prompt', 'approach': 'investigate',
+                        'receipt': {'id': UUID, 'state': 'unknown', 'messageIds': [], 'updatedAt': 4000}, 'createdAt': 3500, 'resolvedAt': None}
+                assert value['requestId'] == p['launch']['id']
+                if state['mode'] == 'proposals-resolve-rejected':
+                    self.respond({'error': 'Synthetic resolution conflict'}, 409)
+                    return
+                p['launch']['resolvedAt'] = 6000
+                p['revision'] = '44444444-4444-4444-8444-444444444444'
+                p['updatedAt'] = 6000
+                if state['mode'] != 'proposals-resolve-invalid':
+                    state['proposal_value'] = p
+                if state['mode'] == 'proposals-resolve-lost':
+                    self.respond({'error': 'Synthetic lost resolution acknowledgement'}, 503)
+                else:
+                    if state['mode'] == 'proposals-resolve-invalid':
+                        p['launch']['prompt'] = 'Mismatched resolved prompt'
+                    self.respond({'proposals': [p], 'reviewedAt': 2000})
+                return
             if value['action'] == 'reconcile':
                 assert set(value) == {'action', 'id', 'requestId'}
                 state.setdefault('proposal_posts', []).append(value)
@@ -638,6 +665,40 @@ exit $p.ExitCode"""
                 nodes, _ = capture('proposal-reconcile-local-restart', [tap(.7, 'rail-proposals')], 3, state_name='reconcile-local-launch')
                 assert len(state['proposal_posts']) == 2 and not state['submits']
                 print('PASS: explicit proposal reconciliation posts only bridge-operation lookup, preserves unknown/error/mismatched guards, settles exact local launch receipts and never relaunches or reconciles automatically on restart.')
+                resolve_events = [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-resolve'), tap(1.8, 'proposal-resolution-checked'), tap(2.2, 'proposal-resolution-submit')]
+                for mode in ('proposals-resolve', 'proposals-resolve-lost', 'proposals-resolve-rejected', 'proposals-resolve-invalid', 'proposals-resolve-stale'):
+                    reset(mode)
+                    nodes, saved = capture(mode, resolve_events, 5, state_name=mode)
+                    if mode == 'proposals-resolve-stale':
+                        assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-resolution-error' for n in nodes)
+                        continue
+                    assert len(state.get('proposal_posts', [])) == 1, (mode, state.get('proposal_posts'))
+                    assert state['proposal_posts'][0] == {'action': 'resolve', 'id': PROPOSAL, 'requestId': UUID, 'checked': True}
+                    journal = saved / f'ThreadDeckRunePrototype/proposal-resolutions-{server.server_port}/current.json'
+                    record = json.loads(journal.read_text())
+                    assert record['request']['launch']['payload']['prompt'] == 'Retained reviewed launch prompt'
+                    expected = 'succeeded' if mode in ('proposals-resolve', 'proposals-resolve-lost') else 'unknown'
+                    assert record['receipt']['state'] == expected, (mode, record)
+                    nodes, _ = capture(f'{mode}-restart', [tap(.7, 'rail-proposals')], 3, state_name=mode)
+                    assert len(state['proposal_posts']) == 1 and not state['submits']
+                    assert any(n.get('key') == 'proposal-resolution-context' for n in nodes)
+                    assert json.loads(journal.read_text())['receipt']['state'] == expected
+                reset('proposals-resolve')
+                nodes, _ = capture('proposal-resolution-unchecked', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-resolve'), tap(1.8, 'proposal-resolution-submit')], 3)
+                assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-resolution-warning' for n in nodes)
+                reset('proposals-launch-failed')
+                nodes, saved = capture('proposal-resolution-original-launch', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-start-session'),
+                    tap(1.7, 'proposal-approach-plan'), tap(2.1, 'proposal-launch-reviewed'), tap(2.5, 'proposal-launch-submit')], 4, state_name='resolution-original')
+                original = saved / f'ThreadDeckRunePrototype/proposal-operations-{server.server_port}/current.json'
+                original_request = json.loads(original.read_text())['request']
+                state['mode'] = 'proposals-resolve'
+                nodes, _ = capture('proposal-resolution-original-result', resolve_events, 5, state_name='resolution-original')
+                retained = json.loads(original.read_text())
+                assert retained['request'] == original_request and retained['receipt']['state'] == 'succeeded'
+                assert [p['action'] for p in state['proposal_posts']] == ['launch', 'resolve']
+                nodes, _ = capture('proposal-resolution-original-restart', [tap(.7, 'rail-proposals')], 3, state_name='resolution-original')
+                assert len(state['proposal_posts']) == 2 and not state['submits']
+                print('PASS: checked backend resolution retains separate durable followup and original launch context, uses exact existing launch ID, recovers lost acknowledgements with GET only, preserves rejected/mismatched guards and never launches/cancels work.')
                 if '--proposals-only' in sys.argv:
                     return
             for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):
