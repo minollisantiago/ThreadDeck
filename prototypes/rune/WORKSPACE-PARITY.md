@@ -316,8 +316,31 @@ Evidence: `src/components/appearance-settings.tsx`,
   Rust-owned settings; see `DESKTOP-PARITY.md` for verification and OS limitations.
   Electron's settings are never altered to simulate parity.
 - Composer controls still need optional expanded-editor Vim and actual native
-  recording/playback. Transcription requires `audio-prompt` and a file marked
-  `audioPrompt`; a plain file upload is not transcription parity.
+  recording/playback. Native uploaded-audio transcription intent now requires both
+  published `audio-prompt` capability and the strict uploaded-file `audioPrompt:true`
+  wire field. Like Electron, the first supported audio upload is selected only when
+  capable; a labeled keyboard-operable checkbox can choose a different single audio
+  file or explicitly send it as an ordinary attachment. Upload/toggle never sends or
+  transcribes. A visible notice explains that explicit Send/Queue transcribes/runs
+  the audio and publishes the recording/transcript to Discord. Slash invocations,
+  multiple selected files, unsupported audio names and missing capability block
+  submission before journaling or draft consumption. Capability loss never silently
+  downgrades retained intent; it remains possible to uncheck it.
+- Audio selection is retained in the existing private revisioned drafts and one-shot
+  delivery journals; legacy files default to ordinary attachments. CAS includes the
+  metadata, so another window cannot silently overwrite it. Restored payloads remain
+  unavailable until reattached, and uncertain audio delivery only checks receipts,
+  never resends or re-transcribes automatically. Local `available` never enters the
+  strict backend file payload. Recording and playback are still separate work; this
+  implements actual transcription-request semantics, not microphone/playback parity.
+- Verified: Rust tests for capability/intent/slash/type/count gates, legacy and wire
+  serialization and cross-revision audio metadata; Windows cross-build and native
+  D3D12 fixtures for default selection, single-file switching, opt-out, exact Send and
+  Queue payloads, durable-before-POST intent, unsupported bridges, restored drafts,
+  keyboard invocation refusal and lost-acknowledgement restart. All uploads/POSTs are
+  synthetic; no actual transcription service, microphone or real agent was invoked.
+  Final verification passes 119 client + 2 helper + 1 native-adapter Rust tests and
+  the complete RTX/D3D12 synthetic regression (156 lines).
 - Native HTML defaults to inert, line-numbered source. Explicit Open isolated
   static HTML window transfers the complete bounded UTF-8 document (10 MiB) by
   pipe to a standalone WebView2 companion, not Rune or an application-origin webview.

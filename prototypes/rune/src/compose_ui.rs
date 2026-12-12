@@ -36,7 +36,8 @@ pub fn view(s: &State) -> El {
     let t = s.preferences.theme(); let thread = s.draft_key().unwrap(); let draft = s.composer.drafts.get(thread);
     let problem = s.draft_store.problem(thread);
     let draft_problem = problem.is_some();
-    let blocked = s.composer.blocked(thread) || s.composer_stale() || !s.controls.supports("prompt") || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
+    let audio_problem = draft.and_then(|d| crate::audio_prompt::problem(&d.text.text, &d.files, s.controls.supports("audio-prompt")));
+    let blocked = audio_problem.is_some() || s.composer.blocked(thread) || s.composer_stale() || !s.controls.supports("prompt") || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
@@ -85,14 +86,27 @@ pub fn view(s: &State) -> El {
         let mut files = col().w_full().px(19.0).gap(8.0).max_h(140.0).scroll(ScrollSpec::default());
         for file in &draft.files {
             let id = file.id.clone(); let thread = thread.clone();
-            files = files.child(row().w_full().padding(10.0).gap(10.0).center_y().radius(9.0).border(1.0, t.rule)
+            let mut item = row().w_full().padding(10.0).gap(10.0).center_y().radius(9.0).border(1.0, t.rule)
                 .child(shell::icon(s, "Paperclip", 14.0, t.ink))
-                .child(text(format!("{}{}", file.name, if file.available { "" } else { " · reattach after restart" })).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help_when_truncated(file.name.clone()))
+                .child(text(format!("{}{}", file.name, if file.available { "" } else { " · reattach after restart" })).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help_when_truncated(file.name.clone()));
+            if file.audio_prompt || (s.controls.supports("audio-prompt") && crate::audio_prompt::supported(&file.name)) {
+                let id = id.clone();
+                item = item.child(el().key(format!("audio-prompt-{id}")).role("checkbox").label(format!("Audio prompt: {}", file.name)).checked(file.audio_prompt)
+                    .help("When selected, Send/Queue asks Kimaki to transcribe and run this audio. Only one audio prompt is allowed.").focusable(true).min_h(34.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+                    .child(text(if file.audio_prompt { "✓ Audio prompt" } else { "Audio prompt" }).font(font(11.0)).color(if file.audio_prompt { t.ink } else { t.muted }))
+                    .disabled(s.composer.blocked(&thread) || s.composer_stale() || draft_problem)
+                    .on_press(move |s: &mut State| crate::audio_prompt::toggle(s, &id)));
+            }
+            files = files.child(item
                 .child(icon_button(s, &format!("remove-{id}"), &format!("Remove attachment: {}", file.name), "X", false, move |s, _| {
                     if crate::upload_refs::removed(s, &id) { s.composer.drafts.entry(thread.clone()).or_default().files.retain(|f| f.id != id); }
                 }).disabled(s.composer.uploading)));
         }
         if !draft.files.is_empty() { editor = editor.child(files); }
+        if draft.files.iter().any(|file| file.audio_prompt) {
+            editor = editor.child(text("Kimaki transcribes and runs this audio only when you Send/Queue. The recording and transcript are published to Discord.")
+                .key("audio-prompt-notice").role("status").font(font(10.0)).color(t.muted).w_full().px(19.0).wrap());
+        }
     }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
         .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(!composer::can_attach(s)));
@@ -115,6 +129,7 @@ pub fn view(s: &State) -> El {
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
         else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
         else if s.composer_stale() { "Backend data unavailable or stale · reconnect before sending".into() }
+        else if let Some(problem) = audio_problem { problem }
         else if blocked { "Delivery/upload pending · do not resend".into() }
         else if too_long { format!("{count} / 50,000 characters · over limit") }
         else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };
@@ -132,7 +147,7 @@ pub fn outgoing(s: &State) -> El {
                 .child(text("You").font(TextStyle::new(12.0, 500.0)).color(t.text))
                 .child(text(format!("{state} · {}", item.state)).key(format!("delivery-{}", item.id)).role("status").font(font(10.0)).color(if item.state == "failed" || item.state == "unknown" { t.danger } else { t.subtle })))
             .child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(crate::rich_text::fragment(s, &format!("outgoing-{}", item.id), &item.text, false)));
-        for file in &item.files { body = body.child(text(format!("Attached: {}", file.name)).font(font(11.0)).color(t.muted).w_full().wrap()); }
+        for file in &item.files { body = body.child(text(format!("{}: {}", if file.audio_prompt { "Audio prompt" } else { "Attached" }, file.name)).font(font(11.0)).color(t.muted).w_full().wrap()); }
         if let Some(error) = &item.error { body = body.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
         if item.state == "failed" {
             let id = item.id.clone(); let can_restore = s.composer.drafts.get(thread).is_none_or(|d| d.text.text.is_empty() && d.files.is_empty());

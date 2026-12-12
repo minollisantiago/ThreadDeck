@@ -7,7 +7,17 @@ use std::{collections::HashMap, io::Write, path::PathBuf, time::Duration};
 
 fn available() -> bool { true }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
-pub struct File { pub id: String, pub name: String, #[serde(default = "available")] pub available: bool }
+pub struct File {
+    pub id: String, pub name: String, #[serde(default = "available")] pub available: bool,
+    #[serde(default, rename = "audioPrompt", skip_serializing_if = "std::ops::Not::not")] pub audio_prompt: bool,
+}
+impl File {
+    pub fn submission(&self) -> Value {
+        let mut value = json!({"id":self.id,"name":self.name});
+        if self.audio_prompt { value["audioPrompt"] = json!(true); }
+        value
+    }
+}
 #[derive(Default)]
 pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
 enum Upload { Path(PathBuf), Image(rune::ClipboardImage) }
@@ -93,13 +103,18 @@ impl Composer {
         let mut file = options.open(self.journal.join(format!("{}.json", item.id))).map_err(|e| e.to_string())?;
         file.write_all(&serde_json::to_vec(item).map_err(|e| e.to_string())?).and_then(|_| file.sync_all()).map_err(|e| e.to_string())
     }
-    pub fn poll(&mut self, port: u16, now: f64, demo: bool, tx: &mut Tx) -> bool {
+    pub fn poll(&mut self, port: u16, now: f64, demo: bool, audio_capable: bool, tx: &mut Tx) -> bool {
         let mut changed = false;
         if let Some((thread, results)) = self.uploads.take() {
             self.uploading = false;
             let draft = self.drafts.entry(thread).or_default();
             for result in results {
-                match result { Ok(file) => draft.files.push(file), Err(e) => self.error = Some(e) }
+                // Uploading alone never transcribes or dispatches. Match Electron's
+                // first-audio default only when the published capability is present.
+                match result { Ok(mut file) => {
+                    file.audio_prompt = audio_capable && crate::audio_prompt::supported(&file.name) && !draft.files.iter().any(|file| file.audio_prompt);
+                    draft.files.push(file);
+                }, Err(e) => self.error = Some(e) }
             }
             changed = true;
         }
@@ -154,7 +169,9 @@ pub fn send(s: &mut State, delivery: &str) {
     }
     if s.composer.busy || s.composer.blocked(&thread) { return; }
     if let Some(problem) = s.draft_store.problem(&thread) { s.composer.error = Some(problem); return; }
+    let audio_capable = s.controls.supports("audio-prompt");
     let draft = s.composer.drafts.entry(thread.clone()).or_default();
+    if let Some(problem) = crate::audio_prompt::problem(&draft.text.text, &draft.files, audio_capable) { s.composer.error = Some(problem); return; }
     if draft.files.iter().any(|file| !file.available) { s.composer.error = Some("Reattach restored files before sending.".into()); return; }
     if draft.text.text.encode_utf16().count() > 50_000 || (draft.text.text.trim().is_empty() && draft.files.is_empty()) {
         s.composer.error = Some("Enter a message or attach files; limit 50,000 characters.".into()); return;
@@ -187,7 +204,7 @@ pub fn send(s: &mut State, delivery: &str) {
     }
     s.upload_refs.refresh();
     let mut body = json!({ "requestId": item.id, "kind": "prompt", "text": item.text,
-        "delivery": delivery, "files": item.files.iter().map(|file| json!({"id":file.id,"name":file.name})).collect::<Vec<_>>() });
+        "delivery": delivery, "files": item.files.iter().map(File::submission).collect::<Vec<_>>() });
     set_target(&mut body, &thread);
     if let Some((entry, arguments)) = invocation { body["kind"] = json!(entry.kind); body["name"] = json!(entry.name); body["text"] = json!(arguments); }
     s.composer.drafts.insert(thread, Draft::default());

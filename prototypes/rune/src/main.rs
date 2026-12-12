@@ -5,6 +5,7 @@
 mod client;
 mod attachments;
 mod html_preview;
+mod audio_prompt;
 mod appearance;
 mod identity;
 mod chat_header;
@@ -250,7 +251,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
     changed |= thread_windows::poll(s);
     changed |= desktop::poll(s, tx);
-    changed |= s.composer.poll(s.port, now, s.demo, tx);
+    changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);
     changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();

@@ -141,6 +141,17 @@ pub fn flush(s: &mut State) -> bool {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn audio_selection_is_revisioned_and_restored_without_claiming_payload_availability() {
+        let root = std::env::temp_dir().join(format!("rune-audio-draft-{}", uuid::Uuid::new_v4()));
+        let id = "1580548865910898688";
+        let mut data = Data::default(); data.files.push(File { id: uuid::Uuid::new_v4().to_string(), name: "voice.ogg".into(), available: true, audio_prompt: false });
+        let first = write(&root, id, "", &data, false, None, None).unwrap();
+        data.files[0].audio_prompt = true;
+        let second = write(&root, id, &first.revision, &data, false, None, None).unwrap();
+        assert!(matches!(write(&root, id, &first.revision, &first.data, false, None, None), Err(Error::Conflict)));
+        let restored = second.data.draft(true); assert!(restored.files[0].audio_prompt); assert!(!restored.files[0].available);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test] fn project_drafts_have_independent_storage_and_the_same_revision_boundary() {
         let base = std::env::temp_dir().join(format!("rune-project-draft-{}", uuid::Uuid::new_v4())); let root = base.join("drafts"); let id = "1580548865910898688"; let key = format!("project:{id}");
         let original = Data { text: "Existing conversation draft".into(), ..Default::default() };

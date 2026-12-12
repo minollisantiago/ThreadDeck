@@ -250,6 +250,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
             else:
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
+                if state['mode'].startswith('audio-') and state['mode'] != 'audio-unsupported':
+                    capabilities.append('audio-prompt')
                 if state['mode'].startswith('schedules') and state['mode'] != 'schedules-unsupported':
                     capabilities += ['schedules-v1', 'schedule-names-v1']
                     if state['mode'] == 'schedules-no-names':
@@ -280,6 +282,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['checks'].append(op_id)
                 op = state['operations'].get(op_id)
             if op:
+                if state['mode'] == 'audio-uncertain':
+                    self.respond({'error': 'Synthetic audio receipt unavailable'}, 503)
+                    return
                 if state['mode'].startswith('project-create'):
                     receipt = {'id': op_id, 'state': 'creating' if state['mode'] == 'project-create-pending' else 'failed' if state['mode'] == 'project-create-failed' else 'submitted', 'messageIds': []}
                     if state['mode'] != 'project-create-invalid':
@@ -544,14 +549,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             owner = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('owner', [None])[0]
             assert owner and owner.startswith('threaddeck-rust-upload:'), 'Native uploads must be protected in the upload transaction'
             state.setdefault('upload_owners', []).append(owner)
-            state.setdefault('reference_owners', {})[owner] = [UUID]
+            file_id = UUID if not state['uploads'] or not state['mode'].startswith('audio-') else '33333333-3333-4333-8333-333333333333'
+            state.setdefault('reference_owners', {})[owner] = [file_id]
             state['uploads'].append(body if body.startswith(b'\x89PNG') else body.decode())
             if state['mode'] == 'upload-uncertain':
                 self.respond({'error': 'Synthetic lost upload acknowledgement'}, 503)
             else:
-                self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
+                name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('name', ['upload.txt'])[0] if state['mode'].startswith('audio-') else 'upload.txt'
+                self.respond({'id': file_id, 'name': name}, 201)
         elif self.path == '/api/chat/submit':
             value = json.loads(body)
+            if state['mode'].startswith('audio-'):
+                journal = state['draft_path'].parent.parent / f'operations/{value["requestId"]}.json'
+                saved = json.loads(journal.read_text())
+                assert saved['files'][0].get('audioPrompt') == value['files'][0].get('audioPrompt')
+                assert all(set(file) <= {'id', 'name', 'audioPrompt'} for file in value['files'])
+                state['audio_journal_verified'] = True
             if value.get('kind') == 'control' and value.get('name') == 'models':
                 arguments = value['text'].split()
                 provider, _, model = arguments[0].partition('/')
@@ -559,7 +572,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state['submits'].append(value)
                 state['operations'][value['requestId']] = value
-            if state['mode'] in ('uncertain', 'project-create-uncertain'):
+            if state['mode'] in ('uncertain', 'project-create-uncertain', 'audio-uncertain'):
                 self.respond({'error': 'Synthetic lost acknowledgement'}, 503)
             else:
                 self.respond({'id': value['requestId'], 'state': 'accepted', 'messageIds': []}, 202)
@@ -634,7 +647,62 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
-            if '--html-only' in sys.argv or not any(flag in sys.argv for flag in ('--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
+            if '--audio-only' in sys.argv or not any(flag in sys.argv for flag in ('--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
+                audio = root / 'voice.OGG'; audio.write_text('Synthetic audio intent fixture. Never transcribe real input.')
+                audio_win = subprocess.check_output(['wslpath', '-w', str(audio)], text=True).strip()
+                attach = [tap(.6, 'thread-0'), {'t': 1.2, 'drop_files': {'paths': [audio_win], 'key': 'composer-box'}}]
+                reset('audio-prompt')
+                nodes, saved = capture('audio-selected', attach, 3.5, state_name='audio-saved')
+                assert not state['submits'] and len(state['uploads']) == 1
+                assert any(n.get('key') == 'audio-prompt-notice' for n in nodes)
+                stored = json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())
+                assert stored['data']['files'][0]['audioPrompt'] is True
+                if '--audio-only' in sys.argv:
+                    shutil.copy2(root / 'audio-selected/screen.png', '/tmp/opencode/rune-audio-prompt.png')
+                reset('audio-prompt')
+                nodes, _ = capture('audio-restored', [tap(.6, 'thread-0'), tap(1.6, 'send-message')], 3, state_name='audio-saved')
+                assert not state['uploads'] and not state['submits']
+                assert any('Reattach restored files before sending' in n.get('text', '') for n in nodes)
+                reset('audio-unsupported')
+                nodes, _ = capture('audio-restored-unsupported', [tap(.6, 'thread-0'), tap(1.6, f'audio-prompt-{UUID}')], 3, state_name='audio-saved')
+                stored = json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())
+                assert not stored['data']['files'][0].get('audioPrompt')
+                assert not state['submits']
+                for delivery in ('send', 'queue'):
+                    reset('audio-prompt')
+                    nodes, _ = capture(f'audio-{delivery}', attach + [tap(2.4, f'{delivery}-message')], 5)
+                    assert len(state['submits']) == 1 and state['submits'][0]['files'][0]['audioPrompt'] is True
+                    assert state['submits'][0]['kind'] == 'prompt' and state['submits'][0]['delivery'] == delivery
+                    assert state.get('audio_journal_verified')
+                reset('audio-prompt')
+                nodes, _ = capture('audio-unselected', attach + [tap(2.3, f'audio-prompt-{UUID}'), tap(2.8, 'send-message')], 5)
+                assert len(state['submits']) == 1 and 'audioPrompt' not in state['submits'][0]['files'][0]
+                reset('audio-prompt')
+                second_id = '33333333-3333-4333-8333-333333333333'
+                nodes, _ = capture('audio-choose-one', [tap(.6, 'thread-0'), {'t': 1.2, 'drop_files': {'paths': [audio_win, audio_win], 'key': 'composer-box'}},
+                    tap(2.5, f'audio-prompt-{second_id}'), tap(3.1, 'send-message')], 5.5)
+                assert len(state['submits']) == 1 and len(state['submits'][0]['files']) == 2
+                first, second = state['submits'][0]['files']
+                assert 'audioPrompt' not in first and second['audioPrompt'] is True
+                reset('audio-unsupported')
+                nodes, _ = capture('audio-ordinary', attach + [tap(2.8, 'send-message')], 5)
+                assert len(state['submits']) == 1 and 'audioPrompt' not in state['submits'][0]['files'][0]
+                assert not any(n.get('key') == 'audio-prompt-notice' for n in nodes)
+                reset('audio-prompt')
+                nodes, _ = capture('audio-invocation-blocked', attach + [tap(2.2, f'composer-{A}'), {'t': 2.4, 'type': 'type', 'text': '/plan', 'every': .08},
+                    {'t': 3.2, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}], 4.5)
+                assert not state['submits'] and any('Audio prompts cannot invoke' in n.get('text', '') for n in nodes)
+                reset('audio-uncertain')
+                nodes, saved = capture('audio-lost', attach + [tap(2.4, 'send-message')], 4, state_name='audio-lost')
+                assert len(state['submits']) == 1
+                nodes, _ = capture('audio-lost-restart', [tap(.6, 'thread-0')], 4, state_name='audio-lost')
+                assert len(state['submits']) == 1 and state['checks']
+                pending = list((saved / 'ThreadDeckRunePrototype/operations').glob('*.json'))
+                assert len(pending) == 1 and json.loads(pending[0].read_text())['files'][0]['audioPrompt'] is True
+                print('PASS: audio-prompt capability plus explicit uploaded-file metadata survives durable drafts/journals; Send/Queue transcribe intent, ordinary opt-out, unsupported and slash gates, restored-file protection and uncertain restart never resubmit.')
+                if '--audio-only' in sys.argv:
+                    return
+            if '--html-only' in sys.argv or not any(flag in sys.argv for flag in ('--audio-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
                 reset('html-source')
                 nodes, _ = capture('html-source', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}')], 3)
                 assert any(n.get('key') == 'render-html-preview' and 'rect' in n for n in nodes)

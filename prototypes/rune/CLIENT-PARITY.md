@@ -32,7 +32,8 @@ drafts/windows as part of a rename.
       persisted read-timestamp fallback. No read receipt from the divider itself.
 - [x] Safe static HTML attachment preview with a separate opaque-sandboxed,
       network-denying Windows WebView2 companion; inert source remains available.
-- [ ] Audio playback, recording and transcription-prompt controls.
+- [ ] Audio playback and recording (capability-gated uploaded-audio transcription
+      intent and durable single-audio prompt controls are implemented).
 - [x] Virtualized line-numbered text/file previews with acknowledged Copy preview.
 - [ ] Optional Vim editing in the expanded composer.
 - [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.

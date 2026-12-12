@@ -147,7 +147,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     #[test] fn project_and_thread_drafts_never_share_backend_reference_owners() {
         let root = std::env::temp_dir().join(format!("rune-project-refs-{}", uuid::Uuid::new_v4()));
         let id = "1580548865910898688"; let file = uuid::Uuid::new_v4().to_string();
-        for namespace in ["drafts", "project-drafts"] { private_dir(&root.join(namespace)).unwrap(); let mut record = Record::default(); record.data.files.push(crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false }); atomic(&root.join(namespace).join(format!("{id}.json")), &record).unwrap(); }
+        for namespace in ["drafts", "project-drafts"] { private_dir(&root.join(namespace)).unwrap(); let mut record = Record::default(); record.data.files.push(crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false, audio_prompt: false }); atomic(&root.join(namespace).join(format!("{id}.json")), &record).unwrap(); }
         let mut owners = vec![]; synchronize_with(&root, |owner, ids| { assert_eq!(ids, &[file.clone()]); owners.push(owner.to_owned()); Ok(()) }).unwrap();
         assert_eq!(owners.len(), 2); assert_ne!(owners[0], owners[1]); assert!(owners.iter().any(|owner| owner.ends_with(&format!(":project-draft-{id}")))); cleanup(&root);
     }
@@ -168,7 +168,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     #[test] fn unloaded_drafts_transfer_guards_and_empty_records_release_only_their_own_owner() {
         let root = std::env::temp_dir().join(format!("rune-refs-{}", uuid::Uuid::new_v4())); private_dir(&root.join("drafts")).unwrap(); private_dir(&root.join("upload-references/guards")).unwrap();
         let id = uuid::Uuid::new_v4().to_string(); let key = uuid::Uuid::new_v4().to_string(); let path = root.join("drafts/1580548865910898688.json");
-        let mut record = Record::default(); record.data.files.push(crate::composer::File { id: id.clone(), name: "kept.txt".into(), available: false }); atomic(&path, &record).unwrap();
+        let mut record = Record::default(); record.data.files.push(crate::composer::File { id: id.clone(), name: "kept.txt".into(), available: false, audio_prompt: false }); atomic(&path, &record).unwrap();
         let guard_path = root.join(format!("upload-references/guards/{key}.json")); atomic(&guard_path, &Guard { owner: format!("threaddeck-rust-upload:{key}"), id: Some(id.clone()) }).unwrap();
         let mut calls = vec![]; synchronize_with(&root, |owner, ids| { calls.push((owner.to_owned(), ids.to_vec())); Ok(()) }).unwrap();
         assert_eq!(calls[0].1, vec![id]); assert_eq!(calls[1], (format!("threaddeck-rust-upload:{key}"), vec![])); assert!(!guard_path.exists());
@@ -178,7 +178,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     #[test] fn lost_reference_acknowledgement_keeps_guard_and_intent_for_idempotent_reconciliation() {
         let root = std::env::temp_dir().join(format!("rune-refs-{}", uuid::Uuid::new_v4())); private_dir(&root.join("drafts")).unwrap();
-        let mut record = Record::default(); record.data.files.push(crate::composer::File { id: uuid::Uuid::new_v4().to_string(), name: "kept.txt".into(), available: false });
+        let mut record = Record::default(); record.data.files.push(crate::composer::File { id: uuid::Uuid::new_v4().to_string(), name: "kept.txt".into(), available: false, audio_prompt: false });
         private_dir(&root.join("upload-references/guards")).unwrap(); let key = uuid::Uuid::new_v4();
         let guard = root.join(format!("upload-references/guards/{key}.json")); atomic(&guard, &Guard { owner: format!("threaddeck-rust-upload:{key}"), id: Some(record.data.files[0].id.clone()) }).unwrap();
         atomic(&root.join("drafts/1580548865910898688.json"), &record).unwrap();
@@ -194,7 +194,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let root = std::env::temp_dir().join(format!("rune-refs-{}", uuid::Uuid::new_v4())); private_dir(&root.join("operations")).unwrap(); private_dir(&root.join("upload-references/guards")).unwrap();
         let operation = uuid::Uuid::new_v4().to_string(); let file = uuid::Uuid::new_v4().to_string();
         let journal = root.join(format!("operations/{operation}.json"));
-        atomic(&journal, &Outgoing { id: operation.clone(), thread: "1580548865910898688".into(), text: "Kept".into(), files: vec![crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false }], delivery: "send".into(), state: "unknown".into(), error: None, message_ids: vec![], created_thread: None, created_session: None }).unwrap();
+        atomic(&journal, &Outgoing { id: operation.clone(), thread: "1580548865910898688".into(), text: "Kept".into(), files: vec![crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false, audio_prompt: false }], delivery: "send".into(), state: "unknown".into(), error: None, message_ids: vec![], created_thread: None, created_session: None }).unwrap();
         let key = uuid::Uuid::new_v4(); let guard = root.join(format!("upload-references/guards/{key}.json")); atomic(&guard, &Guard { owner: format!("threaddeck-rust-upload:{key}"), id: None }).unwrap();
         let mut calls = vec![]; synchronize_with(&root, |owner, ids| { calls.push((owner.to_owned(), ids.to_vec())); Ok(()) }).unwrap();
         assert_eq!(calls.len(), 1); assert!(calls[0].0.ends_with(&format!(":delivery-{operation}"))); assert_eq!(calls[0].1, vec![file]); assert!(guard.exists());
