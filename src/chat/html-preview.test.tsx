@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { HtmlPreview } from './html-preview'
+import DOMPurify from 'dompurify'
+import { HtmlPreview, interactivePreview, safePreview } from './html-preview'
 
 const html = '<h1>Attachment</h1><script>document.body.dataset.active = "yes"</script>'
 beforeEach(() => {
@@ -36,7 +37,7 @@ it('enables original HTML only after consent, keeps origin isolation, and suppor
   expect(screen.queryByTitle('study.html')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Unsafe preview' }))
   await loaded()
-  expect(frame().getAttribute('srcdoc')).toBe(html)
+  expect(frame().getAttribute('srcdoc')).toBe(interactivePreview(html))
   expect(frame().getAttribute('sandbox')).toBe('allow-scripts')
   expect(frame().hasAttribute('inert')).toBe(false)
   expect(frame().getAttribute('referrerpolicy')).toBe('no-referrer')
@@ -72,7 +73,7 @@ it('previews bundled interactive HTML larger than 2 MiB after explicit consent',
   render(<HtmlPreview name="study.html" url="/large-file" close={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Unsafe preview' }))
   await loaded()
-  expect(frame().getAttribute('srcdoc')).toBe(bundled)
+  expect(frame().getAttribute('srcdoc')).toBe(interactivePreview(bundled))
   expect(frame().getAttribute('sandbox')).toBe('allow-scripts')
   expect(screen.queryByRole('alert')).toBeNull()
 })
@@ -83,8 +84,27 @@ it('accepts HTML exactly at the 10 MiB attachment limit', async () => {
   render(<HtmlPreview name="study.html" url="/boundary" close={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Unsafe preview' }))
   await loaded()
-  expect(frame().getAttribute('srcdoc')?.length).toBe(bundled.length)
+  expect(frame().getAttribute('srcdoc')).toBe(interactivePreview(bundled))
   expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('uses a sanitizer whose template protection survives a nested-form reparse', () => {
+  // GHSA-hrxw-jjj6-2g2j: the first parse splits braces between text nodes;
+  // reparsing the serialized nested form used to reassemble a live template.
+  const payload = "<form><div>{</form><form>{constructor.constructor('alert(1)')()}</form>}"
+  const clean = DOMPurify.sanitize(payload, { SAFE_FOR_TEMPLATES: true })
+  const reparsed = new DOMParser().parseFromString(clean, 'text/html')
+  expect(reparsed.body.textContent).not.toContain('{{')
+  const staticPreview = new DOMParser().parseFromString(safePreview(payload), 'text/html')
+  expect(staticPreview.querySelector('form')).toBeNull()
+  expect(staticPreview.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content')).toContain("default-src 'none'")
+})
+
+it('keeps interactive fragment links in the opaque preview without removing trusted scripts', () => {
+  const preview = new DOMParser().parseFromString(interactivePreview(html + '<a href="#details">Details</a>'), 'text/html')
+  expect(preview.querySelector('base')?.getAttribute('href')).toBe('about:srcdoc')
+  expect(preview.querySelector('script')?.textContent).toBe('document.body.dataset.active = "yes"')
+  expect(preview.querySelector('a')?.getAttribute('href')).toBe('#details')
 })
 
 it.each([true, false])('cancels oversized HTML downloads with content-length present: %s', async declared => {
