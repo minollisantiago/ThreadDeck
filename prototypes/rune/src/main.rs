@@ -22,6 +22,7 @@ mod project_browser;
 mod rename;
 mod startup;
 mod window_chrome;
+mod window_state;
 mod thread_windows;
 mod upload_storage;
 mod upload_refs;
@@ -103,6 +104,7 @@ struct State {
     rename: rename::Rename,
     upload_storage: upload_storage::Storage,
     upload_refs: upload_refs::References,
+    window_state: window_state::Store,
     later: later::Shared,
     later_observed: HashSet<String>,
     manual_unread: read_actions::Shared, manual_observed: HashSet<String>, manual_read_allowed: bool,
@@ -359,6 +361,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= rename::poll(s, tx);
     changed |= upload_storage::poll(s);
     changed |= upload_refs::poll(s, now, tx);
+    changed |= window_state::poll(s, tx);
     changed |= later::poll(s);
     changed
 }
@@ -421,6 +424,7 @@ fn initial() -> State {
         rename: rename::Rename::new(),
         upload_storage: Default::default(),
         upload_refs: Default::default(),
+        window_state: window_state::Store::new("main".into()),
         later: later::new(demo),
         later_observed: HashSet::new(),
         manual_unread: read_actions::new(demo), manual_observed: HashSet::new(), manual_read_allowed: true,
@@ -470,13 +474,15 @@ fn application(detached: bool) -> App<State> {
     let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=") && arg != "--native-chrome").collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
         .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s); } })
         .on_visibility(|s, visible, _| s.window_visible = visible)
-        .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
+        .on_placement(window_state::observe)
+        .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
         .on_close(|s, _| desktop::closed(s))
-        .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
+        .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
     let app = if window_chrome::enabled() { app.titlebar(rune::Titlebar::new(window_chrome::HEIGHT)) } else { app };
     let handle = app.handle();
     app.on_ready(move |window| {
         let window = window.clone(); let desktop_app = handle.clone(); handle.update(move |s, tx| {
+            s.window_state.handle = Some(window.clone());
             desktop::install(s, window, desktop_app); refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
         });
     })
@@ -488,7 +494,7 @@ fn main() {
     if std::env::args().any(|arg| arg == "--desktop-self-test") {
         if let Err(error) = desktop::native_smoke_test() { eprintln!("Desktop self-test failed: {error}"); std::process::exit(1); } return;
     }
-    application(false).run();
+    window_state::restore(application(false), "main").run();
 }
 
 fn detach(s: &mut State, session: Session) {

@@ -30,7 +30,8 @@ continues to work without a startup config.
 
 - [x] Shared system tray, native alerts, sound/pause preferences and close-to-tray.
 - [x] Themed Windows titlebar through supported Rune custom-frame APIs.
-- [ ] Window bounds/maximize persistence and Windows taskbar identity.
+- [x] Independent main/detached window bounds and maximize persistence.
+- [ ] Windows taskbar identity and managed shortcut integration.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
 - [x] Save for Later, persistent filter and mouse/keyboard context actions.
 - [x] Manual per-thread/project read/unread and global read actions.
@@ -187,3 +188,21 @@ than silently acknowledged. Reading still never sends agent work.
 
 Verified: deferral/monotonic-receipt unit test; Windows D3D12 visible-thread unread,
 restart/re-entry, keyboard project read and global read of filtered-out threads.
+
+## Window placement
+
+Rune's supported `on_placement` and `window_placement` APIs retain physical
+position/content size, display scale and the OS's normal restore bounds. Main and
+each detached thread use independent Rust-owned `window-placements/*.json` files.
+Updates are debounced, locked and atomically replaced; close/quit samples and
+flushes the latest available placement. Minimized/fullscreen frames do not
+overwrite the previous normal/maximized state, so restart always opens visibly.
+Rune drops positions with no grabbable title strip on a connected display.
+Invalid/version-mismatched files fall back to a usable default, not an invisible
+window. Scripted captures/demo mode never read/write placement preferences.
+
+Verified on Windows 10: normal bounds across process restart, detached close/reopen
+without changing main geometry, maximized restart, minimize safety, restoring the
+normal frame after maximizing, off-screen recovery and corrupt-file fallback.
+The native probe matches settled conversation HWNDs (not transient startup
+windows). Mixed-monitor DPI/hot-unplug still needs testing on suitable hardware.
