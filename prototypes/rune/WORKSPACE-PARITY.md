@@ -145,8 +145,26 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
   inventory is an announced error, not permission to synthesize a conversation.
   Unit tests cover project/session duplicates, stale/missing timestamps and wrong
   IDs; native D3D12 fixtures cover confirmed and unconfirmed navigation without POSTs.
-- **Remaining**: reviewed approach/prompt launch with durable
-  one-shot journal and safe reconciliation/resolution. Catch Up
+- Native launch now requires explicit choice of Plan/Investigate/Implement and
+  confirmation of the registered project and full editable starting prompt. Any
+  prompt/approach edit resets that review. The original proposal revision and full
+  unprefixed prompt enter the same cross-process one-shot journal before the sole
+  launch POST. The backend, not the client, adds the approach instruction. A fresh
+  connected project snapshot is checked immediately before claim/dispatch.
+  Restart loads retained fields but never resends, rebases or launches automatically.
+  Pending/failed/unknown bridge delivery remains guarded; only exact matching
+  launch UUID/project/prompt/approach and submitted session identities acknowledge
+  delivery. The local normalized journal envelope is not AI-completion evidence.
+  Unsaved launch editors guard native close/quit; submitted fields remain durable.
+- Verified: 98 Rust client tests + adapter, Windows build and native D3D12 fixtures
+  for explicit review, unchanged/unprefixed prompts, durable-before-POST ordering,
+  restart after submitted/pending/failed/rejected/lost/mismatched acknowledgements,
+  stale-project refusal and native close/discard guards. Tests never dispatch a real
+  proposal or agent prompt; all proposal POSTs terminate at the synthetic fixture.
+  The complete native D3D12 regression suite also passes after these changes,
+  including existing desktop, schedules, project/draft/window and chat safeguards.
+- **Remaining**: explicit bridge reconciliation and checked backend resolution.
+  A normal GET refresh does not reconcile a bridge operation. Catch Up
   is not a substitute for Proposals. No real proposals were decided or launched.
 
 ## Plugins and Calendar

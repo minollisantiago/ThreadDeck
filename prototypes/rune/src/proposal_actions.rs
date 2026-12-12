@@ -23,9 +23,10 @@ pub struct Actions {
     journal: Journal, worker: Latest<Result<Option<Record>, String>>,
     pub record: Option<Record>, pub busy: bool, pub error: Option<String>,
     pub editor: Option<Editor>, dismiss_confirm: bool, next_check: f64, refresh_after: bool,
+    pub launch_editor: Option<crate::proposal_launch::Editor>,
 }
 impl Actions {
-    pub fn new(port: u16) -> Self { Self { journal: Journal::new("proposal-operations", port), worker: Latest::default(), record: None, busy: false, error: None, editor: None, dismiss_confirm: false, next_check: 0.0, refresh_after: false } }
+    pub fn new(port: u16) -> Self { Self { journal: Journal::new("proposal-operations", port), worker: Latest::default(), record: None, busy: false, error: None, editor: None, dismiss_confirm: false, next_check: 0.0, refresh_after: false, launch_editor: None } }
     pub fn locked(&self) -> bool { self.busy || self.record.is_some() || self.error.is_some() }
 }
 fn wall() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
@@ -36,12 +37,19 @@ pub fn writable(s: &State) -> bool {
 fn validate(record: &Record) -> Result<(), String> {
     request_id(&record.request)?;
     let p = &record.request["payload"];
-    if p["action"] != "decide" || !p["id"].as_str().is_some_and(proposals::uuid) || !p["revision"].as_str().is_some_and(proposals::uuid)
-        || !p["status"].as_str().is_some_and(|v| ["inbox", "snoozed", "done", "dismissed"].contains(&v))
-        || !p["reason"].as_str().is_some_and(|r| r.encode_utf16().count() <= 2000)
-        || !record.request["projectId"].as_str().is_some_and(crate::identity::valid_id)
-        || p.as_object().is_none_or(|o| o.keys().any(|k| !["action", "id", "revision", "status", "reason", "snoozedUntil"].contains(&k.as_str())))
-        || (p["status"] == "snoozed" && p["snoozedUntil"].as_u64().is_none()) { return Err("Invalid proposal operation; retained payload remains locked".into()); }
+    let fields = if p["action"] == "decide" {
+        p["status"].as_str().is_some_and(|v| ["inbox", "snoozed", "done", "dismissed"].contains(&v))
+            && p["reason"].as_str().is_some_and(|r| r.encode_utf16().count() <= 2000)
+            && p.as_object().is_some_and(|o| o.keys().all(|k| ["action", "id", "revision", "status", "reason", "snoozedUntil"].contains(&k.as_str())))
+            && (p["status"] != "snoozed" || p["snoozedUntil"].as_u64().is_some())
+    } else if p["action"] == "launch" {
+        p["requestId"].as_str() == Some(request_id(&record.request)?)
+            && p["approach"].as_str().is_some_and(|v| ["plan", "investigate", "implement"].contains(&v))
+            && p["prompt"].as_str().is_some_and(|v| !v.trim().is_empty() && v.encode_utf16().count() <= 40_000)
+            && p.as_object().is_some_and(|o| o.keys().all(|k| ["action", "id", "revision", "requestId", "prompt", "approach"].contains(&k.as_str())))
+    } else { false };
+    if !fields || !p["id"].as_str().is_some_and(proposals::uuid) || !p["revision"].as_str().is_some_and(proposals::uuid)
+        || !record.request["projectId"].as_str().is_some_and(crate::identity::valid_id) { return Err("Invalid proposal operation; retained payload remains locked".into()); }
     if let Some(r) = &record.receipt {
         if r["id"].as_str() != Some(request_id(&record.request)?) || !matches!(r["state"].as_str(), Some("succeeded" | "unknown")) || r["updatedAt"].as_u64().is_none() { return Err("Invalid decision acknowledgement; retained payload remains locked".into()); }
     }
@@ -57,13 +65,25 @@ fn fresh_project(port: u16, project: &str) -> Result<(), String> {
 fn acknowledge(record: &Record, inventory: proposals::Inventory) -> Result<Value, String> {
     let payload = &record.request["payload"];
     let p = inventory.proposals.iter().find(|p| Some(p.id.as_str()) == payload["id"].as_str()).ok_or("Decision response omitted the proposal")?;
+    if payload["action"] == "launch" {
+        let l = p.launch.as_ref().ok_or("Launch is not recorded; delivery remains uncertain")?;
+        if l.id != request_id(&record.request)? || l.proposal_id != p.id || Some(l.prompt.as_str()) != payload["prompt"].as_str()
+            || Some(l.approach.as_str()) != payload["approach"].as_str() || Some(p.project_id.as_str()) != record.request["projectId"].as_str() || Some(p.revision.as_str()) == payload["revision"].as_str() {
+            return Err("Launch response does not match the exact reviewed UUID, proposal, project, prompt and approach".into());
+        }
+        let delivered = l.receipt.state == "submitted" && p.session.as_ref().is_some_and(|s| l.receipt.thread_id.as_ref() == Some(&s.thread_id) && l.receipt.session_id.as_ref() == Some(&s.id));
+        // 'succeeded' is only a local delivery-envelope state. Preserve the real
+        // bridge state separately: it never means the agent finished its work.
+        return Ok(json!({"id":request_id(&record.request)?,"state":if delivered || l.resolved_at.is_some() { "succeeded" } else { "unknown" },"updatedAt":p.updated_at,
+            "deliveryState":l.receipt.state,"resolvedAt":l.resolved_at,"threadId":l.receipt.thread_id,"sessionId":l.receipt.session_id,"error":l.receipt.error}));
+    }
     if Some(p.revision.as_str()) == payload["revision"].as_str() || Some(p.status.as_str()) != payload["status"].as_str()
         || Some(p.decision_reason.as_str()) != payload["reason"].as_str()
         || p.snoozed_until != payload["snoozedUntil"].as_u64() { return Err("Decision response does not confirm the exact reviewed fields; outcome remains uncertain".into()); }
     Ok(json!({"id":request_id(&record.request)?,"state":"succeeded","updatedAt":p.updated_at}))
 }
 pub fn begin(s: &mut State, status: &'static str, tx: &mut Tx) {
-    if !writable(s) || s.proposals.actions.locked() || s.proposals.actions.editor.is_some() { return; }
+    if !writable(s) || s.proposals.actions.locked() || s.proposals.actions.editor.is_some() || s.proposals.actions.launch_editor.is_some() { return; }
     let Some(p) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == s.proposals.selected.as_ref())).filter(|p| !p.pending() && s.projects.iter().any(|project| project.id == p.project_id)).cloned() else { return; };
     s.proposals.actions.editor = Some(Editor { reason: TextEdit::new(&p.decision_reason), original: p, status, submitted: false, operation_id: None, discard: false, error: None });
     tx.focus("proposal-edit-reason", true);
@@ -73,10 +93,18 @@ fn save(s: &mut State) {
     let Some(e) = &s.proposals.actions.editor else { return; }; if e.submitted { return; }
     let request = e.request(wall()).and_then(|p| {
         if s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| p.id == e.original.id)).is_none_or(|p| p.revision != e.original.revision || p.pending()) { return Err("Proposal revision changed. Fields retained; close and reopen after reviewing fresh evidence. No silent rebase.".into()); }
-        Ok(json!({"requestId":uuid::Uuid::new_v4().to_string(),"projectId":e.original.project_id,"payload":p}))
+        Ok((e.original.project_id.clone(), p))
     });
     let request = match request { Ok(r) => r, Err(error) => { s.proposals.actions.editor.as_mut().unwrap().error = Some(error); return; } };
-    let e = s.proposals.actions.editor.as_mut().unwrap(); e.submitted = true; e.operation_id = request["requestId"].as_str().map(str::to_owned);
+    if let Some(id) = submit(s, request.0, request.1) {
+        let e = s.proposals.actions.editor.as_mut().unwrap(); e.submitted = true; e.operation_id = Some(id);
+    }
+}
+pub fn submit(s: &mut State, project: String, payload: Value) -> Option<String> {
+    if !writable(s) || s.proposals.actions.locked() { return None; }
+    let id = payload["requestId"].as_str().map(str::to_owned).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let request = json!({"requestId":id,"projectId":project,"payload":payload});
+    if let Err(error) = validate(&Record { request: request.clone(), receipt: None }) { s.proposals.actions.error = Some(error); return None; }
     s.proposals.actions.busy = true; s.proposals.actions.refresh_after = true;
     let j = s.proposals.actions.journal.clone();
     s.proposals.actions.worker.request((j, s.port, request), |(j, port, request)| {
@@ -84,11 +112,12 @@ fn save(s: &mut State) {
         let record = j.claim(request)?; // Only this claim authorizes one POST.
         let result = client::post(port, "/api/proposals", &record.request["payload"]).and_then(proposals::decode).and_then(|data| acknowledge(&record, data)).and_then(|r| j.receipt(request_id(&record.request)?, r));
         if let Err(e) = result {
-            let error = format!("{e}. Decision may have completed. Inspect refreshed proposals before releasing the guard; this request will never be repeated automatically.");
+            let error = format!("{e}. This action may have completed. Inspect refreshed proposals and Discord before releasing the guard; this request will never be repeated automatically.");
             j.receipt(request_id(&record.request)?, json!({"id":request_id(&record.request)?,"state":"unknown","updatedAt":wall(),"error":error}))?;
         }
         load(&j)
     });
+    Some(id)
 }
 fn close(s: &mut State) {
     if s.proposals.actions.busy { return; }
@@ -99,6 +128,7 @@ fn close(s: &mut State) {
     }
 }
 pub fn can_close(s: &mut State, tx: &mut Tx) -> bool {
+    if !crate::proposal_launch::can_close(s, tx) { return false; }
     let a = &mut s.proposals.actions; let Some(e) = &mut a.editor else { return true; };
     if e.submitted && e.operation_id.as_deref().is_some_and(|id| a.record.as_ref().is_some_and(|r| r.request["requestId"].as_str() == Some(id))) { return true; }
     s.proposals.visible = true; s.schedules.visible = false;
@@ -121,6 +151,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
             Ok(record) => {
                 let completed = record.as_ref().is_some_and(|r| r.receipt.as_ref().is_some_and(|r| r["state"] == "succeeded"));
                 if completed && a.editor.as_ref().is_some_and(|e| record.as_ref().is_some_and(|r| r.request["requestId"].as_str() == e.operation_id.as_deref())) { a.editor = None; }
+                if completed && a.launch_editor.as_ref().is_some_and(|e| record.as_ref().is_some_and(|r| r.request["requestId"].as_str() == e.operation_id.as_deref())) { a.launch_editor = None; }
                 a.record = record; a.error = None;
             }
             Err(error) => { if let Ok(record) = a.journal.load() { a.record = record; } a.error = Some(error); }
@@ -129,7 +160,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     }
     // Do not briefly disable focused confirmation controls for a local disk read.
     // The durable claim still detects another process while an editor is open.
-    if now >= s.proposals.actions.next_check && !s.proposals.actions.busy && s.proposals.actions.editor.is_none() {
+    if now >= s.proposals.actions.next_check && !s.proposals.actions.busy && s.proposals.actions.editor.is_none() && s.proposals.actions.launch_editor.is_none() {
         s.proposals.actions.busy = true; let j = s.proposals.actions.journal.clone();
         s.proposals.actions.worker.request(j, |j| load(&j));
     }
@@ -139,11 +170,15 @@ pub fn status(s: &State) -> El {
     let a = &s.proposals.actions; let mut body = col().w_full().gap(8.0);
     if let Some(e) = &a.error { body = body.child(proposals::copy(s, e).key("proposal-operation-error").role("alert")); }
     if let Some(r) = &a.record {
+        let launch = r.request["payload"]["action"] == "launch";
         if let Some(error) = r.receipt.as_ref().and_then(|r| r["error"].as_str()) { body = body.child(proposals::copy(s, error).key("proposal-operation-error").role("alert")); }
-        body = body.child(proposals::copy(s, if r.receipt.as_ref().is_some_and(|r| r["state"] == "succeeded") { "Decision acknowledged. This is a human decision, not an agent-completion signal." } else { "Decision outcome uncertain. Refresh and inspect proposals before releasing this guard. No automatic retry; an unchanged inventory does not prove it was never sent." }).key("proposal-operation-status").role("status"))
+        let message = if launch {
+            if r.receipt.as_ref().is_some_and(|r| r["state"] == "succeeded") { "Launch delivery recorded or explicitly resolved. Delivery is not AI completion. Continue the linked session instead of starting duplicate work." } else { "Launch delivery remains guarded. Inspect proposals and Discord; refresh only reads stored evidence and does not query the bridge operation. Never automatically relaunch." }
+        } else if r.receipt.as_ref().is_some_and(|r| r["state"] == "succeeded") { "Decision acknowledged. This is a human decision, not an agent-completion signal." } else { "Decision outcome uncertain. Refresh and inspect proposals before releasing this guard. No automatic retry; an unchanged inventory does not prove it was never sent." };
+        body = body.child(proposals::copy(s, message).key("proposal-operation-status").role("status"))
             .child(proposals::copy(s, format!("Retained reviewed request:\n{}", serde_json::to_string_pretty(&r.request).unwrap_or_default())).key("proposal-operation-payload"))
-            .child(button(s, "proposal-operation-dismiss", if a.dismiss_confirm { "I checked proposals; release local guard" } else { "Dismiss local decision result…" }, |s, _| dismiss(s)).disabled(a.busy));
-        if a.dismiss_confirm { body = body.child(proposals::copy(s, "Check refreshed inventory and other clients first. Releasing the local guard does not undo the decision, cancel work or resend anything. The retained fields will be removed only by this confirmation.").role("alert"))
+            .child(button(s, "proposal-operation-dismiss", if a.dismiss_confirm { "I checked proposals and Discord; release local guard" } else { "Dismiss local operation result…" }, |s, _| dismiss(s)).disabled(a.busy));
+        if a.dismiss_confirm { body = body.child(proposals::copy(s, "Check refreshed inventory, Discord and other clients first. Releasing the local guard does not resolve the backend launch guard, undo a decision, cancel work or resend anything. The retained fields will be removed only by this confirmation.").role("alert"))
             .child(button(s, "proposal-operation-keep", "Keep guard and retained fields", |s, _| s.proposals.actions.dismiss_confirm = false)); }
     }
     body
@@ -188,5 +223,20 @@ pub fn modal(s: &State) -> El {
             let mut bad = v.clone(); bad["proposals"][0][key] = value.into(); assert!(acknowledge(&r, proposals::decode(bad).unwrap()).is_err());
         }
         let mut bad = r.clone(); bad.request["payload"]["requestId"] = uuid::Uuid::new_v4().to_string().into(); assert!(validate(&bad).is_err());
+    }
+    #[test] fn launch_acknowledgement_preserves_guarded_bridge_states_and_exact_reviewed_identity() {
+        let mut v = proposals::tests::fixture(); let id = uuid::Uuid::new_v4().to_string();
+        let r = Record { request: json!({"requestId":id,"projectId":"100000000000000100","payload":{"action":"launch","id":v["proposals"][0]["id"],"revision":v["proposals"][0]["revision"],"requestId":id,"approach":"plan","prompt":"Reviewed exact prompt"}}), receipt: None };
+        assert!(validate(&r).is_ok());
+        let p = &mut v["proposals"][0]; p["revision"] = uuid::Uuid::new_v4().to_string().into();
+        p["launch"] = json!({"id":id,"proposalId":p["id"],"prompt":"Reviewed exact prompt","approach":"plan","receipt":{"id":id,"state":"failed","messageIds":[],"updatedAt":4,"error":"May have published a thread"},"createdAt":3,"resolvedAt":null});
+        let receipt = acknowledge(&r, proposals::decode(v.clone()).unwrap()).unwrap(); assert_eq!(receipt["state"], "unknown"); assert_eq!(receipt["deliveryState"], "failed");
+        let mut bad = v.clone(); bad["proposals"][0]["launch"]["prompt"] = "Different prompt".into(); assert!(acknowledge(&r, proposals::decode(bad).unwrap()).is_err());
+        let mut bad = v.clone(); bad["proposals"][0]["launch"]["approach"] = "implement".into(); assert!(acknowledge(&r, proposals::decode(bad).unwrap()).is_err());
+        v["proposals"][0]["launch"]["receipt"]["state"] = "submitted".into();
+        assert_eq!(acknowledge(&r, proposals::decode(v.clone()).unwrap()).unwrap()["state"], "unknown");
+        v["proposals"][0]["session"] = json!({"id":"ses_exact","threadId":"1580548865910898688"});
+        v["proposals"][0]["launch"]["receipt"]["sessionId"] = "ses_exact".into(); v["proposals"][0]["launch"]["receipt"]["threadId"] = "1580548865910898688".into();
+        assert_eq!(acknowledge(&r, proposals::decode(v).unwrap()).unwrap()["state"], "succeeded");
     }
 }

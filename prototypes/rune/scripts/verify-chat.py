@@ -170,7 +170,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['snapshots'] += 1
                 at = state['snapshots']
             if state['mode'].startswith(('project-create', 'schedules', 'proposals')):
-                self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] == 'proposals-stale' and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
+                self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] in ('proposals-stale', 'proposals-launch-stale') and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
                 return
@@ -329,7 +329,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers['Content-Length']))
         if self.path == '/api/proposals':
             value = json.loads(body)
+            journal = state['draft_path'].parents[1] / f'proposal-operations-{self.server.server_port}/current.json'
+            retained = json.loads(journal.read_text())
+            assert retained['request']['payload'] == value, 'Reviewed payload must be durable before the POST'
             state.setdefault('proposal_posts', []).append(value)
+            if value['action'] == 'launch':
+                assert set(value) == {'action', 'id', 'revision', 'requestId', 'prompt', 'approach'}
+                p = proposal_fixture()
+                p['revision'] = '33333333-3333-4333-8333-333333333333'
+                delivery = 'failed' if state['mode'] == 'proposals-launch-failed' else 'dispatching' if state['mode'] == 'proposals-launch-pending' else 'submitted'
+                p['launch'] = {'id': value['requestId'], 'proposalId': PROPOSAL, 'prompt': value['prompt'], 'approach': value['approach'],
+                    'receipt': {'id': value['requestId'], 'state': delivery, 'messageIds': [], 'updatedAt': 4000}, 'createdAt': 3500, 'resolvedAt': None}
+                if delivery == 'submitted':
+                    p['status'] = 'progress'
+                    p['session'] = {'id': 'ses_fixture', 'threadId': A}
+                    p['launch']['receipt'].update(sessionId='ses_fixture', threadId=A)
+                if state['mode'] != 'proposals-launch-rejected':
+                    state['proposal_value'] = p
+                if state['mode'] in ('proposals-launch-lost', 'proposals-launch-rejected'):
+                    self.respond({'error': 'Synthetic lost launch acknowledgement'}, 503)
+                else:
+                    if state['mode'] == 'proposals-launch-bad-ack':
+                        p = json.loads(json.dumps(p)); p['launch']['prompt'] = 'Mismatched prompt'
+                    self.respond({'proposals': [p], 'reviewedAt': 2000})
+                return
             assert value['action'] == 'decide', value
             assert set(value) <= {'action', 'id', 'revision', 'status', 'reason', 'snoozedUntil'}
             p = proposal_fixture()
@@ -543,6 +566,35 @@ exit $p.ExitCode"""
                         assert any(n.get('key') == 'proposal-link-error' for n in nodes)
                     assert not state.get('proposal_posts') and not state['submits']
                 print('PASS: linked proposal sessions navigate only after fresh exact registered-project verification; missing sessions stay in proposals with errors, never synthesized or dispatched.')
+                for mode in ('proposals-launch', 'proposals-launch-lost', 'proposals-launch-rejected', 'proposals-launch-bad-ack', 'proposals-launch-failed', 'proposals-launch-pending', 'proposals-launch-stale'):
+                    reset(mode)
+                    nodes, saved = capture(mode, [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-start-session'),
+                        tap(1.7, 'proposal-approach-investigate'), tap(2.1, 'proposal-launch-reviewed'), tap(2.5, 'proposal-launch-submit')], 4, state_name=f'{mode}-state')
+                    if mode == 'proposals-launch-stale':
+                        assert not state.get('proposal_posts')
+                        assert any(n.get('key') == 'proposal-launch-error' for n in nodes)
+                        continue
+                    assert len(state.get('proposal_posts', [])) == 1, mode
+                    request = state['proposal_posts'][0]
+                    assert request['action'] == 'launch' and request['approach'] == 'investigate' and request['revision'] == UUID
+                    assert request['prompt'] == proposal_fixture()['prompt']  # Backend, not client, prefixes the approach.
+                    journal = saved / f'ThreadDeckRunePrototype/proposal-operations-{server.server_port}/current.json'
+                    record = json.loads(journal.read_text())
+                    assert record['request']['payload'] == request and record['request']['requestId'] == request['requestId']
+                    assert record['receipt']['state'] == ('succeeded' if mode == 'proposals-launch' else 'unknown')
+                    nodes, _ = capture(f'{mode}-restart', [tap(.7, 'rail-proposals')], 3, state_name=f'{mode}-state')
+                    assert len(state['proposal_posts']) == 1 and not state['submits']
+                    assert any(n.get('key') == 'proposal-operation-payload' for n in nodes)
+                reset('proposals')
+                nodes, _ = capture('proposal-launch-review-required', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-start-session'), tap(1.8, 'proposal-launch-submit')], 3)
+                assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-launch-dialog' for n in nodes)
+                nodes, _ = capture('proposal-launch-discard', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-start-session'), tap(1.8, 'proposal-launch-close')], 3)
+                assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-launch-keep' for n in nodes)
+                nodes, _ = capture('proposal-launch-unsaved-close', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-start-session'), tap(1.8, 'rune-caption-close')], 3)
+                assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-launch-error' for n in nodes)
+                nodes, _ = capture('proposal-decision-unsaved-close', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-decide-dismissed'), tap(1.8, 'rune-caption-close')], 3)
+                assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-editor-error' for n in nodes)
+                print('PASS: proposal launch requires explicit approach and prompt review, journals exact fields before one POST, retains pending/failed/lost/mismatched outcomes across restart without relaunch, blocks stale-project writes and guards discard.')
                 if '--proposals-only' in sys.argv:
                     return
             for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):

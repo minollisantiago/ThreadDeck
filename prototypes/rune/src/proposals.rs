@@ -199,6 +199,7 @@ pub fn view(s: &State) -> El {
             .child(button(s, "proposal-open-session", "Open verified linked session", |s, _| open_session(s)).disabled(w.linking || !s.chat_header.connected() || project.is_none())); }
         let disabled = !crate::proposal_actions::writable(s) || w.actions.locked() || p.pending() || project.is_none();
         let mut actions = row().w_full().gap(8.0).wrap();
+        if p.status == "inbox" && p.session.is_none() { actions = actions.child(button(s, "proposal-start-session", "Review starting session…", |s, tx| crate::proposal_launch::begin(s, tx)).disabled(disabled)); }
         for (status, label) in if p.status == "inbox" { vec![("snoozed", "Snooze for 24 hours…"), ("dismissed", "Dismiss proposal…")] } else if p.status == "progress" { vec![("done", "Mark done…")] } else { vec![("inbox", "Return to inbox…")] } {
             actions = actions.child(button(s, &format!("proposal-decide-{status}"), label, move |s, tx| crate::proposal_actions::begin(s, status, tx)).disabled(disabled));
         }
