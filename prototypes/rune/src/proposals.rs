@@ -41,7 +41,8 @@ impl Proposal {
                 && ["plan", "investigate", "implement"].contains(&l.approach.as_str())
                 && ["accepted", "creating", "publishing", "published", "transcribing", "dispatching", "submitted", "failed", "unknown"].contains(&l.receipt.state.as_str())
                 && l.receipt.thread_id.as_ref().is_none_or(|id| crate::identity::valid_id(id))
-                && l.receipt.session_id.as_ref().is_none_or(|id| !id.is_empty()))
+                && l.receipt.session_id.as_ref().is_none_or(|id| !id.is_empty())
+                && self.session.as_ref().is_none_or(|s| l.receipt.state != "submitted" || (l.receipt.thread_id.as_ref() == Some(&s.thread_id) && l.receipt.session_id.as_ref() == Some(&s.id))))
     }
 }
 #[derive(Deserialize)]
@@ -60,9 +61,30 @@ pub struct Workspace {
     filter: &'static str, collapsed: std::collections::HashSet<String>,
     pub actions: crate::proposal_actions::Actions,
     pub link_error: Option<String>,
+    link: Latest<Result<client::Session, String>>, linking: bool,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None } }
+    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false } }
+}
+fn confirmed_session(snapshot: client::Snapshot, project: &str, session: &Session, wall: u64) -> Result<client::Session, String> {
+    if snapshot.health.as_deref() != Some("connected") || snapshot.last_success_at.is_none_or(|at| wall.saturating_sub(at) >= 75_000) { return Err("Fresh connected project inventory is required to open the linked session".into()); }
+    let mut projects = snapshot.projects.into_iter().filter(|p| p.id == project && crate::identity::valid_id(&p.id));
+    let p = projects.next().ok_or("Proposal project is not registered in fresh inventory")?;
+    if projects.next().is_some() { return Err("Proposal project is ambiguous in inventory".into()); }
+    let mut sessions = p.sessions.into_iter().filter(|s| s.id == session.id && s.thread_id.as_ref() == Some(&session.thread_id));
+    let found = sessions.next().ok_or("Linked session/thread is not yet confirmed in fresh inventory. Refresh and inspect Discord; no conversation was synthesized.")?;
+    if sessions.next().is_some() { return Err("Linked session is ambiguous in fresh inventory".into()); } Ok(found)
+}
+fn open_session(s: &mut State) {
+    if s.demo || s.proposals.linking || !s.chat_header.connected() { return; }
+    let Some(p) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == s.proposals.selected.as_ref())) else { return; };
+    let Some(session) = p.session.clone() else { return; }; let project = p.project_id.clone();
+    s.proposals.linking = true; s.proposals.link_error = None;
+    s.proposals.link.request((s.port, project, session), |(port, project, session)| {
+        let snapshot = serde_json::from_value(client::get(port, "/api/snapshot")?).map_err(|e| e.to_string())?;
+        let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+        confirmed_session(snapshot, &project, &session, wall)
+    });
 }
 pub fn refresh(s: &mut State) {
     if s.demo || s.proposals.busy || !s.chat_header.connected() { return; }
@@ -74,6 +96,10 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::proposal_actions::poll(s, now);
+    if let Some(result) = s.proposals.link.take() {
+        s.proposals.linking = false; changed = true;
+        match result { Ok(session) => crate::open_thread(s, session, tx), Err(error) => s.proposals.link_error = Some(error) }
+    }
     if let Some(result) = s.proposals.worker.take() {
         s.proposals.busy = false; s.proposals.next_refresh = now + 15.0; changed = true;
         match result {
@@ -169,7 +195,8 @@ pub fn view(s: &State) -> El {
             if let Some(error) = &l.receipt.error { body = body.child(copy(s, error).role("alert").color(t.danger)); }
             if p.pending() { body = body.child(copy(s, "Delivery is guarded. Do not start duplicate work. Inspect Discord and reconcile before resolving uncertainty.").role("status")); }
         }
-        if let Some(session) = &p.session { body = body.child(copy(s, format!("Linked session: {}\nThread: {}\nContinue this conversation instead of starting duplicate work.", session.id, session.thread_id)).key("proposal-session")); }
+        if let Some(session) = &p.session { body = body.child(copy(s, format!("Linked session: {}\nThread: {}\nContinue this conversation instead of starting duplicate work.", session.id, session.thread_id)).key("proposal-session"))
+            .child(button(s, "proposal-open-session", "Open verified linked session", |s, _| open_session(s)).disabled(w.linking || !s.chat_header.connected() || project.is_none())); }
         let disabled = !crate::proposal_actions::writable(s) || w.actions.locked() || p.pending() || project.is_none();
         let mut actions = row().w_full().gap(8.0).wrap();
         for (status, label) in if p.status == "inbox" { vec![("snoozed", "Snooze for 24 hours…"), ("dismissed", "Dismiss proposal…")] } else if p.status == "progress" { vec![("done", "Mark done…")] } else { vec![("inbox", "Return to inbox…")] } {
@@ -203,6 +230,14 @@ pub fn view(s: &State) -> El {
         let mut value = fixture(); let p = &mut value["proposals"][0];
         p["launch"] = serde_json::json!({"id":"11111111-1111-4111-8111-111111111111","proposalId":p["id"],"prompt":"Reviewed prompt","approach":"investigate","receipt":{"id":"11111111-1111-4111-8111-111111111111","state":"unknown","messageIds":[],"updatedAt":3},"createdAt":2,"resolvedAt":null});
         let p = decode(value.clone()).unwrap().proposals.remove(0); assert!(p.pending()); assert_eq!(p.launch.unwrap().prompt, "Reviewed prompt");
+        let mut submitted = value.clone();
+        submitted["proposals"][0]["session"] = serde_json::json!({"id":"ses_expected","threadId":"1580548865910898688"});
+        submitted["proposals"][0]["launch"]["receipt"]["state"] = "submitted".into();
+        submitted["proposals"][0]["launch"]["receipt"]["threadId"] = "1580548865910898688".into();
+        submitted["proposals"][0]["launch"]["receipt"]["sessionId"] = "ses_different".into();
+        assert!(decode(submitted.clone()).is_err());
+        submitted["proposals"][0]["launch"]["receipt"]["sessionId"] = "ses_expected".into();
+        assert!(!decode(submitted).unwrap().proposals[0].pending());
         value["proposals"][0]["launch"]["receipt"]["id"] = uuid::Uuid::new_v4().to_string().into(); assert!(decode(value).is_err());
     }
     #[test] fn evidence_renders_inert_in_dark_light_and_hidden_sidebar_without_sending() {
@@ -232,5 +267,21 @@ pub fn view(s: &State) -> El {
         for _ in 0..3 { rt.frame(0.016); }
         for i in 0..7 { assert!(rt.find(&format!("proposal-evidence-{i}")).is_some()); assert_eq!(rt.find(&format!("proposal-evidence-link-{i}")).is_some(), i < 2); }
         assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test] fn session_navigation_requires_a_fresh_unique_exact_registered_project_match() {
+        let project = "100000000000000100"; let thread = "1580548865910898688";
+        let session = Session { id: "ses_fixture".into(), thread_id: thread.into() };
+        let value = serde_json::json!({"health":"connected","lastSuccessAt":1000,"projects":[{"id":project,"name":"Fixture","sessions":[{"id":"ses_fixture","threadId":thread,"title":"Confirmed title","status":"idle"}]}]});
+        let decode = |v| serde_json::from_value::<client::Snapshot>(v).unwrap();
+        assert_eq!(confirmed_session(decode(value.clone()), project, &session, 2000).unwrap().title, "Confirmed title");
+        assert!(confirmed_session(decode(value.clone()), project, &session, 76000).is_err());
+        for (key, bad) in [("health", serde_json::json!("stale")), ("lastSuccessAt", serde_json::Value::Null)] {
+            let mut v = value.clone(); v[key] = bad; assert!(confirmed_session(decode(v), project, &session, 2000).is_err());
+        }
+        let mut v = value.clone(); v["projects"][0]["sessions"][0]["id"] = "ses_different".into(); assert!(confirmed_session(decode(v), project, &session, 2000).is_err());
+        let mut v = value.clone(); v["projects"][0]["sessions"][0]["threadId"] = "1580548865910898689".into(); assert!(confirmed_session(decode(v), project, &session, 2000).is_err());
+        let mut v = value.clone(); v["projects"][0]["id"] = "100000000000000101".into(); assert!(confirmed_session(decode(v), project, &session, 2000).is_err());
+        let mut v = value.clone(); let duplicate = v["projects"][0].clone(); v["projects"].as_array_mut().unwrap().push(duplicate); assert!(confirmed_session(decode(v), project, &session, 2000).is_err());
+        let mut v = value; let duplicate = v["projects"][0]["sessions"][0].clone(); v["projects"][0]["sessions"].as_array_mut().unwrap().push(duplicate); assert!(confirmed_session(decode(v), project, &session, 2000).is_err());
     }
 }

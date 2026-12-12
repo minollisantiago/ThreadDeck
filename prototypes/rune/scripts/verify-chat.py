@@ -105,6 +105,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if state['mode'] == 'proposals-guarded':
                     p['launch'] = {'id': UUID, 'proposalId': PROPOSAL, 'prompt': 'Retained reviewed launch prompt', 'approach': 'investigate',
                         'receipt': {'id': UUID, 'state': 'unknown', 'messageIds': [], 'updatedAt': 4000, 'error': 'Synthetic uncertain delivery'}, 'createdAt': 3500, 'resolvedAt': None}
+                if state['mode'].startswith('proposals-linked'):
+                    p['status'] = 'progress'
+                    p['session'] = {'id': 'ses_fixture' if state['mode'] == 'proposals-linked' else 'ses_missing', 'threadId': A}
+                    p['launch'] = {'id': UUID, 'proposalId': PROPOSAL, 'prompt': 'Retained submitted prompt', 'approach': 'plan',
+                        'receipt': {'id': UUID, 'state': 'submitted', 'threadId': A, 'sessionId': p['session']['id'], 'messageIds': [], 'updatedAt': 4000}, 'createdAt': 3500, 'resolvedAt': None}
                 self.respond({'proposals': [p], 'reviewedAt': 2000})
             return
         if path.path.startswith('/api/schedules/operations/'):
@@ -527,6 +532,17 @@ exit $p.ExitCode"""
                     tap(1.7, 'proposal-editor-close')], 3)
                 assert any(n.get('key') == 'proposal-editor-keep' for n in nodes) and not state.get('proposal_posts')
                 print('PASS: proposal decisions use reviewed notes/revisions, strict one-shot payloads and future 24h snoozes; lost/rejected/malformed acknowledgements retain guards across restart, stale snapshot blocks writes, done is human-only, discard never sends.')
+                for mode in ('proposals-linked', 'proposals-linked-missing'):
+                    reset(mode)
+                    nodes, _ = capture(f'{mode}-navigation', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-open-session')], 3)
+                    if mode == 'proposals-linked':
+                        assert any(n.get('key') == 'conversation-pane' for n in nodes)
+                        assert not any(n.get('key') == 'proposals-workspace' for n in nodes)
+                    else:
+                        assert any(n.get('key') == 'proposals-workspace' for n in nodes)
+                        assert any(n.get('key') == 'proposal-link-error' for n in nodes)
+                    assert not state.get('proposal_posts') and not state['submits']
+                print('PASS: linked proposal sessions navigate only after fresh exact registered-project verification; missing sessions stay in proposals with errors, never synthesized or dispatched.')
                 if '--proposals-only' in sys.argv:
                     return
             for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):

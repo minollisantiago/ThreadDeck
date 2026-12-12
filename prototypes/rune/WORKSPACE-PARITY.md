@@ -139,8 +139,14 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
   errors are announced in the proposal workspace. Render/unit tests distinguish
   safe links from inert references, with native D3D12 tree checks (no browser launch
   in tests).
+- Linked sessions now open only after a new GET snapshot confirms a fresh connected
+  unique registered project and exact session/thread pair. Submitted launch/session
+  identity mismatches reject proposal inventory. Missing, ambiguous or stale
+  inventory is an announced error, not permission to synthesize a conversation.
+  Unit tests cover project/session duplicates, stale/missing timestamps and wrong
+  IDs; native D3D12 fixtures cover confirmed and unconfirmed navigation without POSTs.
 - **Remaining**: reviewed approach/prompt launch with durable
-  one-shot journal and safe reconciliation/session navigation. Catch Up
+  one-shot journal and safe reconciliation/resolution. Catch Up
   is not a substitute for Proposals. No real proposals were decided or launched.
 
 ## Plugins and Calendar
