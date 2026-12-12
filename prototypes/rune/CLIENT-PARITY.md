@@ -30,7 +30,8 @@ drafts/windows as part of a rename.
 - [x] Unread divider and resume-reading navigation: whole-response re-entry for
       appended/edited published messages, bounded reading-cache checkpoints and
       persisted read-timestamp fallback. No read receipt from the divider itself.
-- [ ] Safe HTML attachment preview with an explicit isolation boundary.
+- [x] Safe static HTML attachment preview with a separate opaque-sandboxed,
+      network-denying Windows WebView2 companion; inert source remains available.
 - [ ] Audio playback, recording and transcription-prompt controls.
 - [x] Virtualized line-numbered text/file previews with acknowledged Copy preview.
 - [ ] Optional Vim editing in the expanded composer.

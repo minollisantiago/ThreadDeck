@@ -318,10 +318,47 @@ Evidence: `src/components/appearance-settings.tsx`,
 - Composer controls still need optional expanded-editor Vim and actual native
   recording/playback. Transcription requires `audio-prompt` and a file marked
   `audioPrompt`; a plain file upload is not transcription parity.
-- HTML is currently inert source in Rust. Electron safe mode uses an opaque
-  sandboxed iframe, sanitization and a network-denying CSP. Native rendered HTML
-  still needs a real isolation boundary; do not load attachment scripts into the
-  application process or a privileged browser origin.
+- Native HTML defaults to inert, line-numbered source. Explicit Open isolated
+  static HTML window transfers the complete bounded UTF-8 document (10 MiB) by
+  pipe to a standalone WebView2 companion, not Rune or an application-origin webview.
+  A response-header CSP creates an opaque sandbox and denies scripts, network,
+  frames, objects, forms and base URLs; static inline CSS and data images/fonts work.
+  Attachment meta policies cannot relax the response-header policy. Browser-level
+  JavaScript is also disabled, with no IPC handler, extensions, clipboard access,
+  devtools, permissions, context menus, popups or downloads. Exact initial navigation
+  is one-shot; all later navigation is denied. No unsafe/trusted interactive mode.
+- A native all-resource request firewall is installed **before** document navigation.
+  Only the exact custom-protocol document is served locally; other requests receive
+  empty 403 responses without network I/O. This is necessary: the real hostile-link
+  fixture found that a navigation callback/CSP alone did not prevent all browser
+  speculative traffic. The regression asserts zero requests to a synthetic sink,
+  not merely an unchanged URL. DNS prefetch is disabled by header; browser background
+  networking/speculative features are additionally disabled. This is attachment
+  isolation, not a claim that WebView2's engine/OS performs no background activity.
+- Source, copy and protected download stay independent. Renderer-loaded feedback is
+  acknowledged by the helper, not guessed from spawn. Close/Escape, navigation and
+  window/process exit close its input lifeline; only a nonresponsive exact owned
+  helper may be terminated after graceful shutdown. Late loads cannot reopen a
+  dismissed preview. Each renderer has a unique temporary InPrivate profile; no
+  Electron, real app, backend, draft or browser profile enters the companion.
+- Windows builds include `threaddeck-html-preview.exe` and Microsoft's GNU loader
+  `WebView2Loader.dll` beside the app; the existing `libunwind.dll` is still required.
+  The main Rune executable does **not** import WebView2Loader and continues working
+  without the companion/runtime. Missing companion/runtime, unsupported OS, malformed
+  UTF-8, oversized/error responses retain an announced source/download fallback.
+  Build and verification never install these files over the user's actual apps or
+  shortcuts. The intentional difference from Electron is a separate static window,
+  not an embedded iframe or JavaScript trust mode.
+- Verified: Rust workspace units, Windows cross-build, actual WebView2/Playwright
+  hostile-document fixtures (opaque origin, script/CSP relaxation, images/styles,
+  refresh, forms, links/local files, popups, downloads, network and no IPC), malformed
+  pipe inputs and lifeline shutdown; native D3D12 integration covers explicit render
+  acknowledgement, missing companion, inert source, dark/light fractional scale,
+  cap/error/UTF-8 fallback and Escape during a late load. Every test uses temporary
+  state, a disposable `ThreadDeck-Rune-Verify.exe` and synthetic attachments, never
+  real agent prompts. Full native RTX/D3D12 regression also passes (155 lines),
+  alongside 116 client, 2 helper and 1 existing native-adapter Rust tests. Wider
+  visual/platform/screen-reader/human gates remain open.
 - Automatic inline slash suggestions are implemented alongside the explicit
   picker. Only explicit Send/Queue/Apply actions can dispatch work.
 

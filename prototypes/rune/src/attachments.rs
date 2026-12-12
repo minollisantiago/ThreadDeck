@@ -9,18 +9,28 @@ pub struct Preview {
     pub status: String, pub open: bool, revision: u64, image_type: bool,
     pub opener: String,
     pub lines: Vec<String>, pub copy_status: Option<String>, pub copying: bool,
+    pub html: Option<String>, pub renderer: Option<crate::html_preview::Renderer>, html_type: bool,
 }
 impl Preview {
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
-        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(), lines: vec![], copy_status: None, copying: false } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; }
+        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(), lines: vec![], copy_status: None, copying: false, html: None, renderer: None, html_type: false } }
+    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; }
     fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
         if self.open && self.revision == revision {
             self.copying = false; self.copy_status = Some(match result { Ok(()) => "Preview copied".into(), Err(error) => format!("Could not copy preview: {error}. Try again.") });
         }
     }
     pub fn poll(&mut self) -> bool {
-        let Some((revision, result)) = self.worker.take() else { return false; };
+        let mut changed = false;
+        if let Some(result) = self.renderer.as_mut().and_then(|renderer| renderer.poll()) {
+            changed = true;
+            self.status = match result {
+                crate::html_preview::Event::Ready => "Isolated static HTML loaded in a separate window · no scripts or network · close this preview to close that window".into(),
+                crate::html_preview::Event::Closed => { self.renderer = None; "Isolated preview closed · source remains available".into() },
+                crate::html_preview::Event::Failed(error) => { self.renderer = None; error },
+            };
+        }
+        let Some((revision, result)) = self.worker.take() else { return changed; };
         if revision != self.revision || !self.open { return false; }
         match result {
             Ok(bytes) if self.image_type => {
@@ -29,6 +39,7 @@ impl Preview {
             }
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(text) => {
+                    if self.html_type { self.html = Some(text.clone()); }
                     let count = text.chars().count(); let shown: String = text.chars().take(32_000).collect();
                     self.lines = shown.split('\n').map(|line| line.trim_end_matches('\r').to_owned()).collect();
                     self.status = if count > 32_000 { format!("Text preview · first 32,000 of {count} characters · Copy copies only this preview") }
@@ -50,6 +61,15 @@ pub fn copy_preview(s: &mut State, tx: &mut Tx) {
     });
 }
 
+pub fn render_html(s: &mut State, _: &mut Tx) {
+    if s.preview.renderer.is_some() { return; }
+    let Some(html) = s.preview.html.clone() else { return; };
+    match crate::html_preview::launch(html) {
+        Ok(renderer) => { s.preview.renderer = Some(renderer); s.preview.status = "Opening separate isolated static HTML window · scripts, network, forms and downloads blocked. Close this preview to close that window.".into(); }
+        Err(error) => s.preview.status = error,
+    }
+}
+
 pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
     let Some(thread) = s.thread.clone() else { return; };
     if s.demo || ![thread.as_str(), message, attachment.id.as_str()].iter().all(|id|
@@ -58,8 +78,9 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
     s.preview.opener = format!("preview-{}", attachment.id);
     let extension = attachment.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     s.preview.image_type = is_image(attachment);
-    let text = ["txt", "md", "json", "rs", "ts", "tsx", "js", "css", "html", "csv", "log", "yaml", "yml", "toml", "py", "sh"].contains(&extension.as_str());
-    let limit = if s.preview.image_type { 10 * 1024 * 1024 } else { 128 * 1024 };
+    s.preview.html_type = crate::html_preview::is_html(&attachment.filename);
+    let text = s.preview.html_type || ["txt", "md", "json", "rs", "ts", "tsx", "js", "css", "csv", "log", "yaml", "yml", "toml", "py", "sh"].contains(&extension.as_str());
+    let limit = if s.preview.image_type || s.preview.html_type { crate::html_preview::LIMIT } else { 128 * 1024 };
     if (!text && !s.preview.image_type) || attachment.size > limit as u64 {
         s.preview.status = "Preview unavailable for this type/size. Use Open attachment to download.".into(); return;
     }
@@ -70,7 +91,7 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
             let config = ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(30))).build();
             let mut response = ureq::Agent::new_with_config(config).get(format!("http://127.0.0.1:{port}{path}"))
                 .call().map_err(|e| e.to_string())?;
-            response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())
+            response.body_mut().with_config().limit(limit as u64).read_to_vec().map_err(|e| e.to_string())
         })();
         (revision, result)
     });

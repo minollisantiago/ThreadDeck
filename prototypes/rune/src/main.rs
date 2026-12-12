@@ -4,6 +4,7 @@
 
 mod client;
 mod attachments;
+mod html_preview;
 mod appearance;
 mod identity;
 mod chat_header;
@@ -253,6 +254,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();
+    if s.preview.renderer.is_some() { tx.wake_after(Duration::from_millis(250)); }
     changed |= s.downloads.poll();
     changed |= s.identity.poll();
     if let Some(report) = gpu::take() {

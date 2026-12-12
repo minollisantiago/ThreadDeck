@@ -197,6 +197,10 @@ fn preview_view(s: &State) -> El {
         if let Some(error) = image.error() { preview = preview.child(text(error.to_string()).role("alert").font(font(10.0)).color(t.danger)); }
     }
     if s.preview.text.is_some() {
+        if s.preview.html.is_some() {
+            preview = preview.child(button(t, "render-html-preview", "Open isolated static HTML window", false, crate::attachments::render_html).disabled(s.preview.renderer.is_some()))
+                .child(text("Separate WebView2 sandbox · no scripts, network, forms or downloads. Source below stays inert; no interactive trust mode.").font(font(10.0)).color(t.muted).w_full().wrap());
+        }
         preview = preview.child(row().w_full().gap(12.0)
             .child(button(t, "copy-preview", if s.preview.copying { "Copying…" } else { "Copy preview" }, false, crate::attachments::copy_preview).disabled(s.preview.copying))
             .child(text(s.preview.copy_status.clone().unwrap_or_default()).key("preview-copy-status").role("status").font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()));

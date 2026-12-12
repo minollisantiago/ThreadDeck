@@ -3,9 +3,10 @@ name = "threaddeck-rune-prototype"
 version = "0.0.1"
 edition = "2024"
 publish = false
+default-run = "threaddeck-rune-prototype"
 
 [workspace]
-members = ["native-windows"]
+members = ["native-windows", "html-windows"]
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "f9a9ae8529d7eea8ac55142365184d08aee92413", default-features = false, features = ["embedded-fonts", "woff2", "x11", "accessibility", "tooling", "native-file-dialog"] }
@@ -39,5 +40,9 @@ codegen-units = 16
 debug = 0
 
 [target."cfg(windows)".dependencies]
+wry = { version = "0.58.2", default-features = false }
+threaddeck-html-windows = { path = "html-windows" }
+tao = { version = "0.35", default-features = false, features = ["rwh_06"] }
+tempfile = "3"
 windows = { version = "0.61", features = ["Data_Xml_Dom", "UI_Notifications", "Foundation"] }
 threaddeck-native-windows = { path = "native-windows" }
