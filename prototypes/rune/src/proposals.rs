@@ -59,9 +59,10 @@ pub struct Workspace {
     pub fresh: Option<std::time::Instant>, next_refresh: f64, query: TextEdit,
     filter: &'static str, collapsed: std::collections::HashSet<String>,
     pub actions: crate::proposal_actions::Actions,
+    pub link_error: Option<String>,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port) } }
+    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None } }
 }
 pub fn refresh(s: &mut State) {
     if s.demo || s.proposals.busy || !s.chat_header.connected() { return; }
@@ -95,6 +96,24 @@ fn matches(s: &State, p: &Proposal) -> bool {
     let project = s.projects.iter().find(|project| project.id == p.project_id).map_or(p.project_id.as_str(), |project| project.name.as_str());
     format!("{} {} {project}", p.title, p.summary).to_lowercase().contains(&s.proposals.query.text.trim().to_lowercase())
 }
+fn evidence(s: &State, index: usize, e: &Evidence) -> El {
+    let reference = copy(s, &e.reference);
+    let reference = if let Some(url) = crate::rich_text::safe_link(&e.reference).filter(|_| !e.reference.chars().any(char::is_control)) {
+        // No fetch, embedded browser, shell command or custom protocol. Only an
+        // explicit keyboard/pointer activation may open the validated HTTP URL.
+        let target = url.to_string();
+        rune::el().key(format!("proposal-evidence-link-{index}")).role("link").label(format!("Open {} in browser: {}", e.label, e.reference))
+            .focusable(true).focus_ring(2.0, 2.0, s.preferences.theme().ink).w_full().padding(4.0)
+            .child(reference.color(s.preferences.theme().ink))
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                s.proposals.link_error = None;
+                if let Err(error) = tx.open_url_then(&target, |s: &mut State, result, _| {
+                    if let Err(error) = result { s.proposals.link_error = Some(format!("Could not open evidence link: {error}")); }
+                }) { s.proposals.link_error = Some(format!("Could not open evidence link: {error}")); }
+            })
+    } else { reference };
+    col().key(format!("proposal-evidence-{index}")).w_full().gap(4.0).child(copy(s, &e.label)).child(reference)
+}
 pub fn sidebar(s: &State) -> El {
     let w = &s.proposals; let t = s.preferences.theme();
     let mut filters = row().w_full().gap(6.0).wrap();
@@ -126,6 +145,7 @@ pub fn view(s: &State) -> El {
     let mut body = col().key("proposals-document").w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default());
     if s.detached || s.preferences.sidebar_hidden { body = body.child(sidebar(s).w_full().h(250.0)); }
     body = body.child(crate::proposal_actions::status(s));
+    if let Some(error) = &w.link_error { body = body.child(copy(s, error).key("proposal-link-error").role("alert").color(t.danger)); }
     if !s.chat_header.connected() { body = body.child(copy(s, "Connect the local bridge to load proposals. Displayed evidence may be stale.").role("status")); }
     if let Some(error) = &w.error { body = body.child(copy(s, format!("Proposals unavailable: {error}. Displayed inventory may be stale; refresh before deciding.")).key("proposals-error").role("alert").color(t.danger)); }
     if let Some(p) = w.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == w.selected.as_ref())) {
@@ -140,7 +160,7 @@ pub fn view(s: &State) -> El {
         if !p.decision_reason.is_empty() { body = body.child(copy(s, format!("Decision note: {}", p.decision_reason)).key("proposal-decision")); }
         body = body.child(copy(s, "Why consider this?").font(TextStyle::new(14.0, 500.0))).child(copy(s, &p.rationale).key("proposal-rationale"))
             .child(copy(s, "Evidence and starting points").font(TextStyle::new(14.0, 500.0)));
-        for (i, evidence) in p.evidence.iter().enumerate() { body = body.child(copy(s, format!("{}\n{}", evidence.label, evidence.reference)).key(format!("proposal-evidence-{i}"))); }
+        for (i, item) in p.evidence.iter().enumerate() { body = body.child(evidence(s, i, item)); }
         body = body.child(copy(s, if p.kind == "idea" { "A product exploration, not a validated requirement." } else { "Verify the cited evidence before changing code; an opportunity is not necessarily a confirmed defect." }).color(t.subtle))
             .child(copy(s, "Starting / submitted prompt").font(TextStyle::new(14.0, 500.0)))
             .child(copy(s, p.launch.as_ref().filter(|l| l.resolved_at.is_none()).map_or(p.prompt.as_str(), |l| l.prompt.as_str())).key("proposal-instruction"));
@@ -196,5 +216,21 @@ pub fn view(s: &State) -> El {
             for key in ["proposals-sidebar", "proposal-title", "proposal-rationale", "proposal-evidence-0", "proposal-instruction"] { assert!(rt.find(key).is_some(), "{key}"); }
             assert!(rt.state.composer.outgoing.is_empty());
         }
+    }
+    #[test] fn only_safe_http_evidence_has_a_keyboard_link_without_fetching() {
+        let mut s = crate::initial(); s.demo = true; s.proposals.visible = true;
+        let mut data = fixture(); data["proposals"][0]["evidence"] = serde_json::json!([
+            {"label":"HTTP", "reference":"http://example.com/evidence?q=caf%C3%A9"},
+            {"label":"HTTPS", "reference":"https://example.com/evidence#L17"},
+            {"label":"Code", "reference":"src/code.ts:17"},
+            {"label":"Script", "reference":"javascript:alert(1)"},
+            {"label":"Credentials", "reference":"https://user:secret@example.com"},
+            {"label":"Local file", "reference":"file:///C:/private.txt"},
+            {"label":"Control characters", "reference":"https://example.com/\npath"}]);
+        s.proposals.data = Some(decode(data).unwrap()); s.proposals.selected = Some("22222222-2222-4222-8222-222222222222".into());
+        let mut rt = rune::Runtime::new(s, |s, _| view(s), (1080.0, 800.0), rune::Env::new(true, 1.0));
+        for _ in 0..3 { rt.frame(0.016); }
+        for i in 0..7 { assert!(rt.find(&format!("proposal-evidence-{i}")).is_some()); assert_eq!(rt.find(&format!("proposal-evidence-link-{i}")).is_some(), i < 2); }
+        assert!(rt.state.composer.outgoing.is_empty());
     }
 }

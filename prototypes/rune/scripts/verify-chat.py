@@ -45,7 +45,8 @@ def proposal_fixture(status='inbox'):
             'title': 'Native proposal café', 'summary': 'Full synthetic opportunity summary.',
             'rationale': 'Verify the fixture evidence; never infer a confirmed defect.', 'prompt': 'Review this synthetic starting prompt. Do not dispatch.',
             'kind': 'observed', 'effort': 'explore', 'evidence': [{'label': 'Code reference', 'reference': 'src/fixture.ts:17'},
-                {'label': 'Unsafe reference remains inert', 'reference': 'javascript:alert(1)'}],
+                {'label': 'Unsafe reference remains inert', 'reference': 'javascript:alert(1)'},
+                {'label': 'Safe browser reference', 'reference': 'https://example.com/native-evidence'}],
             'status': status, 'createdAt': 1000, 'reviewedAt': 2000, 'updatedAt': 3000,
             'snoozedUntil': 1893456000000 if status == 'snoozed' else None, 'decisionReason': 'Synthetic decision note',
             'session': None, 'launch': None}
@@ -473,6 +474,8 @@ exit $p.ExitCode"""
                         for key in ('proposal-title', 'proposal-summary', 'proposal-rationale', 'proposal-instruction', 'proposal-evidence-0', 'proposal-evidence-1', 'proposal-decision'):
                             assert any(n.get('key') == key for n in nodes), (mode, key)
                         assert any('javascript:alert(1)' in n.get('text', '') for n in nodes)
+                        assert any(n.get('key') == 'proposal-evidence-link-2' for n in nodes)
+                        assert not any(n.get('key') in ('proposal-evidence-link-0', 'proposal-evidence-link-1') for n in nodes)
                         if mode == 'proposals-guarded':
                             assert any('Retained reviewed launch prompt' in n.get('text', '') for n in nodes)
                             assert any(n.get('key') == 'proposal-delivery' for n in nodes)

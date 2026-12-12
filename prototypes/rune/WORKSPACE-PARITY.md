@@ -132,9 +132,15 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
   D3D12 fixtures for strict payloads, Unicode notes, snoozes, human done, stale
   snapshot refusal, discard and restart after lost/rejected/malformed responses.
   All POSTs use synthetic loopback proposals, never real user decisions.
+- HTTP(S) evidence references now open in the OS browser only on explicit pointer
+  or keyboard activation. Shared URL validation rejects credentials, file/script/
+  data protocols; control characters are also rejected. Code/file references stay
+  selectable inert text. No remote evidence is fetched on inspection; browser
+  errors are announced in the proposal workspace. Render/unit tests distinguish
+  safe links from inert references, with native D3D12 tree checks (no browser launch
+  in tests).
 - **Remaining**: reviewed approach/prompt launch with durable
-  one-shot journal and safe reconciliation/session navigation, and safe clickable
-  HTTP evidence references (currently selectable inert reference text). Catch Up
+  one-shot journal and safe reconciliation/session navigation. Catch Up
   is not a substitute for Proposals. No real proposals were decided or launched.
 
 ## Plugins and Calendar
