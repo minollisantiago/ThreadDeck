@@ -13,9 +13,13 @@ pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
 enum Upload { Path(PathBuf), Image(rune::ClipboardImage) }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Outgoing {
+    // `thread` is the legacy journal field name: numeric thread ID, or a
+    // namespaced project draft key. Never send this field directly as threadId.
     pub id: String, pub thread: String, pub text: String, pub files: Vec<File>, pub delivery: String,
     pub state: String, pub error: Option<String>,
     #[serde(default)] pub message_ids: Vec<String>,
+    #[serde(default)] pub created_thread: Option<String>,
+    #[serde(default)] pub created_session: Option<String>,
 }
 impl Outgoing {
     pub fn terminal(&self) -> bool { matches!(self.state.as_str(), "submitted" | "failed") }
@@ -25,6 +29,8 @@ struct Receipt {
     id: String, state: String,
     #[serde(rename = "messageIds")] message_ids: Vec<String>,
     error: Option<String>,
+    #[serde(rename = "threadId")] thread_id: Option<String>,
+    #[serde(rename = "sessionId")] session_id: Option<String>,
 }
 pub struct Composer {
     pub focused: bool,
@@ -39,6 +45,10 @@ pub struct Composer {
     journal_error: bool,
 }
 impl Composer {
+    pub fn acknowledge_creation(&mut self, id: &str) {
+        if let Err(error) = std::fs::remove_file(self.journal.join(format!("{id}.json"))) { self.error = Some(format!("Conversation created; delivery journal cleanup failed: {error}")); }
+        if let Some(item) = self.outgoing.iter_mut().find(|o| o.id == id) { if let Some(thread) = &item.created_thread { item.thread = thread.clone(); } }
+    }
     pub fn new(demo: bool) -> Self {
         let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
             .or_else(|| std::env::var_os("XDG_STATE_HOME").map(PathBuf::from))
@@ -100,10 +110,14 @@ impl Composer {
                 let result = result.and_then(|value| serde_json::from_value::<Receipt>(value).map_err(|e| e.to_string()))
                     .and_then(|r| if r.id == id && ["accepted", "creating", "publishing", "published", "transcribing", "dispatching", "submitted", "failed", "unknown"].contains(&r.state.as_str()) { Ok(r) } else { Err("Unexpected delivery receipt".into()) });
                 match result {
-                    Ok(receipt) => { item.state = receipt.state; item.error = receipt.error; item.message_ids = receipt.message_ids; }
+                    Ok(receipt) => {
+                        if item.thread.starts_with("project:") && receipt.state == "submitted" && (receipt.thread_id.as_deref().is_none_or(|id| !crate::identity::valid_id(id)) || receipt.session_id.as_deref().is_none_or(|id| id.is_empty())) {
+                            item.state = "unknown".into(); item.error = Some("Creation receipt is missing a valid thread/session identity; checking read-only, never resending.".into());
+                        } else { item.state = receipt.state; item.error = receipt.error; item.message_ids = receipt.message_ids; item.created_thread = receipt.thread_id; item.created_session = receipt.session_id; }
+                    }
                     Err(error) => { item.state = "unknown".into(); item.error = Some(format!("Delivery uncertain: {error}. Do not resend; checking receipt.")); }
                 }
-                if item.terminal() && !demo {
+                if item.terminal() && !demo && !item.thread.starts_with("project:") {
                     if let Err(e) = std::fs::remove_file(self.journal.join(format!("{id}.json"))) {
                         self.error = Some(format!("Delivery resolved but journal cleanup failed: {e}"));
                     }
@@ -133,8 +147,11 @@ pub fn send(s: &mut State, delivery: &str) {
     if s.demo || s.replay_mode { return; }
     if !s.controls.supports("prompt") { s.composer.error = Some("The local client bridge is unavailable. Reconnect before sending.".into()); return; }
     if delivery == "queue" && !s.controls.supports("queue") { s.composer.error = Some("This bridge does not support queued prompts.".into()); return; }
-    if s.transcript_stale { s.composer.error = Some("History is unavailable or stale. Reconnect before sending.".into()); return; }
-    let Some(thread) = s.thread.clone() else { return; };
+    if s.composer_stale() { s.composer.error = Some("Backend data is unavailable or stale. Reconnect before sending.".into()); return; }
+    let Some(thread) = s.draft_key().cloned() else { return; };
+    if let Some(project) = thread.strip_prefix("project:") {
+        if !s.projects.iter().any(|p| p.id == project && crate::identity::valid_id(&p.id)) { s.composer.error = Some("Reconnect to a registered project before creating a conversation.".into()); return; }
+    }
     if s.composer.busy || s.composer.blocked(&thread) { return; }
     if let Some(problem) = s.draft_store.problem(&thread) { s.composer.error = Some(problem); return; }
     let draft = s.composer.drafts.entry(thread.clone()).or_default();
@@ -143,10 +160,12 @@ pub fn send(s: &mut State, delivery: &str) {
         s.composer.error = Some("Enter a message or attach files; limit 50,000 characters.".into()); return;
     }
     let invocation = crate::command_picker::parse(&draft.text.text, &s.commands.entries);
+    if thread.starts_with("project:") && draft.text.text.trim_start().starts_with('/') && !s.controls.supports("initial-invocation") { s.composer.error = Some("Update the bridge to start a conversation with a command or skill.".into()); return; }
     if draft.text.text.trim_start().starts_with('/') && (!s.commands.loaded || s.commands.error.is_some()) {
         s.composer.error = Some(s.commands.error.clone().unwrap_or_else(|| "Wait for the command catalog before invoking a command or skill.".into())); return;
     }
     if let Some((entry, arguments)) = &invocation {
+        if thread.starts_with("project:") && entry.kind == "control" { s.composer.error = Some("Session controls require an existing conversation.".into()); return; }
         if entry.kind == "control" && entry.name == "rename" {
             if delivery == "queue" || !draft.files.is_empty() { s.composer.error = Some("Rename requires Send now and no attachments.".into()); return; }
             crate::rename::open_invocation(s, arguments); return;
@@ -158,7 +177,7 @@ pub fn send(s: &mut State, delivery: &str) {
         }
     }
     let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: draft.text.text.clone(),
-        files: draft.files.clone(), delivery: delivery.into(), state: "pending".into(), error: None, message_ids: vec![] };
+        files: draft.files.clone(), delivery: delivery.into(), state: "pending".into(), error: None, message_ids: vec![], created_thread: None, created_session: None };
     if let Err(e) = s.composer.record(&item) {
         s.composer.error = Some(format!("Not sent: cannot save delivery journal: {e}")); return;
     }
@@ -167,8 +186,9 @@ pub fn send(s: &mut State, delivery: &str) {
         s.composer.error = Some(error); return;
     }
     s.upload_refs.refresh();
-    let mut body = json!({ "requestId": item.id, "threadId": thread, "kind": "prompt", "text": item.text,
+    let mut body = json!({ "requestId": item.id, "kind": "prompt", "text": item.text,
         "delivery": delivery, "files": item.files.iter().map(|file| json!({"id":file.id,"name":file.name})).collect::<Vec<_>>() });
+    set_target(&mut body, &thread);
     if let Some((entry, arguments)) = invocation { body["kind"] = json!(entry.kind); body["name"] = json!(entry.name); body["text"] = json!(arguments); }
     s.composer.drafts.insert(thread, Draft::default());
     s.composer.error = None;
@@ -179,13 +199,18 @@ pub fn send(s: &mut State, delivery: &str) {
     });
 }
 
+fn set_target(body: &mut Value, key: &str) {
+    if let Some(project) = key.strip_prefix("project:") { body["projectId"] = json!(project); }
+    else { body["threadId"] = json!(key); }
+}
+
 /// Session controls share the one-shot journal/receipt machinery but never
 /// consume the editor draft or dispatch as an ordinary agent prompt.
 pub fn control(s: &mut State, name: &str, arguments: &str, consume: Option<&str>) -> Option<String> {
     if s.demo || s.replay_mode || s.transcript_stale || !s.controls.supports("model-controls") || name != "models" { return None; }
     let thread = s.thread.clone()?;
     if s.composer.blocked(&thread) || s.draft_store.problem(&thread).is_some() { return None; }
-    let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: format!("/{name} {arguments}"), files: vec![], delivery: "send".into(), state: "pending".into(), error: None, message_ids: vec![] };
+    let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: format!("/{name} {arguments}"), files: vec![], delivery: "send".into(), state: "pending".into(), error: None, message_ids: vec![], created_thread: None, created_session: None };
     if let Err(error) = s.composer.record(&item) { s.composer.error = Some(format!("Control not sent: cannot save delivery journal: {error}")); return None; }
     if consume.is_some_and(|expected| s.composer.drafts.get(&thread).is_some_and(|draft| draft.text.text == expected && draft.files.is_empty())) {
         if let Err(error) = s.draft_store.consume(&thread) {
@@ -203,7 +228,7 @@ pub fn control(s: &mut State, name: &str, arguments: &str, consume: Option<&str>
 pub fn attach(s: &mut State, tx: &mut Tx) {
     if s.demo || s.replay_mode || s.composer.uploading || s.composer.journal_error { return; }
     if !s.controls.supports("files") { s.composer.error = Some("The bridge does not support file attachments.".into()); return; }
-    let Some(thread) = s.thread.clone() else { return; };
+    let Some(thread) = s.draft_key().cloned() else { return; };
     let options = rune::FileDialogOptions { title: "Attach up to 10 files · 10 MiB each".into(), add_to_recent: false, ..Default::default() };
     tx.open_files(options, move |s: &mut State, result, _| {
         match result {
@@ -216,13 +241,13 @@ pub fn attach(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn can_attach(s: &State) -> bool {
-    !s.demo && !s.replay_mode && s.controls.supports("files") && !s.transcript_stale && !s.composer.uploading && !s.composer.journal_error
-        && s.thread.as_ref().is_some_and(|thread| s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
+    !s.demo && !s.replay_mode && s.controls.supports("files") && !s.composer_stale() && !s.composer.uploading && !s.composer.journal_error
+        && s.draft_key().is_some_and(|thread| s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
 }
 fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     if uploads.is_empty() { return; }
     if s.composer.uploading { s.composer.error = Some("Files are still uploading. Try again when they finish.".into()); return; }
-    if !s.controls.supports("files") || s.transcript_stale || s.draft_store.problem(thread).is_some() || s.composer.journal_error || s.demo || s.replay_mode {
+    if !s.controls.supports("files") || s.composer_stale() || s.draft_store.problem(thread).is_some() || s.composer.journal_error || s.demo || s.replay_mode {
         s.composer.error = Some("Reconnect and resolve draft errors before attaching files.".into()); return;
     }
     if uploads.len() + s.composer.drafts.entry(thread.into()).or_default().files.len() > 10 { s.composer.error = Some("Attach at most 10 files.".into()); return; }
@@ -236,11 +261,11 @@ fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
 }
 pub fn drop_files(s: &mut State, files: &[PathBuf], _: &mut Tx) {
     s.composer.dragging = false;
-    if let Some(thread) = s.thread.clone() { stage(s, &thread, files.iter().cloned().map(Upload::Path).collect()); }
+    if let Some(thread) = s.draft_key().cloned() { stage(s, &thread, files.iter().cloned().map(Upload::Path).collect()); }
 }
 pub fn paste_image(s: &mut State, content: &rune::ClipboardContent, _: &mut Tx) -> bool {
     let Some(image) = content.image() else { return false; };
-    if let Some(thread) = s.thread.clone() { stage(s, &thread, vec![Upload::Image(image.clone())]); }
+    if let Some(thread) = s.draft_key().cloned() { stage(s, &thread, vec![Upload::Image(image.clone())]); }
     true // Image paste never inserts an accompanying clipboard caption as prompt text.
 }
 
@@ -254,9 +279,17 @@ pub fn restore(s: &mut State, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn project_submissions_have_exactly_one_real_target_and_old_journals_remain_readable() {
+        let mut body = json!({"kind":"prompt"}); set_target(&mut body, "project:1580548865910898688");
+        assert_eq!(body["projectId"], "1580548865910898688"); assert!(body.get("threadId").is_none());
+        let mut body = json!({"kind":"prompt"}); set_target(&mut body, "1580548865910898689");
+        assert_eq!(body["threadId"], "1580548865910898689"); assert!(body.get("projectId").is_none());
+        let mut old = serde_json::to_value(item("unknown")).unwrap(); old.as_object_mut().unwrap().remove("created_thread"); old.as_object_mut().unwrap().remove("created_session");
+        let loaded: Outgoing = serde_json::from_value(old).unwrap(); assert!(loaded.created_thread.is_none()); assert!(loaded.created_session.is_none());
+    }
     fn item(state: &str) -> Outgoing {
         Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: "1580548865910898688".into(), text: "Preserve me".into(),
-            delivery: "send".into(), files: vec![], state: state.into(), error: None, message_ids: vec![] }
+            delivery: "send".into(), files: vec![], state: state.into(), error: None, message_ids: vec![], created_thread: None, created_session: None }
     }
     #[test]
     fn only_final_receipts_unlock_the_thread() {

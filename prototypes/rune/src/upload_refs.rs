@@ -12,11 +12,11 @@ impl References { pub fn refresh(&mut self) { self.next = 0.0; } }
 #[derive(Serialize, Deserialize)]
 struct Guard { owner: String, id: Option<String> }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-enum Resource { Draft(String), Delivery(String) }
+enum Resource { Draft(String), ProjectDraft(String), Delivery(String) }
 impl Resource {
-    fn key(&self) -> String { match self { Self::Draft(id) => format!("draft-{id}"), Self::Delivery(id) => format!("delivery-{id}") } }
-    fn path(&self, root: &Path) -> PathBuf { match self { Self::Draft(id) => root.join("drafts").join(format!("{id}.json")), Self::Delivery(id) => root.join("operations").join(format!("{id}.json")) } }
-    fn valid(&self) -> bool { match self { Self::Draft(id) => crate::identity::valid_id(id), Self::Delivery(id) => uuid::Uuid::parse_str(id).is_ok() } }
+    fn key(&self) -> String { match self { Self::Draft(id) => format!("draft-{id}"), Self::ProjectDraft(id) => format!("project-draft-{id}"), Self::Delivery(id) => format!("delivery-{id}") } }
+    fn path(&self, root: &Path) -> PathBuf { match self { Self::Draft(id) => root.join("drafts").join(format!("{id}.json")), Self::ProjectDraft(id) => root.join("project-drafts").join(format!("{id}.json")), Self::Delivery(id) => root.join("operations").join(format!("{id}.json")) } }
+    fn valid(&self) -> bool { match self { Self::Draft(id) | Self::ProjectDraft(id) => crate::identity::valid_id(id), Self::Delivery(id) => uuid::Uuid::parse_str(id).is_ok() } }
 }
 fn private_dir(path: &Path) -> Result<(), String> {
     fs::create_dir_all(path).map_err(|e| e.to_string())?;
@@ -49,7 +49,7 @@ fn acknowledge(port: u16, owner: &str, ids: &[String]) -> Result<(), String> {
 fn ids(resource: &Resource, root: &Path) -> Result<Vec<String>, String> {
     let path = resource.path(root);
     if !path.try_exists().map_err(|e| e.to_string())? { return Ok(vec![]); }
-    let files = match resource { Resource::Draft(_) => read::<Record>(&path)?.data.files, Resource::Delivery(_) => read::<Outgoing>(&path)?.files };
+    let files = match resource { Resource::Draft(_) | Resource::ProjectDraft(_) => read::<Record>(&path)?.data.files, Resource::Delivery(_) => read::<Outgoing>(&path)?.files };
     if files.len() > 10 || files.iter().any(|file| uuid::Uuid::parse_str(&file.id).is_err()) { return Err("Invalid saved attachment references".into()); }
     Ok(files.into_iter().map(|file| file.id).collect())
 }
@@ -93,10 +93,10 @@ fn synchronize_with(root: &Path, mut publish: impl FnMut(&str, &[String]) -> Res
         else { let id = uuid::Uuid::new_v4().to_string(); atomic(&installation_path, &id)?; id };
     if uuid::Uuid::parse_str(&installation).is_err() { return Err("Invalid native attachment owner identity".into()); }
     let mut resources = BTreeSet::new();
-    for (directory, draft) in [("drafts", true), ("operations", false)] {
+    for directory in ["drafts", "project-drafts", "operations"] {
         for path in json_files(&root.join(directory))? {
             let key = path.file_stem().and_then(|s| s.to_str()).ok_or("Invalid reference filename")?.to_owned();
-            let resource = if draft { Resource::Draft(key) } else { Resource::Delivery(key) };
+            let resource = match directory { "drafts" => Resource::Draft(key), "project-drafts" => Resource::ProjectDraft(key), _ => Resource::Delivery(key) };
             if !resource.valid() { return Err("Invalid saved draft/delivery identity".into()); } resources.insert(resource);
         }
     }
@@ -105,9 +105,9 @@ fn synchronize_with(root: &Path, mut publish: impl FnMut(&str, &[String]) -> Res
     }
     let mut protected = HashSet::new();
     for resource in resources {
-        let _draft_lock = if let Resource::Draft(thread) = &resource {
-            private_dir(&root.join("drafts"))?;
-            let lock = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(root.join("drafts").join(format!("{thread}.lock"))).map_err(|e| e.to_string())?;
+        let _draft_lock = if matches!(&resource, Resource::Draft(_) | Resource::ProjectDraft(_)) {
+            let path = resource.path(root); private_dir(path.parent().ok_or("Invalid draft path")?)?;
+            let lock = fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path.with_extension("lock")).map_err(|e| e.to_string())?;
             lock.lock().map_err(|e| e.to_string())?; Some(lock)
         } else { None };
         let ids = ids(&resource, root)?; let intent = refs.join("owners").join(format!("{}.json", resource.key()));
@@ -144,6 +144,13 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn project_and_thread_drafts_never_share_backend_reference_owners() {
+        let root = std::env::temp_dir().join(format!("rune-project-refs-{}", uuid::Uuid::new_v4()));
+        let id = "1580548865910898688"; let file = uuid::Uuid::new_v4().to_string();
+        for namespace in ["drafts", "project-drafts"] { private_dir(&root.join(namespace)).unwrap(); let mut record = Record::default(); record.data.files.push(crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false }); atomic(&root.join(namespace).join(format!("{id}.json")), &record).unwrap(); }
+        let mut owners = vec![]; synchronize_with(&root, |owner, ids| { assert_eq!(ids, &[file.clone()]); owners.push(owner.to_owned()); Ok(()) }).unwrap();
+        assert_eq!(owners.len(), 2); assert_ne!(owners[0], owners[1]); assert!(owners.iter().any(|owner| owner.ends_with(&format!(":project-draft-{id}")))); cleanup(&root);
+    }
     #[test] fn upload_is_never_attempted_before_a_durable_guard_and_uncertain_results_keep_it() {
         let root = std::env::temp_dir().join(format!("rune-guard-{}", uuid::Uuid::new_v4()));
         let result = upload_at(&root, |owner| {
@@ -187,7 +194,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         let root = std::env::temp_dir().join(format!("rune-refs-{}", uuid::Uuid::new_v4())); private_dir(&root.join("operations")).unwrap(); private_dir(&root.join("upload-references/guards")).unwrap();
         let operation = uuid::Uuid::new_v4().to_string(); let file = uuid::Uuid::new_v4().to_string();
         let journal = root.join(format!("operations/{operation}.json"));
-        atomic(&journal, &Outgoing { id: operation.clone(), thread: "1580548865910898688".into(), text: "Kept".into(), files: vec![crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false }], delivery: "send".into(), state: "unknown".into(), error: None, message_ids: vec![] }).unwrap();
+        atomic(&journal, &Outgoing { id: operation.clone(), thread: "1580548865910898688".into(), text: "Kept".into(), files: vec![crate::composer::File { id: file.clone(), name: "kept.txt".into(), available: false }], delivery: "send".into(), state: "unknown".into(), error: None, message_ids: vec![], created_thread: None, created_session: None }).unwrap();
         let key = uuid::Uuid::new_v4(); let guard = root.join(format!("upload-references/guards/{key}.json")); atomic(&guard, &Guard { owner: format!("threaddeck-rust-upload:{key}"), id: None }).unwrap();
         let mut calls = vec![]; synchronize_with(&root, |owner, ids| { calls.push((owner.to_owned(), ids.to_vec())); Ok(()) }).unwrap();
         assert_eq!(calls.len(), 1); assert!(calls[0].0.ends_with(&format!(":delivery-{operation}"))); assert_eq!(calls[0].1, vec![file]); assert!(guard.exists());

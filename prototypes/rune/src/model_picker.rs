@@ -73,7 +73,7 @@ fn apply(s: &mut State) {
     if let Some(id) = crate::composer::control(s, "models", &arguments, consume.as_deref()) { s.models.pending = Some(id); s.models.open = false; }
 }
 pub fn toolbar(s: &State) -> El {
-    if !s.controls.supports("model-controls") { return el(); }
+    if s.thread.is_none() || !s.controls.supports("model-controls") { return el(); }
     let t = s.preferences.theme();
     let current = s.models.catalog.as_ref().and_then(|c| c.current.as_ref());
     let label = current.map_or("Select model…", |c| c.id.as_str());

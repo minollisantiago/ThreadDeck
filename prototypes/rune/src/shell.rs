@@ -59,7 +59,11 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
-    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open { return false; }
+    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project { return false; }
+    if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && event.mods.shift && !event.mods.alt
+        && (matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("n")) || matches!(event.key, rune::Key::Command('n'))) {
+        crate::project_create::current(s, tx); return true;
+    }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.alt && !event.mods.cmd && !event.mods.shift {
         match event.key {
             rune::Key::Left => { crate::route_history::go(s, false, tx); return true; }
@@ -245,7 +249,8 @@ pub fn browser(s: &State) -> El {
             .child(el().grow(1.0)).child(icon_button(s, "search-titles", "Find thread · Ctrl+K", "Search", false, finder::activate).size(30.0, 30.0))
             .child(icon_button(s, "search-history", "Search history · Ctrl+Shift+K", "SearchCode", false, history_search::activate).size(30.0, 30.0)))
         .child(el().h(16.0)).child(search).child(el().h(8.0)).child(tabs.h(40.0)).child(el().h(18.0))
-        .child(row().w_full().h(30.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(10.0)).color(t.subtle).grow(1.0))
+        .child(row().w_full().min_h(36.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(10.0)).color(t.subtle).grow(1.0))
+            .child(icon_button(s, "new-conversation", "New conversation · choose project · Ctrl+Shift+N uses current project", "Plus", false, crate::project_create::choose).disabled(s.demo || s.projects.iter().all(|p| !crate::identity::valid_id(&p.id))))
             .child(icon_button(s, "thread-options", "Thread list options", "Ellipsis", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).size(30.0, 30.0)))
         .child(el().h(10.0))
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })

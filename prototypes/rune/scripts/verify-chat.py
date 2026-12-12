@@ -19,6 +19,7 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 PS = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 A, B = '1580548865910898688', '1580548865910898689'
+PROJECT, EMPTY_PROJECT = '100000000000000100', '100000000000000101'
 FILE = '100000000000000501'
 IMAGE = '100000000000000502'
 UUID = '11111111-1111-4111-8111-111111111111'
@@ -105,6 +106,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state['snapshots'] += 1
                 at = state['snapshots']
+            if state['mode'].startswith('project-create'):
+                self.respond({'health': 'connected', 'lastSuccessAt': int(time.time() * 1000), 'projects': [
+                    {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
+                    {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
+                return
             if state['mode'].startswith('live-'):
                 title = 'HTTP recovered fixture' if state.get('live_disconnected') else 'Live updated fixture' if state.get('live_published') else 'Live initial fixture'
                 self.respond({'health': 'connected', 'projects': [{'name': 'Fixture', 'sessions': [
@@ -149,6 +155,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
             else:
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
+                if state['mode'].startswith('project-create'):
+                    capabilities += ['project-catalog', 'initial-invocation']
                 if state['mode'] == 'models':
                     capabilities.append('model-controls')
                 if state['mode'] == 'stop-unsupported':
@@ -161,17 +169,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 'models': [{'providerID': 'fixture', 'id': 'balanced', 'name': 'Balanced fixture', 'variants': ['low', 'high']},
                            {'providerID': 'fixture', 'id': 'fast', 'name': 'Fast fixture', 'variants': []}]})
         elif path.path.endswith('/catalog'):
+            state.setdefault('catalogs', []).append(path.path)
             self.respond({'entries': [
                 {'kind': 'command', 'name': 'tests', 'description': 'Run project checks'},
                 {'kind': 'skill', 'name': 'review', 'description': 'Review changes'},
                 {'kind': 'command', 'name': 'models', 'description': 'A command that shadows model controls'},
-            ] if state['mode'] == 'catalog' else []})
+            ] if state['mode'] == 'catalog' or state['mode'].startswith('project-create') else []})
         elif path.path.startswith('/api/chat/operations/'):
             op_id = path.path.rsplit('/', 1)[-1]
             with lock:
                 state['checks'].append(op_id)
                 op = state['operations'].get(op_id)
             if op:
+                if state['mode'].startswith('project-create'):
+                    receipt = {'id': op_id, 'state': 'creating' if state['mode'] == 'project-create-pending' else 'failed' if state['mode'] == 'project-create-failed' else 'submitted', 'messageIds': []}
+                    if state['mode'] != 'project-create-invalid':
+                        receipt.update(threadId=B, sessionId='ses_created_fixture')
+                    self.respond(receipt); return
                 self.respond({'id': op_id, 'state': 'failed' if state['mode'] == 'failed' else 'submitted',
                               'messageIds': [], 'error': 'Synthetic dispatch failure' if state['mode'] == 'failed' else None})
             else:
@@ -184,6 +198,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
+            state.setdefault('histories', []).append(path.path)
             if state['mode'].startswith('resume-'):
                 if f'/{B}/' in path.path:
                     state['resume_left'] = True
@@ -290,7 +305,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state['submits'].append(value)
                 state['operations'][value['requestId']] = value
-            if state['mode'] == 'uncertain':
+            if state['mode'] in ('uncertain', 'project-create-uncertain'):
                 self.respond({'error': 'Synthetic lost acknowledgement'}, 503)
             else:
                 self.respond({'id': value['requestId'], 'state': 'accepted', 'messageIds': []}, 202)
@@ -362,6 +377,80 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            project_key = f'project:{PROJECT}'
+            create = [tap(.6, 'new-conversation'), tap(.9, f'create-in-{PROJECT}')]
+            reset('project-create')
+            nodes, draft_root = capture('project-create-draft', [tap(.4, 'thread-0'), tap(.7, f'composer-{A}'), typing(.8, 'Keep existing conversation draft'),
+                {'t': 1.5, 'type': 'key', 'name': 'n', 'cmd': True, 'ctrl': True, 'shift': True}, tap(1.8, f'composer-{project_key}'), typing(1.9, 'Durable project draft café')], 3, state_name='project-draft-state')
+            assert not state['submits'] and not state.get('project_registrations')
+            assert not state.get('histories') or all(f'/threads/{A}/' in path for path in state['histories'])
+            saved = draft_root / 'ThreadDeckRunePrototype'
+            assert json.loads((saved / f'project-drafts/{PROJECT}.json').read_text())['data']['text'] == 'Durable project draft café'
+            assert json.loads((saved / f'drafts/{A}.json').read_text())['data']['text'] == 'Keep existing conversation draft'
+            nodes, _ = capture('project-create-draft-restart', create, 2, state_name='project-draft-state')
+            assert any(n.get('key') == f'composer-{project_key}' and n.get('text') == 'Durable project draft café' for n in nodes) and not state['submits']
+            assert f'/api/chat/projects/{PROJECT}/catalog' in state['catalogs']
+            print('PASS: Ctrl+Shift+N opens a durable project draft; restart preserves both project and existing thread drafts without sending or using fake history IDs.')
+
+            reset('project-create')
+            nodes, _ = capture('project-create-empty', [tap(.6, 'new-conversation'), tap(.9, f'create-in-{EMPTY_PROJECT}')], 2)
+            assert any(n.get('key') == f'composer-project:{EMPTY_PROJECT}' for n in nodes) and not state['submits'] and not state.get('histories')
+            print('PASS: a registered project with no conversations has a keyboard-accessible creation entry point.')
+
+            for delivery in ('send', 'queue'):
+                reset('project-create-uncertain')
+                nodes, _ = capture(f'project-create-{delivery}', create + [tap(1.2, f'composer-{project_key}'), typing(1.3, 'Synthetic first prompt'), tap(1.9, f'{delivery}-message'), tap(2.1, f'{delivery}-message')], 5)
+                assert len(state['submits']) == 1 and state['submits'][0]['projectId'] == PROJECT and 'threadId' not in state['submits'][0]
+                assert state['submits'][0]['delivery'] == delivery and state['checks']
+                assert any(n.get('key') == f'composer-{B}' for n in nodes)
+                assert all('project:' not in path and f'/threads/{PROJECT}/' not in path for path in state.get('histories', []))
+            print('PASS: first Send/Queue use exactly projectId, reconcile a lost acknowledgement without repeating POST, and select the receipt thread.')
+
+            reset('project-create-invalid')
+            nodes, _ = capture('project-create-invalid-receipt', create + [tap(1.2, f'composer-{project_key}'), typing(1.3, 'Preserve uncertain creation'), tap(1.9, 'send-message')], 4.5)
+            assert len(state['submits']) == 1 and any('missing a valid thread/session' in n.get('text', '') for n in nodes)
+            assert any(n.get('key') == f'composer-{project_key}' for n in nodes) and not state.get('histories')
+            print('PASS: incomplete creation receipts cannot select an invented thread or unlock an uncertain send.')
+
+            reset('project-create-pending')
+            nodes, recovery_root = capture('project-create-interrupted', create + [tap(1.2, f'composer-{project_key}'), typing(1.3, 'Restart creation fixture'), tap(1.9, 'send-message')], 3, state_name='project-create-recovery')
+            assert len(state['submits']) == 1 and list((recovery_root / 'ThreadDeckRunePrototype/operations').glob('*.json'))
+            state['mode'] = 'project-create'
+            nodes, _ = capture('project-create-recovered', create, 3, state_name='project-create-recovery')
+            assert len(state['submits']) == 1 and any(n.get('key') == f'composer-{B}' for n in nodes)
+            assert not list((recovery_root / 'ThreadDeckRunePrototype/operations').glob('*.json'))
+            print('PASS: restart reconciles the persisted creation journal read-only and only then selects the actual thread/session.')
+
+            reset('project-create')
+            events = [dict(tap(.5, 'thread-0'), window='main'), tap(.9, 'detach-session'),
+                {'t': 1.4, 'window': 'main', 'type': 'key', 'name': 'n', 'cmd': True, 'ctrl': True, 'shift': True},
+                tap(1.7, f'composer-{project_key}'), typing(1.8, 'Main project draft'),
+                {'t': 2.7, 'window': f'thread-{A}', 'type': 'key', 'name': 'n', 'cmd': True, 'ctrl': True, 'shift': True},
+                tap(3.0, f'composer-{project_key}'), typing(3.1, ' changed in detached window')]
+            nodes, _ = capture('project-create-conflict', events, 5.5, window='main')
+            assert any(n.get('key') == 'draft-store-error' for n in nodes) and any(n.get('text') == 'Main project draft' for n in nodes) and not state['submits']
+            print('PASS: independent main/detached project editors detect revision conflicts and preserve the original local draft.')
+
+            reset('project-create')
+            upload = root / 'project-attachment.txt'; upload.write_text('Protected project attachment')
+            upload_win = subprocess.check_output(['wslpath', '-w', str(upload)], text=True).strip()
+            nodes, attachment_root = capture('project-create-attachment', create + [{'t': 1.2, 'drop_files': {'paths': [upload_win], 'key': 'composer-box', 'hover': .3}}], 3, state_name='project-attachment')
+            assert len(state['uploads']) == 1 and not state['submits']
+            assert any(owner.endswith(f':project-draft-{PROJECT}') and ids == [UUID] for owner, ids in state.get('reference_owners', {}).items())
+            nodes, _ = capture('project-create-attachment-restored', create + [tap(1.4, 'send-message')], 2.5, state_name='project-attachment')
+            assert not state['submits'] and any('reattach after restart' in n.get('text', '') for n in nodes)
+            print('PASS: project attachment drafts acquire backend protection and require explicit reattachment after restart.')
+
+            reset('project-create-failed')
+            nodes, failure_root = capture('project-create-failed', create + [tap(1.2, f'composer-{project_key}'), typing(1.3, 'Failed creation retained'), tap(1.9, 'send-message')], 4, state_name='project-failed')
+            assert len(state['submits']) == 1 and list((failure_root / 'ThreadDeckRunePrototype/operations').glob('*.json'))
+            nodes, _ = capture('project-create-failed-restart', create, 3, state_name='project-failed')
+            assert len(state['submits']) == 1 and any(n.get('text') == 'Failed creation retained' for n in nodes)
+            assert any(n.get('text') == 'Restore prompt' for n in nodes)
+            print('PASS: failed first prompts survive restart for explicit restoration; failure never triggers automatic resend.')
+            if '--create-only' in sys.argv:
+                return
+
             reset('live-shared')
             live_events = [dict(tap(.6, 'thread-0'), window='main'), dict(tap(1.0, 'detach-session'), window='main')]
             nodes, _ = capture('live-shared-main', live_events, 3.5)

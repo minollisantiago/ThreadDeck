@@ -126,10 +126,11 @@ fn workspace(s: &State) -> El {
             .modal_tx(true, |s: &mut State, _: &mut Tx| s.finder.clear())
             .child(crate::shell::browser(s).w(600.0).max_w(600.0).h(640.0).max_h(720.0))
     } else { el() };
-    el().w_full().h_full().child(workspace.child(pane)).child(finder).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(finder).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s))
 }
 
 fn conversation_state(s: &State) -> El {
+    if s.project_draft.is_some() { return crate::project_create::welcome(s); }
     let t = s.preferences.theme();
     if s.thread.is_some() && s.cursor.is_empty() && s.busy {
         let mut loading = col().key("conversation-loading").role("status").label("Loading conversation").w_full().gap(24.0);

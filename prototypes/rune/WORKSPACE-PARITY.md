@@ -11,13 +11,29 @@ workspace parity. All automated verification uses isolated synthetic backends.
 | --- | --- | --- |
 | Discover folders | `src/chat/project-browser.tsx`, `server/projects.ts`, `shared/projects.ts`: backend-machine absolute paths, parent/locations, registered/repository labels, one-level browsing capped at 500, no hidden/dependency crawl. | Native virtual folder browser, explicit path, parent/locations and bounded listing implemented. |
 | Register a project | `POST /api/projects/register` with directory and optional known guild; backend canonicalizes paths, reuses existing registration, requires a guild when ambiguous and confirms the new channel. | Explicit confirmation, guild choice and acknowledgement. On uncertain completion, refresh via GET; no automatic repeated POST. Registration alone never starts an agent. |
-| Create a conversation | `src/components/project-create-button.tsx`, `src/chat/pane.tsx`, `shared/chat.ts`: select a registered project; the first explicit prompt submits `projectId` instead of `threadId`. Receipt carries the created thread/session. | **Remaining**: project-scoped durable draft, one-shot journal ownership and receipt-driven selection. Do not invent an empty thread or send a setup prompt. |
+| Create a conversation | `src/components/project-create-button.tsx`, `src/chat/pane.tsx`, `shared/chat.ts`: select a registered project; the first explicit prompt submits `projectId` instead of `threadId`. Receipt carries the created thread/session. | Native registered-project chooser (including empty projects), Ctrl+Shift+N current-project entry, separate durable project drafts with cross-window revision protection, protected uploads, project command catalog and one-shot first Send/Queue. Only a validated submitted receipt supplies the real thread/session and selects it. Restart reconciles read-only, never automatically repeats POST. |
 | Rename | `src/components/rename-session-dialog.tsx`, `server/sessions.ts`, `shared/sessions.ts`: 1–100 character single-line title; `/api/sessions/:sessionId/rename`, not thread ID. Changes OpenCode and linked Discord title; errors can mean partial completion. | Native acknowledged title dialog, preserved inventory session IDs, uncertain-result read-only check and shadow-safe `/rename` control routing implemented. Ordinary drafts stay intact; only the exact invocation is consumed after acknowledgement. |
 | Navigation | Electron workspace and chat navigation preserve the selected conversation/search context. | Window-local bounded Back/Forward and restored title/history queries implemented; drafts are not navigation payloads. |
 
-Project registration must not silently become conversation creation. The current
-Rust project browser deliberately stops at confirmed registration until the
-project-scoped composer/receipt workflow is implemented.
+Project registration never silently becomes conversation creation. The folder
+browser still stops at registration; the sidebar's New conversation chooser
+explicitly opens a registered project's draft. `project-drafts/<projectId>.json`
+uses the same private locking/CAS primitives as existing thread drafts, without
+changing their paths. In-memory `project:<id>` editor keys never enter thread or
+history routes. Each namespace has its own backend attachment owner. Project
+journals retain failed payloads across restart for explicit restoration; uncertain
+payloads cannot be restored/resubmitted. A submitted project journal is removed
+only after receipt-driven selection; closing or navigating away cannot lose the
+identity needed for later read-only reconciliation. Model/rename session controls
+remain unavailable until a real conversation exists.
+
+Verified: Rust namespace/CAS, exact submission target, legacy journal compatibility
+and independent backend-owner tests; native Windows D3D12 synthetic fixtures cover
+first Send/Queue, empty registered projects, no mutation on opening, preserved
+conversation drafts, project draft restart, actual main/detached editor conflict,
+attachment protection/restore gates, invalid receipts, lost acknowledgement and
+interrupted/failed creation recovery. No real agent prompts or registrations were
+sent. Existing Electron and its storage are unchanged.
 
 ## Schedules
 
@@ -71,9 +87,10 @@ Evidence: `src/components/appearance-settings.tsx`,
 - Rust already persists independent dark/light backgrounds, accent, identity,
   grouping/filter/sidebar preferences. Source-level comparisons remain required
   for narrow/focus/error/hover/motion states and platform/locale formatting.
-- Electron desktop notification preferences are IPC, not a discovered HTTP API:
-  pause, completion/attention alerts, sounds and close-to-tray. Native equivalents
-  remain unimplemented; never alter Electron's settings to simulate parity.
+- Electron desktop notification preferences are IPC, not a discovered HTTP API.
+  Native pause, completion/attention alerts, sounds and close-to-tray now use
+  Rust-owned settings; see `DESKTOP-PARITY.md` for verification and OS limitations.
+  Electron's settings are never altered to simulate parity.
 - Composer controls still need optional expanded-editor Vim and actual native
   recording/playback. Transcription requires `audio-prompt` and a file marked
   `audioPrompt`; a plain file upload is not transcription parity.

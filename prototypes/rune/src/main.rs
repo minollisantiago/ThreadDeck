@@ -26,6 +26,7 @@ mod window_state;
 mod live_snapshot;
 mod desktop_identity;
 mod thread_windows;
+mod project_create;
 mod upload_storage;
 mod upload_refs;
 mod later;
@@ -54,6 +55,8 @@ struct State {
     projects: Vec<Project>,
     project: usize,
     thread: Option<String>,
+    project_draft: Option<String>,
+    choosing_project: bool,
     title: String,
     messages: Vec<Message>,
     status: String,
@@ -116,6 +119,8 @@ struct State {
 }
 
 impl State {
+    fn draft_key(&self) -> Option<&String> { self.project_draft.as_ref().or(self.thread.as_ref()) }
+    fn composer_stale(&self) -> bool { if self.project_draft.is_some() { !self.chat_header.connected() } else { self.transcript_stale } }
     fn save_preferences(&mut self) {
         if self.demo { return; }
         self.shell.error = appearance::save(&self.preferences).err().map(|e| format!("Could not save preferences: {e}"));
@@ -161,6 +166,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     }
     route_history::checkpoint(s);
     reading::leave(s, tx);
+    s.project_draft = None;
     if let Some(project) = s.projects.iter().position(|p| p.sessions.iter().any(|item| item.thread_id == session.thread_id)) { s.project = project; }
     chat_header::select(s, &session);
     let id = id.clone();
@@ -226,6 +232,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= thread_windows::poll(s);
     changed |= desktop::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, tx);
+    changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= s.preview.poll();
     changed |= s.downloads.poll();
@@ -385,7 +392,7 @@ fn initial() -> State {
             Session { id: String::new(), title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None, agent_count: 0 },
             Session { id: String::new(), title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None, agent_count: 0 },
         ] }] } else { vec![] },
-        project: 0, thread: stress.then(|| "1580548865910898688".into()),
+        project: 0, thread: stress.then(|| "1580548865910898688".into()), project_draft: None, choosing_project: false,
         title: if stress { "1,000-message virtualized history · synthetic" } else { "Choose a conversation" }.into(),
         messages: if stress { replay::stress_messages() } else { vec![] },
         status: if stress { "Synthetic dataset · no network requests · variable-height rows" }

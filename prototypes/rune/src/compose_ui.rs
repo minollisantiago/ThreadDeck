@@ -3,7 +3,7 @@ use crate::{State, appearance, client::Message, composer, shell};
 use rune::{El, ScrollSpec, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.8) }
 pub fn toggle(s: &mut State, tx: &mut Tx) {
-    if s.thread.is_none() || s.demo || s.replay_mode { return; }
+    if s.draft_key().is_none() || s.demo || s.replay_mode { return; }
     s.composer.editor_prefix = None;
     s.composer.expanded = !s.composer.expanded;
     if s.composer.expanded {
@@ -14,10 +14,10 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
         if s.away && let Some((key, offset)) = s.composer.editor_anchor.take().filter(|(key, _)| s.messages.iter().any(|m| &m.id == key)) { tx.scroll_key_to(key, offset); }
         else { tx.scroll_to_bottom(s.viewport_key()); }
     }
-    if let Some(thread) = &s.thread { tx.focus(format!("composer-{thread}"), true); }
+    if let Some(thread) = s.draft_key() { tx.focus(format!("composer-{thread}"), true); }
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if s.thread.is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.rename.open || s.shell.popup.is_some() { return false; }
+    if s.draft_key().is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.rename.open || s.shell.popup.is_some() { return false; }
     let p = matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("p")) || matches!(event.key, rune::Key::Command('p'));
     if event.mods.cmd && !event.mods.shift && p { s.composer.editor_prefix = Some(std::time::Instant::now()); return true; }
     if let Some(at) = s.composer.editor_prefix.take() {
@@ -32,11 +32,11 @@ fn icon_button(s: &State, key: &str, label: &str, icon: &str, active: bool, acti
         .child(shell::icon(s, icon, if icon == "Paperclip" { 17.0 } else { 14.0 }, if active { t.ink } else { t.muted })).on_press(action)
 }
 pub fn view(s: &State) -> El {
-    if s.replay_mode || s.demo || s.thread.is_none() { return el(); }
-    let t = s.preferences.theme(); let thread = s.thread.as_ref().unwrap(); let draft = s.composer.drafts.get(thread);
+    if s.replay_mode || s.demo || s.draft_key().is_none() { return el(); }
+    let t = s.preferences.theme(); let thread = s.draft_key().unwrap(); let draft = s.composer.drafts.get(thread);
     let problem = s.draft_store.problem(thread);
     let draft_problem = problem.is_some();
-    let blocked = s.composer.blocked(thread) || s.transcript_stale || !s.controls.supports("prompt") || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
+    let blocked = s.composer.blocked(thread) || s.composer_stale() || !s.controls.supports("prompt") || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
@@ -53,7 +53,7 @@ pub fn view(s: &State) -> El {
         panel = panel.child(text(problem).key("draft-store-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap())
             .child(row().gap(12.0)
                 .child(el().key("reload-draft").role("button").label("Reload saved draft").focusable(true).min_h(30.0).focus_ring(2.0, 2.0, t.ink).child(text("Reload saved draft").font(font(11.0)).color(t.ink)).disabled(s.draft_store.loading()).on_press(|s: &mut State| crate::draft_store::reload(s)))
-                .child(el().key("keep-draft").role("button").label("Keep this draft").focusable(true).min_h(30.0).focus_ring(2.0, 2.0, t.ink).child(text("Keep this draft").font(font(11.0)).color(t.ink)).on_press(|s: &mut State| { if let Some(thread) = s.thread.clone() { s.draft_store.keep(&thread); } })));
+                .child(el().key("keep-draft").role("button").label("Keep this draft").focusable(true).min_h(30.0).focus_ring(2.0, 2.0, t.ink).child(text("Keep this draft").font(font(11.0)).color(t.ink)).on_press(|s: &mut State| { if let Some(thread) = s.draft_key().cloned() { s.draft_store.keep(&thread); } })));
     }
     if let Some(error) = &s.downloads.error { panel = panel.child(text(error.clone()).key("download-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
@@ -114,14 +114,14 @@ pub fn view(s: &State) -> El {
     if let Some(error) = &s.upload_refs.error { panel = panel.child(text(error).key("upload-protection-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
         else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
-        else if s.transcript_stale { "History unavailable or stale · reconnect before sending".into() }
+        else if s.composer_stale() { "Backend data unavailable or stale · reconnect before sending".into() }
         else if blocked { "Delivery/upload pending · do not resend".into() }
         else if too_long { format!("{count} / 50,000 characters · over limit") }
         else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };
     panel.child(text(feedback).key("composer-feedback").role("status").font(font(10.0)).color(if too_long { t.danger } else { t.subtle }).w_full().wrap())
 }
 pub fn outgoing(s: &State) -> El {
-    let Some(thread) = s.thread.as_ref().filter(|_| !s.replay_mode) else { return el(); };
+    let Some(thread) = s.draft_key().filter(|_| !s.replay_mode) else { return el(); };
     let t = s.preferences.theme();
     let mut out = col().key("outgoing-messages").w_full().max_w(848.0).px(24.0).gap(36.0);
     for item in s.composer.outgoing.iter().filter(|o| &o.thread == thread).rev().take(5).collect::<Vec<_>>().into_iter().rev() {

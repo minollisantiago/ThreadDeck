@@ -68,6 +68,7 @@ pub fn working(s: &State) -> bool {
     !s.transcript_stale && context(s).is_some_and(|(_, session, verified)| verified && session.status == "working")
 }
 pub fn discord_url(s: &State) -> Option<String> { context(s).and_then(|(_, session, _)| discord_link(session)) }
+pub fn selected_session(s: &State) -> Option<Session> { context(s).map(|(_, session, _)| session.clone()) }
 fn status_label(state: &str, verified: bool) -> (&'static str, &'static str) {
     if !verified { return ("Unknown", "unknown"); }
     match state {
@@ -84,7 +85,8 @@ fn action(s: &State, key: &str, label: &str, icon: &str, callback: impl Fn(&mut 
 pub fn view(s: &State) -> El {
     let t = s.preferences.theme();
     let current = context(s).filter(|_| !s.replay_mode);
-    let project = current.map_or(if s.replay_mode { "Streaming replay" } else { "ThreadDeck" }, |c| c.0);
+    let draft_project = s.project_draft.as_deref().and_then(|key| key.strip_prefix("project:")).and_then(|id| s.projects.iter().find(|p| p.id == id));
+    let project = current.map_or(if s.replay_mode { "Streaming replay" } else { draft_project.map_or("ThreadDeck", |p| p.name.as_str()) }, |c| c.0);
     let title = current.map_or(s.title.as_str(), |c| c.1.title.as_str());
     let mut header = row().key("chat-header").label("Conversation header").w_full().px(24.0).py(18.0).gap(16.0).center_y()
         .border_sides([0.0, 0.0, 1.0, 0.0], t.rule)

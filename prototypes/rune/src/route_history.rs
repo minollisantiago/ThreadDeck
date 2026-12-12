@@ -4,7 +4,7 @@ use rune::{TextEdit, Tx};
 
 #[derive(Clone)]
 struct Place {
-    session: Option<Session>, project: usize, search: bool, mode: Mode,
+    session: Option<Session>, project_draft: Option<String>, project: usize, search: bool, mode: Mode,
     query: String, selected: usize, find: Option<String>,
 }
 #[derive(Default)]
@@ -15,11 +15,11 @@ impl History {
 }
 fn capture(s: &State) -> Place {
     Place { session: s.thread.as_ref().map(|id| s.projects.iter().flat_map(|p| &p.sessions)
-        .find(|session| session.thread_id.as_ref() == Some(id)).cloned().unwrap_or_else(|| Session {
+        .find(|session| session.thread_id.as_ref() == Some(id)).cloned().or_else(|| crate::chat_header::selected_session(s)).unwrap_or_else(|| Session {
             id: String::new(),
             title: s.title.clone(), thread_id: Some(id.clone()), guild_id: None,
             status: "idle".into(), updated_at: 0, response_at: None, agent_count: 0,
-        })), project: s.project, search: s.finder.active, mode: s.finder.mode,
+        })), project_draft: s.project_draft.clone(), project: s.project, search: s.finder.active, mode: s.finder.mode,
         query: s.finder.query.text.clone(), selected: s.finder.selected,
         find: s.navigation.open.then(|| s.navigation.query.text.clone()) }
 }
@@ -36,9 +36,10 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
     let current = capture(s);
     push(if forward { &mut s.routes.back } else { &mut s.routes.forward }, current);
     s.routes.restoring = true;
-    if let Some(session) = place.session { crate::open_thread(s, session, tx); }
-    else if s.thread.is_some() {
-        crate::reading::leave(s, tx); s.thread = None; s.messages.clear(); s.cursor.clear();
+    if let Some(id) = place.project_draft.as_deref().and_then(|key| key.strip_prefix("project:")) { crate::project_create::open(s, id, tx); }
+    else if let Some(session) = place.session { crate::open_thread(s, session, tx); }
+    else if s.thread.is_some() || s.project_draft.is_some() {
+        crate::reading::leave(s, tx); s.thread = None; s.project_draft = None; s.messages.clear(); s.cursor.clear();
         s.generation += 1; s.busy = false; s.loading_older = false; s.before = None;
         s.navigation = Default::default(); s.preview.close(); s.composer.expanded = false;
         s.controls.stop_thread = None; s.models.open = false; s.commands.open = false;
@@ -46,7 +47,7 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
         s.unread = Default::default();
         s.title = "Pick a conversation".into();
     }
-    s.project = place.project.min(s.projects.len().saturating_sub(1));
+    if place.project_draft.is_none() { s.project = place.project.min(s.projects.len().saturating_sub(1)); }
     s.navigation = Default::default();
     s.finder.active = place.search; s.finder.mode = place.mode;
     s.finder.query = TextEdit::new(place.query); s.finder.rank(); s.finder.selected = place.selected;
@@ -57,13 +58,19 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
     } else {
         s.finder.clear();
         if let Some(query) = place.find { s.navigation.start(&query); }
-        if let Some(thread) = &s.thread { tx.focus(format!("composer-{thread}"), true); }
+        if let Some(thread) = s.draft_key() { tx.focus(format!("composer-{thread}"), true); }
     }
     s.routes.restoring = false;
 }
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn receipt_identity_survives_history_before_inventory_catches_up() {
+        let mut s = crate::initial(); s.projects.clear(); s.thread = Some("1580548865910898689".into());
+        let selected = Session { id: "ses_created_fixture".into(), title: "Created".into(), thread_id: s.thread.clone(), guild_id: None, status: "working".into(), updated_at: 0, response_at: None, agent_count: 1 };
+        crate::chat_header::select(&mut s, &selected);
+        assert_eq!(capture(&s).session.unwrap().id, "ses_created_fixture");
+    }
     #[test] fn history_is_bounded_and_new_navigation_clears_forward() {
         let mut s = crate::initial(); s.replay_mode = false;
         for _ in 0..80 { checkpoint(&mut s); }

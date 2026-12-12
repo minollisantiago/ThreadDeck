@@ -45,7 +45,7 @@ drafts/windows as part of a rename.
       registration never sends a prompt, uncertain completion uses read-only checks.
 - [x] Acknowledged conversation rename using real session IDs, title validation,
       explicit `/rename` confirmation and read-only checks for uncertain outcomes.
-- [ ] Finish project-scoped conversation creation with durable drafts and
+- [x] Finish project-scoped conversation creation with durable drafts and
       receipt-driven navigation (discovery/registration and rename implemented).
 - [ ] Audit schedules, proposals, plugins and settings surfaces before calling
       this a complete Electron replacement. Do not silently narrow parity to chat.

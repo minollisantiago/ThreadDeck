@@ -22,6 +22,12 @@ pub enum Job { Save { base: String, data: Data, force: bool, revision: String },
 pub enum Error { Conflict, Storage(String) }
 impl std::fmt::Display for Error { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { match self { Self::Conflict => f.write_str("Draft changed in another window. Reload it or explicitly keep this draft."), Self::Storage(e) => write!(f, "Draft storage unavailable: {e}") } } }
 fn io(error: impl ToString) -> Error { Error::Storage(error.to_string()) }
+fn location(root: &Path, key: &str) -> Result<(PathBuf, String), Error> {
+    let (directory, id) = if let Some(id) = key.strip_prefix("project:") { (root.with_file_name("project-drafts"), id) } else { (root.to_path_buf(), key) };
+    if !crate::identity::valid_id(id) { return Err(io("Invalid draft key")); }
+    Ok((directory, id.into()))
+}
+fn read_key(root: &Path, key: &str) -> Result<Record, Error> { let (root, id) = location(root, key)?; read(&root.join(format!("{id}.json"))) }
 fn read(path: &Path) -> Result<Record, Error> {
     let file = match fs::File::open(path) { Ok(f) => f, Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Record::default()), Err(e) => return Err(io(e)) };
     let mut bytes = Vec::new(); file.take(1024 * 1024 + 1).read_to_end(&mut bytes).map_err(io)?;
@@ -29,7 +35,7 @@ fn read(path: &Path) -> Result<Record, Error> {
     serde_json::from_slice(&bytes).map_err(io)
 }
 fn write(root: &Path, thread: &str, base: &str, data: &Data, force: bool, pending: Option<&str>, revision: Option<&str>) -> Result<Record, Error> {
-    if !crate::identity::valid_id(thread) { return Err(io("Invalid draft key")); }
+    let (root, thread) = location(root, thread)?; let root = root.as_path();
     fs::create_dir_all(root).map_err(io)?;
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; fs::set_permissions(root, fs::Permissions::from_mode(0o700)).map_err(io)?; }
     let mut options = fs::OpenOptions::new(); options.read(true).write(true).create(true).truncate(false);
@@ -60,8 +66,8 @@ impl Store {
         Self { root: state.join("ThreadDeckRunePrototype/drafts"), entries: HashMap::new(), worker: Latest::default(), busy: None, pending_revision: None, next_probe: 0.0, disabled }
     }
     pub fn load(&mut self, thread: &str) -> Draft {
-        if self.disabled || !crate::identity::valid_id(thread) { return Draft::default(); }
-        let (record, error) = match read(&self.root.join(format!("{thread}.json"))) { Ok(record) => (record, None), Err(error) => (Record::default(), Some(error.to_string())) };
+        if self.disabled { return Draft::default(); }
+        let (record, error) = match read_key(&self.root, thread) { Ok(record) => (record, None), Err(error) => (Record::default(), Some(error.to_string())) };
         let draft = record.data.draft(true); let data = Data::capture(&draft);
         self.entries.insert(thread.into(), Entry { revision: record.revision, saved: data.clone(), observed: data, at: 0.0, conflict: false, error, force: false, epoch: 0 });
         draft
@@ -104,7 +110,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     if s.draft_store.busy.is_none() {
-        if save.is_none() && now >= s.draft_store.next_probe && let Some(thread) = s.thread.as_ref().filter(|thread| s.draft_store.entries.contains_key(*thread)) {
+        if save.is_none() && now >= s.draft_store.next_probe && let Some(thread) = s.draft_key().filter(|thread| s.draft_store.entries.contains_key(*thread)) {
             save = Some((thread.clone(), Job::Probe)); s.draft_store.next_probe = now + 1.0;
         }
         if let Some((thread, job)) = save {
@@ -112,14 +118,14 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             let epoch = s.draft_store.entries[&thread].epoch;
             s.draft_store.pending_revision = match &job { Job::Save { revision, .. } => Some(revision.clone()), _ => None };
             s.draft_store.worker.request((root, thread, epoch, job), |(root, thread, epoch, job)| {
-                let result = match &job { Job::Save { base, data, force, revision } => write(&root, &thread, base, data, *force, None, Some(revision)), Job::Probe => read(&root.join(format!("{thread}.json"))) };
+                let result = match &job { Job::Save { base, data, force, revision } => write(&root, &thread, base, data, *force, None, Some(revision)), Job::Probe => read_key(&root, &thread) };
                 (thread, epoch, job, result)
             });
         }
     }
     tx.wake_after(Duration::from_secs(1)); changed
 }
-pub fn reload(s: &mut State) { if let Some(thread) = s.thread.clone() { if s.draft_store.busy.is_none() { let draft = s.draft_store.load(&thread); s.composer.drafts.insert(thread, draft); } } }
+pub fn reload(s: &mut State) { if let Some(thread) = s.draft_key().cloned() { if s.draft_store.busy.is_none() { let draft = s.draft_store.load(&thread); s.composer.drafts.insert(thread, draft); } } }
 pub fn flush(s: &mut State) -> bool {
     if s.draft_store.disabled { return true; } let mut safe = true;
     for (thread, draft) in &s.composer.drafts {
@@ -135,6 +141,19 @@ pub fn flush(s: &mut State) -> bool {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn project_drafts_have_independent_storage_and_the_same_revision_boundary() {
+        let base = std::env::temp_dir().join(format!("rune-project-draft-{}", uuid::Uuid::new_v4())); let root = base.join("drafts"); let id = "1580548865910898688"; let key = format!("project:{id}");
+        let original = Data { text: "Existing conversation draft".into(), ..Default::default() };
+        write(&root, id, "", &original, false, None, None).unwrap();
+        let data = Data { text: "Project draft Café".into(), anchor: 3, head: 5, files: vec![] };
+        let saved = write(&root, &key, "", &data, false, None, None).unwrap();
+        assert_eq!(read_key(&root, &key).unwrap().data.text, data.text);
+        assert!(matches!(write(&root, &key, "", &Data::default(), false, None, None), Err(Error::Conflict)));
+        write(&root, &key, &saved.revision, &Data::default(), false, None, None).unwrap();
+        assert_eq!(read_key(&root, id).unwrap().data.text, original.text);
+        assert!(location(&root, "project:../../outside").is_err());
+        for directory in ["drafts", "project-drafts"] { let path = base.join(directory); for entry in fs::read_dir(&path).unwrap() { fs::remove_file(entry.unwrap().path()).unwrap(); } fs::remove_dir(path).unwrap(); } fs::remove_dir(base).unwrap();
+    }
     #[test] fn atomic_drafts_persist_unicode_selection_and_reject_other_window_revisions() {
         let root = std::env::temp_dir().join(format!("rune-draft-{}", uuid::Uuid::new_v4())); let thread = "1580548865910898688";
         let a = Data { text: "Café draft".into(), anchor: 2, head: 5, files: vec![] };
