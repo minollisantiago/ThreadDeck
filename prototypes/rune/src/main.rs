@@ -23,6 +23,7 @@ mod rename;
 mod startup;
 mod window_chrome;
 mod window_state;
+mod desktop_identity;
 mod thread_windows;
 mod upload_storage;
 mod upload_refs;
@@ -489,6 +490,8 @@ fn application(detached: bool) -> App<State> {
 }
 
 fn main() {
+    if desktop_identity::command_line() { return; }
+    if let Err(error) = desktop_identity::initialize() { eprintln!("Desktop identity unavailable: {error}"); }
     // Provider setup is process-global, before any window's HTTPS workers.
     identity::initialize_tls();
     if std::env::args().any(|arg| arg == "--desktop-self-test") {

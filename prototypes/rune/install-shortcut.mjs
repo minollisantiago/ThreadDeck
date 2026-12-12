@@ -26,6 +26,9 @@ if (!executable) {
 }
 if (!executable || !supported.test(executable)) throw new Error('No installed Rust client found. Build/install the native client first.')
 if (!(await stat(path.join(directory, executable))).isFile()) throw new Error('Rust client executable is unavailable.')
+// Never send a new CLI mode to an older GUI executable: it could open a window
+// instead of doing identity-only setup. Check the embedded protocol before launch.
+if (!(await readFile(path.join(directory, executable))).includes(Buffer.from('THREADDECK_RUST_SHORTCUT_IDENTITY_V1'))) throw new Error('This Rust executable predates native shortcut identity support. Install a current build; setup did not launch it.')
 let launchArguments = '--require-hardware'
 if (standalone) {
   if (!executable.startsWith('ThreadDeck-Rust-')) throw new Error('Standalone startup requires a current ThreadDeck Rust build.')
@@ -59,7 +62,8 @@ const command = `$ErrorActionPreference='Stop'; `
   + `foreach($link in $links) { $shortcut=$shell.CreateShortcut($link); $shortcut.TargetPath=$target; `
   + `$shortcut.Arguments=${quote(launchArguments)}; $shortcut.WorkingDirectory=$directory; `
   + `$shortcut.Description='ThreadDeck Rust client - native GPU'; `
-  + `$shortcut.IconLocation=(Join-Path $directory 'ThreadDeck-Prototype.ico')+',0'; $shortcut.Save() }; `
+  + `$shortcut.IconLocation=(Join-Path $directory 'ThreadDeck-Prototype.ico')+',0'; $shortcut.Save(); `
+  + `$identity=Start-Process -FilePath $target -ArgumentList ('"--set-shortcut-identity='+$link+'"') -Wait -PassThru; if($identity.ExitCode -ne 0) { throw "Native shortcut identity failed: $link" } }; `
   + `@($links | ForEach-Object { $check=$shell.CreateShortcut($_); `
   + `if($check.TargetPath -ne $target -or $check.Arguments -ne ${quote(launchArguments)} -or $check.WorkingDirectory -ne $directory) { throw "Shortcut verification failed: $_" }; `
   + `@{ shortcut=$_; target=$check.TargetPath; arguments=$check.Arguments } }) | ConvertTo-Json -Compress`

@@ -3533,6 +3533,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "threaddeck-native-windows"
+version = "0.0.1"
+dependencies = [
+ "windows 0.61.3",
+]
+
+[[package]]
 name = "threaddeck-rune-prototype"
 version = "0.0.1"
 dependencies = [
@@ -3544,6 +3551,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "threaddeck-native-windows",
  "ureq",
  "url",
  "uuid",

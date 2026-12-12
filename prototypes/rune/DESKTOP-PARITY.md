@@ -31,7 +31,7 @@ continues to work without a startup config.
 - [x] Shared system tray, native alerts, sound/pause preferences and close-to-tray.
 - [x] Themed Windows titlebar through supported Rune custom-frame APIs.
 - [x] Independent main/detached window bounds and maximize persistence.
-- [ ] Windows taskbar identity and managed shortcut integration.
+- [x] Windows taskbar identity and managed shortcut integration.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
 - [x] Save for Later, persistent filter and mouse/keyboard context actions.
 - [x] Manual per-thread/project read/unread and global read actions.
@@ -206,3 +206,26 @@ without changing main geometry, maximized restart, minimize safety, restoring th
 normal frame after maximizing, off-screen recovery and corrupt-file fallback.
 The native probe matches settled conversation HWNDs (not transient startup
 windows). Mixed-monitor DPI/hot-unplug still needs testing on suitable hardware.
+
+## Windows taskbar identity
+
+The native process sets and reads back `ThreadDeck.Rust` through the documented
+Windows Shell AppUserModelID APIs before any window opens. This matches the toast
+sender identity and installer registry entry. Rune's app_id covers Linux only;
+Windows FFI is confined to the small `native-windows` safe adapter, preserving
+the application's `forbid(unsafe_code)`. No HWND subclass or Electron dependency
+is added.
+
+Rust shortcut setup uses identity-only native mode to persist/read back the
+AppUserModelID through IShellLink/IPropertyStore. It refuses unmanaged descriptions,
+foreign targets and application/service arguments. The installer verifies an
+embedded capability marker before invoking this mode, so an older GUI build is
+never accidentally started as an installer helper. It waits for actual process
+exit (PowerShell does not synchronously await GUI-subsystem executables).
+
+Verified using temporary links only: process identity, Windows Shell readback of
+persisted link identity, unchanged target/arguments/working directory, refusal of
+unmanaged/foreign-target links and rejection of startup flags. No actual Desktop
+or Start menu links were changed during tests. Existing installed builds/links
+are not silently upgraded; install a current build to adopt this identity. Visual
+taskbar pin/group appearance remains a human OS check.
