@@ -53,8 +53,11 @@ pub struct Attachment {
 }
 
 pub fn post(port: u16, path: &str, value: &Value) -> Result<Value, String> {
+    post_timeout(port, path, value, Duration::from_secs(40))
+}
+pub fn post_timeout(port: u16, path: &str, value: &Value, timeout: Duration) -> Result<Value, String> {
     let config = ureq::Agent::config_builder().max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(40))).http_status_as_error(false).build();
+        .timeout_global(Some(timeout)).http_status_as_error(false).build();
     let mut response = ureq::Agent::new_with_config(config)
         .post(format!("http://127.0.0.1:{port}{path}")).send_json(value).map_err(|e| e.to_string())?;
     let status = response.status();
@@ -63,7 +66,7 @@ pub fn post(port: u16, path: &str, value: &Value) -> Result<Value, String> {
     Ok(value)
 }
 
-pub fn upload(port: u16, path: &std::path::Path) -> Result<Value, String> {
+pub fn upload(port: u16, path: &std::path::Path, owner: &str) -> Result<Value, String> {
     let name = path.file_name().and_then(|n| n.to_str()).ok_or("Invalid filename")?;
     if name.chars().count() > 200 { return Err("Filename exceeds 200 characters".into()); }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -72,16 +75,16 @@ pub fn upload(port: u16, path: &std::path::Path) -> Result<Value, String> {
     let mut bytes = Vec::new();
     file.take(10 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() > 10 * 1024 * 1024 { return Err("Files must be at most 10 MiB".into()); }
-    upload_bytes(port, name, &bytes)
+    upload_bytes(port, name, &bytes, owner)
 }
 
-pub fn upload_bytes(port: u16, name: &str, bytes: &[u8]) -> Result<Value, String> {
+pub fn upload_bytes(port: u16, name: &str, bytes: &[u8], owner: &str) -> Result<Value, String> {
     if name.is_empty() || name.chars().count() > 200 { return Err("Invalid attachment filename".into()); }
     if bytes.len() > 10 * 1024 * 1024 { return Err("Files must be at most 10 MiB".into()); }
     let config = ureq::Agent::config_builder().max_redirects(0)
         .timeout_global(Some(Duration::from_secs(40))).http_status_as_error(false).build();
     let mut response = ureq::Agent::new_with_config(config)
-        .post(format!("http://127.0.0.1:{port}/api/chat/files?name={}", percent_encode(name.as_bytes(), NON_ALPHANUMERIC)))
+        .post(format!("http://127.0.0.1:{port}/api/chat/files?name={}&owner={}", percent_encode(name.as_bytes(), NON_ALPHANUMERIC), percent_encode(owner.as_bytes(), NON_ALPHANUMERIC)))
         .header("Content-Type", "application/octet-stream").send(bytes).map_err(|e| e.to_string())?;
     let status = response.status();
     let value: Value = response.body_mut().read_json().map_err(|e| e.to_string())?;

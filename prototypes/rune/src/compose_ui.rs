@@ -89,7 +89,7 @@ pub fn view(s: &State) -> El {
                 .child(shell::icon(s, "Paperclip", 14.0, t.ink))
                 .child(text(format!("{}{}", file.name, if file.available { "" } else { " · reattach after restart" })).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help_when_truncated(file.name.clone()))
                 .child(icon_button(s, &format!("remove-{id}"), &format!("Remove attachment: {}", file.name), "X", false, move |s, _| {
-                    s.composer.drafts.entry(thread.clone()).or_default().files.retain(|f| f.id != id);
+                    if crate::upload_refs::removed(s, &id) { s.composer.drafts.entry(thread.clone()).or_default().files.retain(|f| f.id != id); }
                 }).disabled(s.composer.uploading)));
         }
         if !draft.files.is_empty() { editor = editor.child(files); }
@@ -111,6 +111,7 @@ pub fn view(s: &State) -> El {
             .child(text("Up to 10 files · 10 MiB each").font(font(11.0)).color(t.muted)));
     }
     panel = panel.child(editor);
+    if let Some(error) = &s.upload_refs.error { panel = panel.child(text(error).key("upload-protection-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
         else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
         else if s.transcript_stale { "History unavailable or stale · reconnect before sending".into() }

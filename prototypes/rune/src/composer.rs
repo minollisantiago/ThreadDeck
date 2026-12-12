@@ -166,6 +166,7 @@ pub fn send(s: &mut State, delivery: &str) {
         if std::fs::remove_file(s.composer.journal.join(format!("{}.json", item.id))).is_err() { s.composer.journal_error = true; }
         s.composer.error = Some(error); return;
     }
+    s.upload_refs.refresh();
     let mut body = json!({ "requestId": item.id, "threadId": thread, "kind": "prompt", "text": item.text,
         "delivery": delivery, "files": item.files.iter().map(|file| json!({"id":file.id,"name":file.name})).collect::<Vec<_>>() });
     if let Some((entry, arguments)) = invocation { body["kind"] = json!(entry.kind); body["name"] = json!(entry.name); body["text"] = json!(arguments); }
@@ -228,7 +229,7 @@ fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     s.composer.uploading = true; s.composer.error = None;
     s.composer.uploads.request((s.port, thread.to_owned(), uploads), |(port, thread, uploads)| {
         let files = uploads.into_iter().map(|upload| {
-            let value = match upload { Upload::Path(path) => client::upload(port, &path), Upload::Image(image) => client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png()) };
+            let value = crate::upload_refs::upload(|owner| match upload { Upload::Path(path) => client::upload(port, &path, owner), Upload::Image(image) => client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png(), owner) });
             value.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         }).collect(); (thread, files)
     });

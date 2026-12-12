@@ -24,6 +24,7 @@ mod startup;
 mod window_chrome;
 mod thread_windows;
 mod upload_storage;
+mod upload_refs;
 mod later;
 mod read_actions;
 mod desktop;
@@ -101,6 +102,7 @@ struct State {
     project_browser: project_browser::Browser,
     rename: rename::Rename,
     upload_storage: upload_storage::Storage,
+    upload_refs: upload_refs::References,
     later: later::Shared,
     later_observed: HashSet<String>,
     manual_unread: read_actions::Shared, manual_observed: HashSet<String>, manual_read_allowed: bool,
@@ -356,6 +358,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= project_browser::poll(s);
     changed |= rename::poll(s, tx);
     changed |= upload_storage::poll(s);
+    changed |= upload_refs::poll(s, now, tx);
     changed |= later::poll(s);
     changed
 }
@@ -417,6 +420,7 @@ fn initial() -> State {
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
         upload_storage: Default::default(),
+        upload_refs: Default::default(),
         later: later::new(demo),
         later_observed: HashSet::new(),
         manual_unread: read_actions::new(demo), manual_observed: HashSet::new(), manual_read_allowed: true,
@@ -447,6 +451,7 @@ fn application(detached: bool) -> App<State> {
         s.project_browser.worker.set_waker(waker.clone());
         s.rename.worker.set_waker(waker.clone());
         s.upload_storage.worker.set_waker(waker.clone());
+        s.upload_refs.worker.set_waker(waker.clone());
         s.commands.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
         s.preview.worker.set_waker(waker.clone());

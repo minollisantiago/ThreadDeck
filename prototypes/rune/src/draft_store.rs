@@ -87,7 +87,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         if let Some(entry) = s.draft_store.entries.get_mut(&thread) {
             if epoch == entry.epoch { match result {
                 Ok(record) => match job {
-                    Job::Save { data, .. } => { entry.revision = record.revision; entry.saved = data; entry.conflict = false; entry.error = None; entry.force = false; },
+                    Job::Save { data, .. } => { if entry.saved.files != data.files { s.upload_refs.refresh(); } entry.revision = record.revision; entry.saved = data; entry.conflict = false; entry.error = None; entry.force = false; },
                     Job::Probe => if record.revision != entry.revision { entry.conflict = true; },
                 },
                 Err(error) => { entry.conflict |= matches!(error, Error::Conflict); entry.error = Some(error.to_string()); entry.force = false; }
@@ -130,7 +130,7 @@ pub fn flush(s: &mut State) -> bool {
             Ok(record) => { entry.epoch += 1; entry.revision = record.revision; entry.saved = data.clone(); entry.observed = data; },
             Err(error) => { safe = false; entry.conflict |= matches!(error, Error::Conflict); entry.error = Some(format!("Resolve draft storage before closing: {error}")); }
         }
-    } safe
+    } s.upload_refs.refresh(); safe
 }
 
 #[cfg(test)] mod tests {

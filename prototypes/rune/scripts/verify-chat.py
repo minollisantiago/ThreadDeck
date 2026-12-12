@@ -218,7 +218,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/chat/storage/clean':
+        if self.path == '/api/chat/files/drafts':
+            value = json.loads(body)
+            state.setdefault('reference_calls', []).append(value)
+            if state['mode'] == 'references-unavailable':
+                self.respond({'error': 'Synthetic reference outage'}, 503)
+            else:
+                state.setdefault('reference_owners', {})[value['owner']] = value['ids']
+                self.respond({'ok': True})
+        elif self.path == '/api/chat/storage/clean':
             state['storage_cleans'] = state.get('storage_cleans', 0) + 1
             if state['mode'] == 'storage-uncertain':
                 self.respond({'error': 'Synthetic lost cleanup acknowledgement'}, 503)
@@ -237,8 +245,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             else:
                 self.respond({'id': '100000000000000777', 'name': 'new-repo', 'sessions': []})
         elif self.path.startswith('/api/chat/files?'):
+            owner = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('owner', [None])[0]
+            assert owner and owner.startswith('threaddeck-rust-upload:'), 'Native uploads must be protected in the upload transaction'
+            state.setdefault('upload_owners', []).append(owner)
+            state.setdefault('reference_owners', {})[owner] = [UUID]
             state['uploads'].append(body if body.startswith(b'\x89PNG') else body.decode())
-            self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
+            if state['mode'] == 'upload-uncertain':
+                self.respond({'error': 'Synthetic lost upload acknowledgement'}, 503)
+            else:
+                self.respond({'id': UUID, 'name': 'upload.txt'}, 201)
         elif self.path == '/api/chat/submit':
             value = json.loads(body)
             if value.get('kind') == 'control' and value.get('name') == 'models':
@@ -320,6 +335,41 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            guarded_file = root / 'guarded-upload.txt'
+            guarded_file.write_text('Private native attachment')
+            guarded_drop = [tap(.6, 'thread-0'), {'t': 1.0, 'drop_files': {'paths': [win + '\\guarded-upload.txt'], 'key': 'composer-box'}}]
+            reset()
+            nodes, references_root = capture('references-upload', guarded_drop, 3.5, state_name='references-state')
+            assert len(state.get('upload_owners', [])) == 1 and not state['submits']
+            assert any(call['owner'].endswith(f':draft-{A}') and call['ids'] == [UUID] for call in state.get('reference_calls', []))
+            assert any(call['owner'] == state['upload_owners'][0] and call['ids'] == [] for call in state['reference_calls'])
+            assert not list((references_root / 'ThreadDeckRunePrototype/upload-references/guards').glob('*.json'))
+            print('PASS: upload bytes carry an atomic backend guard, transferred only after persisted-draft protection is acknowledged.')
+            reset()
+            nodes, _ = capture('references-unloaded-restart', [], 2, state_name='references-state')
+            assert any(call['owner'].endswith(f':draft-{A}') and call['ids'] == [UUID] for call in state.get('reference_calls', []))
+            assert not state['uploads'] and not state['submits']
+            print('PASS: startup registers unloaded saved attachment drafts without uploading again or sending a prompt.')
+            reset()
+            nodes, _ = capture('references-remove', [tap(.6, 'thread-0'), tap(1.1, f'remove-{UUID}')], 3, state_name='references-state')
+            assert any(call['owner'].endswith(f':draft-{A}') and call['ids'] == [] for call in state.get('reference_calls', []))
+            assert not state['uploads'] and not state['submits']
+            print('PASS: explicit removal releases only the native draft owner after the empty draft is durably saved.')
+            reset('references-unavailable')
+            nodes, failed_root = capture('references-outage', guarded_drop, 3.5)
+            assert list((failed_root / 'ThreadDeckRunePrototype/upload-references/guards').glob('*.json'))
+            assert any(n.get('key') == 'upload-protection-error' for n in nodes) and not state['submits']
+            print('PASS: failed reference synchronization retains upload guards and exposes an accessible error.')
+            reset('upload-uncertain')
+            nodes, uncertain_root = capture('references-uncertain-upload', guarded_drop, 3.5)
+            guards = list((uncertain_root / 'ThreadDeckRunePrototype/upload-references/guards').glob('*.json'))
+            assert len(guards) == 1 and json.loads(guards[0].read_text())['id'] is None
+            assert len(state['uploads']) == 1 and not state['submits']
+            assert state['reference_owners'][state['upload_owners'][0]] == [UUID]
+            print('PASS: lost upload acknowledgement keeps its durable backend guard and never automatically retries the upload.')
+            if '--references-only' in sys.argv:
+                return
+
             reset()
             events = [tap(.6, 'thread-0'), dict(tap(1.2, 'thread-0'), button='secondary'), {'t': 1.5, 'type': 'menu-pick', 'id': 'mark-unread'}]
             nodes, marks_root = capture('manual-unread-visible', events, 2.8, state_name='manual-state')
@@ -397,9 +447,15 @@ exit $p.ExitCode"""
             (protected_root / f'{B}.json').write_text(json.dumps({'revision': UUID, 'data': {'text': 'Unloaded draft', 'anchor': 0, 'head': 0, 'files': [{'id': UUID, 'name': 'kept.txt'}]}}))
             reset()
             nodes, _ = capture('storage-protected-draft', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.3, state_name='storage-protected-state')
+            assert state.get('storage_cleans') == 1 and not state['submits']
+            assert any(call['ids'] == [UUID] and call['owner'].endswith(f':draft-{B}') for call in state.get('reference_calls', []))
+            assert any(n.get('key') == 'upload-storage-status' and 'acknowledged' in n.get('text', '') for n in nodes)
+            print('PASS: unloaded native attachment drafts receive backend protection before explicit cleanup is allowed.')
+            reset('references-unavailable')
+            nodes, _ = capture('storage-protection-unavailable', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.5, state_name='storage-protected-state')
             assert not state.get('storage_cleans') and not state['submits']
-            assert any(n.get('key') == 'upload-storage-error' and 'saved native drafts' in n.get('text', '') for n in nodes)
-            print('PASS: an unloaded persisted attachment draft blocks cleanup before any backend mutation.')
+            assert any(n.get('key') == 'upload-storage-error' and 'protection was not acknowledged' in n.get('text', '') for n in nodes)
+            print('PASS: failed reference acknowledgement blocks cleanup and never resends an upload or prompt.')
             if '--storage-only' in sys.argv:
                 return
 

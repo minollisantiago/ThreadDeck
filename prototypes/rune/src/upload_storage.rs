@@ -24,40 +24,20 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     load(s, false); tx.focus("popup-close", true);
 }
 fn load(s: &mut State, clean: bool) {
-    if clean && (s.composer.uploading || s.composer.drafts.values().any(|draft| !draft.files.is_empty()) || s.composer.outgoing.iter().any(|item| !item.files.is_empty())) {
+    if clean && (s.composer.uploading || !crate::draft_store::flush(s)) {
         s.upload_storage.confirm = false;
-        s.upload_storage.error = Some("Finish or remove native draft attachments and reconcile attachment deliveries before cleaning storage. Native drafts are kept locally, so cleanup is blocked rather than assuming backend protection.".into());
+        s.upload_storage.error = Some("Finish uploading and resolve native draft conflicts/storage errors before cleaning. Cleanup was not requested.".into());
         return;
     }
     let storage = &mut s.upload_storage;
     if s.demo || storage.busy || (clean && (!storage.confirm || storage.uncertain || storage.usage.is_none())) { return; }
     storage.busy = true; storage.confirm = false; storage.error = None; storage.status = None;
     storage.worker.request((s.port, clean), |(port, clean)| {
-        if clean && let Err(error) = check_local_references(&crate::appearance::state_directory()) { return (false, Err(error)); }
+        if clean && let Err(error) = crate::upload_refs::synchronize(&crate::appearance::state_directory(), port) { return (false, Err(format!("Cleanup blocked: attachment protection was not acknowledged. {error}"))); }
         let response = if clean { client::post(port, "/api/chat/storage/clean", &serde_json::json!({})) }
             else { client::get(port, "/api/chat/storage") };
         (clean, response.and_then(parse))
     });
-}
-// Check unloaded drafts and delivery journals too, including another window's
-// saved work. Fail closed on unreadable records. New uploads are covered by the
-// backend's one-hour grace; no UI can race a new upload into eligibility.
-fn check_local_references(root: &std::path::Path) -> Result<(), String> {
-    use std::{fs, io::Read};
-    for (directory, drafts) in [("drafts", true), ("operations", false)] {
-        let entries = match fs::read_dir(root.join(directory)) { Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, Err(e) => return Err(format!("Cannot verify native attachment references: {e}")) };
-        for entry in entries {
-            let path = entry.map_err(|e| e.to_string())?.path();
-            if path.extension().is_none_or(|extension| extension != "json") { continue; }
-            let mut bytes = Vec::new(); fs::File::open(path).map_err(|e| e.to_string())?.take(1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-            if bytes.len() > 1024 * 1024 { return Err("Native attachment reference record exceeds the safety limit".into()); }
-            let files = if drafts { serde_json::from_slice::<crate::draft_store::Record>(&bytes).map_err(|e| e.to_string())?.data.files }
-                else { serde_json::from_slice::<crate::composer::Outgoing>(&bytes).map_err(|e| e.to_string())?.files };
-            if !files.is_empty() { return Err("Cleanup blocked: saved native drafts or delivery journals contain attachments. Send/remove draft attachments and reconcile pending deliveries first.".into()); }
-        }
-    }
-    Ok(())
 }
 pub fn poll(s: &mut State) -> bool {
     let Some((clean, result)) = s.upload_storage.worker.take() else { return false; };
@@ -75,7 +55,7 @@ fn size(bytes: u64) -> String { format!("{:.1} MiB", bytes as f64 / 1024.0 / 102
 pub fn view(s: &State) -> El {
     let t = s.preferences.theme(); let storage = &s.upload_storage; let font = TextStyle::new(12.0, 400.0).lh(20.0);
     let mut body = col().key("upload-storage-panel").w_full().gap(12.0)
-        .child(text("Unused uploads expire after 10 days. Cleanup keeps a one-hour safety grace period. Backend-protected drafts, submitted attachments and legacy files are kept. Cleanup is blocked while native drafts or delivery journals contain attachments, including saved drafts in other windows.").font(font).color(t.muted).w_full().wrap());
+        .child(text("Unused uploads expire after 10 days. Cleanup keeps a one-hour safety grace period. Native drafts and delivery journals are registered with backend protection before cleanup, including unloaded saved drafts. Cleanup is blocked if protection cannot be confirmed.").font(font).color(t.muted).w_full().wrap());
     if let Some(usage) = &storage.usage {
         body = body.child(text(format!("{} / {} · {} files\n{} unreferenced · {} protected", size(usage.used), size(usage.budget), usage.count, size(usage.reclaimable), size(usage.protected)))
             .key("upload-storage-usage").font(font).color(t.text).w_full().wrap());
@@ -104,14 +84,5 @@ pub fn view(s: &State) -> El {
             let mut value = valid.clone(); value[key] = bad; assert!(parse(value).is_err());
         }
         assert!(parse(serde_json::json!({"used":0})).is_err());
-    }
-    #[test] fn saved_unloaded_drafts_block_cleanup_and_corrupt_records_fail_closed() {
-        let root = std::env::temp_dir().join(format!("rune-storage-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(root.join("drafts")).unwrap(); let path = root.join("drafts/1580548865910898688.json");
-        assert!(check_local_references(&root).is_ok());
-        let mut record = crate::draft_store::Record::default(); record.data.files.push(crate::composer::File { id: uuid::Uuid::new_v4().to_string(), name: "kept.txt".into(), available: false });
-        std::fs::write(&path, serde_json::to_vec(&record).unwrap()).unwrap(); assert!(check_local_references(&root).is_err());
-        std::fs::write(&path, b"broken").unwrap(); assert!(check_local_references(&root).is_err());
-        std::fs::remove_file(path).unwrap(); std::fs::remove_dir(root.join("drafts")).unwrap(); std::fs::remove_dir(root).unwrap();
     }
 }

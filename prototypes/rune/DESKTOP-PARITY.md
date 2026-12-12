@@ -34,7 +34,7 @@ continues to work without a startup config.
 - [x] Shared separate-thread-window ownership, reopen/refocus and context action.
 - [x] Save for Later, persistent filter and mouse/keyboard context actions.
 - [x] Manual per-thread/project read/unread and global read actions.
-- [x] Upload storage usage and explicit safe cleanup (native attachment guard).
+- [x] Upload storage usage, backend draft-reference protection and safe cleanup.
 - [ ] Shared live snapshot transport across native windows.
 
 Every completed feature is tested and committed separately. OS behavior not
@@ -121,17 +121,39 @@ confirmation and sends one POST `/api/chat/storage/clean`; uncertain completion
 blocks another cleanup until a successful read-only refresh. Errors and progress
 are accessible; Escape/Close preserve drafts. No local attachment path is deleted.
 
-Safety difference from Electron: native attachment drafts are local records, not
-backend draft-reference registrations. Cleanup therefore fails closed while any
-loaded/saved native draft or delivery journal contains attachments, or reference
-records cannot be read. This includes unloaded drafts and other windows' persisted
-work. Backend protection and its one-hour grace still apply. Full draft-reference
-synchronization (including protection against cleanup initiated by other clients)
-remains follow-up work; do not claim that local drafts are backend-protected.
+Native attachment protection now uses the existing backend `files/drafts` owner
+API. A unique durable upload guard is allocated before transmitting bytes; the
+backend creates the file and its guard in one transaction. After a saved draft
+or delivery-journal owner is acknowledged, the temporary guard can be released.
+The private `upload-references` journal keeps owner identity/intents across
+process restarts. Namespaced owners never replace Electron's draft registrations.
 
-Verified: accounting validation and unloaded/corrupt-record unit tests; Windows
-D3D12 fixtures for read/cancel, one-shot confirmed cleanup, uncertain acknowledgement,
-unavailable endpoint and an unloaded saved draft preventing any cleanup request.
+Startup and periodic background synchronization cover all saved drafts and
+delivery journals, not just the selected conversation. Per-draft OS locks match
+the draft compare-and-swap boundary; the broker is serialized across processes.
+Attachment saves/removals and submission consumption request an earlier sync.
+Only reference-registration requests are idempotently retried, never uploads or
+agent prompts. Empty acknowledged owners are released after local references
+disappear. Backend's normal grace period still applies after release.
+
+Cleanup first flushes this window's drafts and acknowledges protection for saved
+references (including other windows' persisted work). It no longer requires
+removing all attachments. Conflicting/unreadable drafts, in-progress uploads or
+failed reference acknowledgement block cleanup; protection errors are announced
+in the composer. Restored files still require reattachment before Send: reference
+registration does not claim a missing payload has become available again.
+
+Conservative exception: interrupted uploads whose file ID was never acknowledged,
+or acknowledged uploads never saved/explicitly removed before a crash, retain
+their guard rather than guessing they are unused. Automatic orphan reclamation
+is not implemented. Existing files cannot be retroactively recovered if another
+client already removed them before the first successful protection sync.
+
+Verified: Rust accounting/owner-transfer/journal/failed-ack/corrupt-record tests;
+real SQLite UploadStore tests showing another client's cleanup preserves upload,
+draft, delivery and submitted references; Windows D3D12 fixtures for guarded
+uploads, transfer, unloaded-draft startup, removal, unavailable protection,
+uncertain upload and cleanup acknowledgement. All use synthetic local backends.
 
 ## Save for Later
 

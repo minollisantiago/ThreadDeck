@@ -47,6 +47,26 @@ it('preserves submitted files even when drafts clear and the process restarts', 
   store.protect([file.id]); store.draft('draft', []); advance(retention * 10)
   expect(store.clean()).toMatchObject({ count: 1, protected: 1, reclaimable: 0 })
 })
+it('keeps Rust upload guards, unloaded drafts and delivery journals safe from another clients cleanup', () => {
+  const { store, directory, advance } = setup()
+  const guard = `threaddeck-rust-upload:${randomUUID()}`
+  const namespace = `threaddeck-rust:${randomUUID()}`
+  const draft = `${namespace}:draft-1580548865910898688`, delivery = `${namespace}:delivery-${randomUUID()}`
+  const file = store.upload('native.txt', Buffer.from('kept'), guard)
+  const otherClient = new UploadStore(directory)
+  advance(retention * 2)
+  expect(otherClient.clean()).toMatchObject({ count: 1, protected: 4 })
+  store.draft(draft, [file.id]); store.draft(guard, [])
+  expect(otherClient.clean()).toMatchObject({ count: 1, protected: 4 })
+  store.draft(delivery, [file.id]); store.draft(draft, [])
+  expect(otherClient.clean()).toMatchObject({ count: 1, protected: 4 })
+  store.protect([file.id]); store.draft(delivery, [])
+  const removed = store.upload('removed.txt', Buffer.from('unused'), 'native-removed')
+  store.draft('native-removed', []); advance(retention * 2)
+  expect(otherClient.clean()).toMatchObject({ count: 1, protected: 4 })
+  expect(existsSync(path.join(store.directory, `${removed.id}.file.txt`))).toBe(false)
+  expect(existsSync(path.join(store.directory, `${file.id}.file.txt`))).toBe(true)
+})
 it('migrates old files conservatively rather than deleting unknown session references', () => {
   const { store, advance } = setup()
   mkdirSync(store.directory)
