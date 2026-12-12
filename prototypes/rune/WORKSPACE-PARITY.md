@@ -76,9 +76,21 @@ Evidence: `server/schedules.ts`, `shared/schedules.ts`.
   name gates and verified/unverified receipt navigation). Unsaved schedule editors
   defer window close/quit until explicit discard; submitted fields are journaled.
   All schedule mutations in tests target the isolated fixture, never real routines.
-- **Remaining polish/acceptance**: locale-friendly next-run/local-time rendering
-  (current UI preserves exact backend timestamp + stored timezone), cron presets,
-  grouped schedule sidebar and broader narrow/light/focus/platform comparisons.
+- Stored IANA timezone and local next-run rendering now include explicit UTC
+  offsets and DST, with the exact backend timestamp retained. Invalid timestamps
+  and stored zones have honest fallbacks; failed occurrences never claim a future
+  run. Native creation has the same three UTC cron presets as Electron (custom
+  expressions remain editable). Presets do not save, dispatch or change edits.
+- A project-grouped schedules sidebar replaces conversation navigation while this
+  workspace is open, with full-instruction/project Unicode search, kind filters
+  and collapsible groups. Filtering does not change selected details or receipts;
+  unregistered-project records remain visible. Detached/hidden-sidebar windows
+  retain an inline navigation fallback. Rust tests (89 + adapter), Windows build
+  and targeted native D3D12 schedule suite pass, including preset payload, search,
+  collapse and filter assertions. English date labels are currently fixed; OS
+  locale-dependent date ordering and broader narrow/light/focus/platform comparisons
+  remain acceptance work.
+- **Remaining polish/acceptance**: broader narrow/light/focus/platform comparisons.
   These are not a claim of complete visual or human acceptance parity.
 
 ## Proposals

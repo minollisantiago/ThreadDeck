@@ -3,6 +3,19 @@ use crate::{State, schedules::Schedule, session_controls::button};
 use rune::{El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 use serde_json::{Value, json};
 
+const PRESETS: [(&str, &str, &str); 3] = [
+    ("weekly", "Mondays · 12:00 UTC", "0 12 * * 1"),
+    ("daily", "Every day · 12:00 UTC", "0 12 * * *"),
+    ("weekdays", "Weekdays · 12:00 UTC", "0 12 * * 1-5"),
+];
+fn preset(s: &mut State, expression: &str) {
+    if let Some(editor) = &mut s.schedules.editor {
+        if !editor.submitted && editor.original.is_none() && !s.schedules.ops.busy {
+            editor.expression = TextEdit::new(expression);
+        }
+    }
+}
+
 pub struct Editor {
     pub original: Option<Schedule>, pub project: String, pub name: TextEdit, pub prompt: TextEdit,
     pub expression: TextEdit, pub agent: TextEdit, pub model: TextEdit, pub overlap: bool,
@@ -121,8 +134,15 @@ pub fn modal(s: &State) -> El {
         } else { body = body.child(copy(s, format!("Project {} · advanced settings and destination preserved", editor.project))); }
         if names(s) { body = body.child(field(s, "schedule-edit-name", "Schedule name (optional)", |e| &mut e.name, &editor.name, false, disabled)); }
         else { body = body.child(copy(s, "Schedule names are unsupported by this bridge; name changes are omitted.")); }
-        body = body.child(field(s, "schedule-edit-prompt", "Instruction (required)", |e| &mut e.prompt, &editor.prompt, true, disabled))
-            .child(field(s, "schedule-edit-expression", "Schedule · cron or future UTC ISO timestamp ending in Z", |e| &mut e.expression, &editor.expression, false, disabled))
+        body = body.child(field(s, "schedule-edit-prompt", "Instruction (required)", |e| &mut e.prompt, &editor.prompt, true, disabled));
+        if editor.original.is_none() {
+            let mut presets = row().w_full().gap(6.0).wrap();
+            for (key, label, expression) in PRESETS {
+                presets = presets.child(button(s, &format!("schedule-preset-{key}"), label, move |s, _| preset(s, expression)).checked(editor.expression.text == expression).disabled(disabled));
+            }
+            body = body.child(copy(s, "Schedule presets · or enter a custom expression below")).child(presets);
+        }
+        body = body.child(field(s, "schedule-edit-expression", "Schedule · cron or future UTC ISO timestamp ending in Z", |e| &mut e.expression, &editor.expression, false, disabled))
             .child(copy(s, format!("Current timezone: {}. Unchanged expression preserves it; changing the expression resets it to UTC. Validated by Kimaki.", editor.original.as_ref().map_or("UTC", |t| t.timezone.as_str()))))
             .child(field(s, "schedule-edit-agent", "Agent (blank = default)", |e| &mut e.agent, &editor.agent, false, disabled))
             .child(field(s, "schedule-edit-model", "Model (provider/model, blank = default)", |e| &mut e.model, &editor.model, false, disabled))
@@ -168,5 +188,18 @@ fn dialog(s: &State, key: &str, label: &str, body: El, close: impl Fn(&mut State
         e.prompt = TextEdit::new("Synthetic saved instruction"); e.name = TextEdit::new("Named");
         let v = e.request(false).unwrap(); assert_eq!(v["action"], "create"); for key in ["name", "threadId", "notifyOnly", "preRun"] { assert!(v.get(key).is_none()); }
         e.model = TextEdit::new("invalid-model"); assert!(e.request(true).is_err());
+    }
+    #[test] fn presets_only_change_unsubmitted_creation_expression() {
+        let mut s = crate::initial();
+        let mut editor = Editor::new("1580548865910898688".into(), None);
+        editor.prompt = TextEdit::new("Keep instruction"); s.schedules.editor = Some(editor);
+        for (_, _, expression) in PRESETS {
+            preset(&mut s, expression);
+            let request = s.schedules.editor.as_ref().unwrap().request(false).unwrap();
+            assert_eq!(request["sendAt"], expression); assert_eq!(request["prompt"], "Keep instruction");
+        }
+        s.schedules.editor.as_mut().unwrap().submitted = true;
+        preset(&mut s, "changed"); assert_eq!(s.schedules.editor.as_ref().unwrap().expression.text, PRESETS[2].2);
+        assert!(s.schedules.ops.record.is_none()); assert!(s.composer.outgoing.is_empty());
     }
 }

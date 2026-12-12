@@ -435,12 +435,25 @@ exit $p.ExitCode"""
                     assert not state.get('schedule_reads')
             print('PASS: native schedule inventory preserves full instructions, timezone, targets, shell metadata and errors; unsupported bridges make no schedule requests.')
             reset('schedules')
+            nodes, _ = capture('schedule-filter', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-filter-at')], 2.5)
+            assert not any(n.get('key') == 'schedule-1' for n in nodes)
+            assert any('No matching schedules' in n.get('text', '') for n in nodes)
+            assert any(n.get('key') == 'schedule-instruction' for n in nodes), 'Filtering must preserve the selected details'
+            nodes, _ = capture('schedule-collapse', [tap(.7, 'rail-schedules'), tap(1.2, f'schedule-group-{PROJECT}')], 2.5)
+            assert not any(n.get('key') == 'schedule-1' for n in nodes)
+            nodes, _ = capture('schedule-search', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-search'), typing(1.4, 'café')], 2.5)
+            assert any(n.get('key') == 'schedule-1' for n in nodes)
+            assert not state.get('schedule_posts') and not state['submits']
+            print('PASS: grouped schedule navigation preserves selection, searches full Unicode instructions and filters/collapses without mutations.')
+            reset('schedules')
             nodes, _ = capture('schedule-create', [tap(.7, 'rail-schedules'), tap(1.1, 'schedule-new'),
                 tap(1.4, 'schedule-edit-prompt'), typing(1.5, 'Synthetic saved schedule instruction'),
+                tap(2.1, 'schedule-preset-daily'),
                 tap(2.4, 'schedule-editor-save'), tap(2.6, 'schedule-editor-save')], 6)
             assert len(state.get('schedule_posts', [])) == 1, state.get('schedule_posts')
             value = state['schedule_posts'][0]
             assert value['action'] == 'create' and value['projectId'] == PROJECT and value['prompt'] == 'Synthetic saved schedule instruction'
+            assert value['sendAt'] == '0 12 * * *', value
             assert not any(key in value for key in ('threadId', 'preRun', 'notifyOnly')) and not state['submits']
             assert state.get('schedule_checks') and any('succeeded' in n.get('text', '') for n in nodes)
             print('PASS: native Create writes one UUID operation and reconciles a lost acknowledgement; saving never dispatches a task.')
