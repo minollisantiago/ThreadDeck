@@ -104,8 +104,23 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
 - Launch requires explicit approach (plan/investigate/implement), prompt review,
   fresh connected project inventory and a UUID. An interrupted launch is
   reconciled, never automatically launched again.
-- **Remaining**: native proposal listing/details, decision flows and safe launch
-  reconciliation. Catch Up is not a substitute for Proposals.
+- Native proposal inventory/details now have a separate rail/workspace and grouped
+  project sidebar, all six status filters and Unicode title/summary/project search.
+  Full rationale, prompt, evidence, review timestamps, decision/snooze metadata,
+  session IDs and launch/receipt/error/resolve metadata remain visible. Pending
+  delivery is explicitly guarded, not mistaken for AI completion. Invalid UUIDs,
+  revisions, enums, duplicate IDs and receipt identity mismatches reject inventory.
+  Unregistered projects remain inspectable. Reading uses GET only; proposals have
+  no published capability flag, so an unsupported endpoint reports unavailable.
+  Hidden conversations neither gain read receipts nor suppress notifications.
+- Verified: 92 Rust client tests + adapter, Windows cross-build and complete native
+  RTX/D3D12 synthetic regression (146 lines, all green), including all proposal
+  statuses, guarded delivery, malformed metadata, Unicode search, collapse and
+  return navigation. Render tests cover dark/light and hidden-sidebar fallback.
+- **Remaining**: native decision flows, reviewed approach/prompt launch with durable
+  one-shot journal and safe reconciliation/session navigation, and safe clickable
+  HTTP evidence references (currently selectable inert reference text). Catch Up
+  is not a substitute for Proposals. No real proposals were decided or launched.
 
 ## Plugins and Calendar
 

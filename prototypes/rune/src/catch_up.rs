@@ -85,6 +85,7 @@ fn update_batch(s: &mut State) {
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
     s.schedules.visible = false;
+    s.proposals.visible = false;
     if !s.catch_up.visible {
         s.catch_up.away = if s.composer.expanded { s.composer.editor_away } else { s.away };
         if s.composer.expanded { s.catch_up.anchor = s.composer.editor_anchor.clone(); }
@@ -124,7 +125,7 @@ fn request(s: &mut State, entry: Entry, retry: bool) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.catch_up.disabled { return false; } let mut changed = false;
-    if s.window_focused && s.controls.supports("history") && s.chat_header.connected() && !s.schedules.visible && !s.catch_up.visible && !s.composer.expanded && !s.preview.open && !s.project_browser.open && !s.rename.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
+    if s.window_focused && s.controls.supports("history") && s.chat_header.connected() && !s.proposals.visible && !s.schedules.visible && !s.catch_up.visible && !s.composer.expanded && !s.preview.open && !s.project_browser.open && !s.rename.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
         && s.messages.iter().any(|m| transcript::role(m) == transcript::Role::Assistant) {
         if let Some(session) = s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.thread_id == s.thread) {
             if let Some(thread) = &s.thread {

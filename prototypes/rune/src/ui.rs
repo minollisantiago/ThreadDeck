@@ -110,13 +110,13 @@ fn workspace(s: &State) -> El {
     // Keep the fixed-width browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
     let hidden = s.preferences.sidebar_hidden;
-    let mut browser = (if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).absolute(0.0, 0.0).offset(if hidden { -430.0 } else { 0.0 }, 0.0)
+    let mut browser = (if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).absolute(0.0, 0.0).offset(if hidden { -430.0 } else { 0.0 }, 0.0)
         .offset_motion(chrome_motion);
     if hidden { browser = browser.inert().a11y_hidden(); }
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);
     let mut workspace = row().w_full().h_full().padding(12.0).fill(t.ground);
     if !s.detached { workspace = workspace.child(crate::shell::rail(s)).child(el().w(12.0)).child(sidebar); }
-    let pane = if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
+    let pane = if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };

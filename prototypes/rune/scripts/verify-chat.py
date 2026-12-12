@@ -23,6 +23,7 @@ PROJECT, EMPTY_PROJECT = '100000000000000100', '100000000000000101'
 FILE = '100000000000000501'
 IMAGE = '100000000000000502'
 UUID = '11111111-1111-4111-8111-111111111111'
+PROPOSAL = '22222222-2222-4222-8222-222222222222'
 state = {}
 lock = threading.Lock()
 
@@ -36,7 +37,18 @@ def message(i):
             'author': {'username': 'Fixture', 'bot': True},
             'content': 'The quiet lagoon is the matching historical message.' if i == 15 else f'Fixture message {i}',
             'attachments': [{'id': FILE, 'filename': 'notes.txt', 'size': 25},
-                            {'id': IMAGE, 'filename': 'pixel.png', 'size': 70}] if i == 99 else []}
+                             {'id': IMAGE, 'filename': 'pixel.png', 'size': 70}] if i == 99 else []}
+
+
+def proposal_fixture(status='inbox'):
+    return {'id': PROPOSAL, 'revision': UUID, 'projectId': PROJECT, 'key': 'synthetic-native-evidence',
+            'title': 'Native proposal café', 'summary': 'Full synthetic opportunity summary.',
+            'rationale': 'Verify the fixture evidence; never infer a confirmed defect.', 'prompt': 'Review this synthetic starting prompt. Do not dispatch.',
+            'kind': 'observed', 'effort': 'explore', 'evidence': [{'label': 'Code reference', 'reference': 'src/fixture.ts:17'},
+                {'label': 'Unsafe reference remains inert', 'reference': 'javascript:alert(1)'}],
+            'status': status, 'createdAt': 1000, 'reviewedAt': 2000, 'updatedAt': 3000,
+            'snoozedUntil': 1893456000000 if status == 'snoozed' else None, 'decisionReason': 'Synthetic decision note',
+            'session': None, 'launch': None}
 
 
 def transcript_messages():
@@ -80,6 +92,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
+        if path.path == '/api/proposals':
+            state['proposal_reads'] = state.get('proposal_reads', 0) + 1
+            if state['mode'] == 'proposals-error':
+                self.respond({'error': 'Synthetic proposal outage'}, 503)
+            else:
+                status = state['mode'].removeprefix('proposals-')
+                p = proposal_fixture(status if status in ('progress', 'snoozed', 'done', 'dismissed') else 'inbox')
+                if state['mode'] == 'proposals-invalid':
+                    p['revision'] = 'invalid-revision'
+                if state['mode'] == 'proposals-guarded':
+                    p['launch'] = {'id': UUID, 'proposalId': PROPOSAL, 'prompt': 'Retained reviewed launch prompt', 'approach': 'investigate',
+                        'receipt': {'id': UUID, 'state': 'unknown', 'messageIds': [], 'updatedAt': 4000, 'error': 'Synthetic uncertain delivery'}, 'createdAt': 3500, 'resolvedAt': None}
+                self.respond({'proposals': [p], 'reviewedAt': 2000})
+            return
         if path.path.startswith('/api/schedules/operations/'):
             operation_id = path.path.rsplit('/', 1)[-1]
             state.setdefault('schedule_checks', []).append(operation_id)
@@ -137,7 +163,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state['snapshots'] += 1
                 at = state['snapshots']
-            if state['mode'].startswith(('project-create', 'schedules')):
+            if state['mode'].startswith(('project-create', 'schedules', 'proposals')):
                 self.respond({'health': 'connected', 'lastSuccessAt': int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
@@ -419,6 +445,41 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--schedules-only' not in sys.argv:
+                for mode in ('proposals', 'proposals-guarded', 'proposals-error', 'proposals-invalid'):
+                    reset(mode)
+                    nodes, _ = capture(mode, [tap(.8, 'rail-proposals')], 3)
+                    assert any(n.get('key') == 'proposals-workspace' for n in nodes)
+                    assert not state['submits'] and not state.get('schedule_posts')
+                    if mode in ('proposals-error', 'proposals-invalid'):
+                        assert any(n.get('key') == 'proposals-error' for n in nodes)
+                        assert not any(n.get('key') == 'proposal-title' for n in nodes)
+                    else:
+                        for key in ('proposal-title', 'proposal-summary', 'proposal-rationale', 'proposal-instruction', 'proposal-evidence-0', 'proposal-evidence-1', 'proposal-decision'):
+                            assert any(n.get('key') == key for n in nodes), (mode, key)
+                        assert any('javascript:alert(1)' in n.get('text', '') for n in nodes)
+                        if mode == 'proposals-guarded':
+                            assert any('Retained reviewed launch prompt' in n.get('text', '') for n in nodes)
+                            assert any(n.get('key') == 'proposal-delivery' for n in nodes)
+                for status in ('progress', 'snoozed', 'done', 'dismissed'):
+                    reset(f'proposals-{status}')
+                    nodes, _ = capture(f'proposal-status-{status}', [tap(.7, 'rail-proposals'), tap(1.2, f'proposal-filter-{status}')], 3)
+                    assert any(n.get('key') == f'proposal-{PROPOSAL}' for n in nodes)
+                    assert any(n.get('key') == 'proposal-title' for n in nodes)
+                    if status == 'snoozed':
+                        assert any(n.get('key') == 'proposal-snooze' for n in nodes)
+                reset('proposals')
+                nodes, _ = capture('proposal-search', [tap(.7, 'rail-proposals'), tap(1.2, 'proposal-search'), typing(1.4, 'café')], 3)
+                assert any(n.get('key') == f'proposal-{PROPOSAL}' for n in nodes)
+                nodes, _ = capture('proposal-collapse', [tap(.7, 'rail-proposals'), tap(1.2, f'proposal-group-{PROJECT}')], 3)
+                assert not any(n.get('key') == f'proposal-{PROPOSAL}' for n in nodes)
+                nodes, _ = capture('proposal-return', [tap(.7, 'rail-proposals'), tap(1.4, 'rail-threads')], 3)
+                assert not any(n.get('key') == 'proposals-workspace' for n in nodes)
+                assert any(n.get('key') == 'conversation-pane' for n in nodes)
+                assert not state['submits']
+                print('PASS: native proposals preserve full evidence, all statuses, decision notes and guarded launch metadata; search/collapse/return are read-only and malformed inventory is rejected.')
+                if '--proposals-only' in sys.argv:
+                    return
             for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):
                 reset(mode)
                 nodes, _ = capture(mode, [tap(.8, 'rail-schedules')], 2.5)
