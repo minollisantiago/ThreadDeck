@@ -117,7 +117,22 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
   RTX/D3D12 synthetic regression (146 lines, all green), including all proposal
   statuses, guarded delivery, malformed metadata, Unicode search, collapse and
   return navigation. Render tests cover dark/light and hidden-sidebar fallback.
-- **Remaining**: native decision flows, reviewed approach/prompt launch with durable
+- Native decisions now explicitly review a note and original revision before
+  Snooze (24 hours from confirmation), Dismiss, human Mark done or Return to inbox.
+  A fresh connected registered-project snapshot is required before the sole POST.
+  The private port-scoped proposal journal claims a local UUID across processes,
+  but sends only the strict decision payload (the backend does not accept this
+  local UUID). Exact returned fields and a changed revision acknowledge a decision.
+  Lost/rejected/malformed responses retain the full reviewed payload and error
+  across restart. There is no decision-operation lookup: later GETs cannot prove
+  that an unacknowledged decision was never dispatched. An explicit checked warning
+  is required to release an uncertain local guard; no automatic resend or rebase.
+  Unsaved decision editors guard close/quit and require explicit discard.
+- Verified: 94 Rust client tests + adapter, Windows cross-build and targeted native
+  D3D12 fixtures for strict payloads, Unicode notes, snoozes, human done, stale
+  snapshot refusal, discard and restart after lost/rejected/malformed responses.
+  All POSTs use synthetic loopback proposals, never real user decisions.
+- **Remaining**: reviewed approach/prompt launch with durable
   one-shot journal and safe reconciliation/session navigation, and safe clickable
   HTTP evidence references (currently selectable inert reference text). Catch Up
   is not a substitute for Proposals. No real proposals were decided or launched.

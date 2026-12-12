@@ -98,7 +98,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic proposal outage'}, 503)
             else:
                 status = state['mode'].removeprefix('proposals-')
-                p = proposal_fixture(status if status in ('progress', 'snoozed', 'done', 'dismissed') else 'inbox')
+                p = state.get('proposal_value') or proposal_fixture(status if status in ('progress', 'snoozed', 'done', 'dismissed') else 'inbox')
                 if state['mode'] == 'proposals-invalid':
                     p['revision'] = 'invalid-revision'
                 if state['mode'] == 'proposals-guarded':
@@ -164,7 +164,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 state['snapshots'] += 1
                 at = state['snapshots']
             if state['mode'].startswith(('project-create', 'schedules', 'proposals')):
-                self.respond({'health': 'connected', 'lastSuccessAt': int(time.time() * 1000), 'projects': [
+                self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] == 'proposals-stale' and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
                 return
@@ -321,7 +321,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/schedules':
+        if self.path == '/api/proposals':
+            value = json.loads(body)
+            state.setdefault('proposal_posts', []).append(value)
+            assert value['action'] == 'decide', value
+            assert set(value) <= {'action', 'id', 'revision', 'status', 'reason', 'snoozedUntil'}
+            p = proposal_fixture()
+            p.update(status=value['status'], decisionReason=value['reason'], snoozedUntil=value.get('snoozedUntil'), revision='33333333-3333-4333-8333-333333333333', updatedAt=5000)
+            if state['mode'] != 'proposals-rejected':
+                state['proposal_value'] = p
+            if state['mode'] in ('proposals-lost', 'proposals-rejected'):
+                self.respond({'error': 'Synthetic unacknowledged decision'}, 503)
+            else:
+                if state['mode'] == 'proposals-bad-ack':
+                    p = proposal_fixture()  # HTTP 200 does not prove the reviewed fields were saved.
+                self.respond({'proposals': [p], 'reviewedAt': 2000})
+        elif self.path == '/api/schedules':
             value = json.loads(body)
             state.setdefault('schedule_posts', []).append(value)
             state.setdefault('schedule_operations', {})[value['requestId']] = value
@@ -478,6 +493,37 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == 'conversation-pane' for n in nodes)
                 assert not state['submits']
                 print('PASS: native proposals preserve full evidence, all statuses, decision notes and guarded launch metadata; search/collapse/return are read-only and malformed inventory is rejected.')
+                for mode in ('proposals', 'proposals-lost', 'proposals-rejected', 'proposals-bad-ack', 'proposals-stale'):
+                    reset(mode)
+                    nodes, saved = capture(f'{mode}-decision', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-decide-snoozed'),
+                        tap(1.7, 'proposal-edit-reason'), {'t': 1.8, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True},
+                        {'t': 1.9, 'type': 'type', 'text': 'Reviewed synthetic note café', 'every': .08},
+                        tap(4.5, 'proposal-editor-save')], 6, state_name=f'{mode}-decisions')
+                    if mode == 'proposals-stale':
+                        assert not state.get('proposal_posts')
+                        assert any(n.get('key') == 'proposal-editor-error' for n in nodes)
+                        continue
+                    assert len(state.get('proposal_posts', [])) == 1, (mode, state.get('proposal_posts'))
+                    request = state['proposal_posts'][0]
+                    assert request['reason'] == 'Reviewed synthetic note café' and request['revision'] == UUID, request
+                    assert abs(request['snoozedUntil'] - int(time.time() * 1000) - 86400000) < 10000
+                    journal = saved / f'ThreadDeckRunePrototype/proposal-operations-{server.server_port}/current.json'
+                    record = json.loads(journal.read_text())
+                    assert record['request']['payload'] == request
+                    assert record['receipt']['state'] == ('succeeded' if mode == 'proposals' else 'unknown')
+                    nodes, _ = capture(f'{mode}-decision-restart', [tap(.7, 'rail-proposals')], 3, state_name=f'{mode}-decisions')
+                    assert len(state['proposal_posts']) == 1
+                    assert any(n.get('key') == 'proposal-operation-payload' for n in nodes)
+                    assert not state['submits']
+                reset('proposals-progress')
+                nodes, _ = capture('proposal-human-done', [tap(.7, 'rail-proposals'), tap(1.2, 'proposal-filter-progress'),
+                    tap(1.5, 'proposal-decide-done'), tap(2, 'proposal-editor-save')], 3.5)
+                assert state['proposal_posts'][0]['status'] == 'done' and not state['submits']
+                reset('proposals')
+                nodes, _ = capture('proposal-decision-discard', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-decide-dismissed'),
+                    tap(1.7, 'proposal-editor-close')], 3)
+                assert any(n.get('key') == 'proposal-editor-keep' for n in nodes) and not state.get('proposal_posts')
+                print('PASS: proposal decisions use reviewed notes/revisions, strict one-shot payloads and future 24h snoozes; lost/rejected/malformed acknowledgements retain guards across restart, stale snapshot blocks writes, done is human-only, discard never sends.')
                 if '--proposals-only' in sys.argv:
                     return
             for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):

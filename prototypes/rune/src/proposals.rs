@@ -58,9 +58,10 @@ pub struct Workspace {
     pub selected: Option<String>, pub error: Option<String>, pub busy: bool,
     pub fresh: Option<std::time::Instant>, next_refresh: f64, query: TextEdit,
     filter: &'static str, collapsed: std::collections::HashSet<String>,
+    pub actions: crate::proposal_actions::Actions,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default() } }
+    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port) } }
 }
 pub fn refresh(s: &mut State) {
     if s.demo || s.proposals.busy || !s.chat_header.connected() { return; }
@@ -71,7 +72,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     refresh(s); tx.focus("proposals-refresh", true);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
+    let mut changed = crate::proposal_actions::poll(s, now);
     if let Some(result) = s.proposals.worker.take() {
         s.proposals.busy = false; s.proposals.next_refresh = now + 15.0; changed = true;
         match result {
@@ -124,6 +125,7 @@ pub fn view(s: &State) -> El {
     let w = &s.proposals; let t = s.preferences.theme();
     let mut body = col().key("proposals-document").w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default());
     if s.detached || s.preferences.sidebar_hidden { body = body.child(sidebar(s).w_full().h(250.0)); }
+    body = body.child(crate::proposal_actions::status(s));
     if !s.chat_header.connected() { body = body.child(copy(s, "Connect the local bridge to load proposals. Displayed evidence may be stale.").role("status")); }
     if let Some(error) = &w.error { body = body.child(copy(s, format!("Proposals unavailable: {error}. Displayed inventory may be stale; refresh before deciding.")).key("proposals-error").role("alert").color(t.danger)); }
     if let Some(p) = w.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == w.selected.as_ref())) {
@@ -148,6 +150,12 @@ pub fn view(s: &State) -> El {
             if p.pending() { body = body.child(copy(s, "Delivery is guarded. Do not start duplicate work. Inspect Discord and reconcile before resolving uncertainty.").role("status")); }
         }
         if let Some(session) = &p.session { body = body.child(copy(s, format!("Linked session: {}\nThread: {}\nContinue this conversation instead of starting duplicate work.", session.id, session.thread_id)).key("proposal-session")); }
+        let disabled = !crate::proposal_actions::writable(s) || w.actions.locked() || p.pending() || project.is_none();
+        let mut actions = row().w_full().gap(8.0).wrap();
+        for (status, label) in if p.status == "inbox" { vec![("snoozed", "Snooze for 24 hours…"), ("dismissed", "Dismiss proposal…")] } else if p.status == "progress" { vec![("done", "Mark done…")] } else { vec![("inbox", "Return to inbox…")] } {
+            actions = actions.child(button(s, &format!("proposal-decide-{status}"), label, move |s, tx| crate::proposal_actions::begin(s, status, tx)).disabled(disabled));
+        }
+        body = body.child(actions);
         body = body.child(copy(s, format!("Created {} · Updated {}\nProposal {} · revision {}", date(p.created_at), date(p.updated_at), p.id, p.revision)).color(t.subtle));
     } else { body = body.child(copy(s, "Select a proposal to review its full evidence and starting prompt. Reading never starts an agent.").role("status")); }
     col().key("proposals-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0, t.rule)
@@ -157,9 +165,9 @@ pub fn view(s: &State) -> El {
         .child(body)
 }
 
-#[cfg(test)] mod tests {
+#[cfg(test)] pub(crate) mod tests {
     use super::*;
-    fn fixture() -> serde_json::Value { serde_json::json!({"proposals":[{
+    pub(crate) fn fixture() -> serde_json::Value { serde_json::json!({"proposals":[{
         "id":"22222222-2222-4222-8222-222222222222", "revision":"11111111-1111-4111-8111-111111111111", "projectId":"100000000000000100", "key":"synthetic",
         "title":"Native proposal café", "summary":"Full summary", "rationale":"Full rationale", "prompt":"Full starting prompt", "kind":"idea", "effort":"explore", "status":"inbox",
         "evidence":[{"label":"Code", "reference":"src/fixture.ts:17"}], "createdAt":1,"reviewedAt":2,"updatedAt":3,"snoozedUntil":null,"decisionReason":"Retained note","session":null,"launch":null
