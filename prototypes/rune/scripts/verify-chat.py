@@ -79,10 +79,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
-        if path.path == '/api/snapshot':
+        if path.path == '/api/events' and state['mode'].startswith('live-'):
+            mode = state['mode']; state['live_streams'] = state.get('live_streams', 0) + 1
+            if state.get('live_disconnected'):
+                self.respond({'error': 'Synthetic stream unavailable'}, 503); return
+            self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Transfer-Encoding', 'chunked'); self.end_headers()
+            def emit(value):
+                body = value.encode(); self.wfile.write(f'{len(body):x}\r\n'.encode() + body + b'\r\n'); self.wfile.flush()
+            def snapshot(title):
+                return {'health': 'connected', 'checkedAt': int(time.time() * 1000), 'projects': [{'name': 'Fixture', 'sessions': [
+                    {'title': title, 'threadId': A, 'status': 'idle', 'responseAt': 0}, {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'responseAt': 0}]}]}
+            try:
+                emit('event: snapshot\ndata: ' + json.dumps(snapshot('Live initial fixture')) + '\n\n')
+                if mode == 'live-disconnect':
+                    time.sleep(.4); state['live_disconnected'] = True
+                    self.wfile.write(b'0\r\n\r\n'); self.wfile.flush(); return
+                time.sleep(1.8); state['live_published'] = True
+                emit('event: snapshot\ndata: ' + json.dumps(snapshot('Live updated fixture')) + '\n\n')
+                for _ in range(40):
+                    time.sleep(.25); emit(': heartbeat\n\n')
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            return
+        elif path.path == '/api/snapshot':
             with lock:
                 state['snapshots'] += 1
                 at = state['snapshots']
+            if state['mode'].startswith('live-'):
+                title = 'HTTP recovered fixture' if state.get('live_disconnected') else 'Live updated fixture' if state.get('live_published') else 'Live initial fixture'
+                self.respond({'health': 'connected', 'projects': [{'name': 'Fixture', 'sessions': [
+                    {'title': title, 'threadId': A, 'status': 'idle', 'responseAt': 0}, {'title': 'Draft isolation fixture', 'threadId': B, 'status': 'idle', 'responseAt': 0}]}]})
+                return
             if state['mode'] == 'styling':
                 fixtures = [
                     ('A deliberately long conversation title that must truncate before its status badge', 'idle'),
@@ -335,6 +362,33 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            reset('live-shared')
+            live_events = [dict(tap(.6, 'thread-0'), window='main'), dict(tap(1.0, 'detach-session'), window='main')]
+            nodes, _ = capture('live-shared-main', live_events, 3.5)
+            assert state.get('live_streams') == 1 and state['snapshots'] == 2, (state.get('live_streams'), state['snapshots'])
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Live updated fixture' for n in nodes) and not state['submits']
+            reset('live-shared')
+            nodes, _ = capture('live-shared-child', live_events, 3.5, window=f'thread-{A}')
+            assert state.get('live_streams') == 1 and state['snapshots'] == 2
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Live updated fixture' for n in nodes) and not state['submits']
+            print('PASS: main and detached windows receive live snapshots through one shared SSE connection, without duplicate HTTP inventory polling.')
+            reset('live-shared')
+            nodes, _ = capture('live-survives-main-close', live_events + [dict(tap(1.5, 'rune-caption-close'), window='main')], 3.5, window=f'thread-{A}')
+            assert state.get('live_streams') == 1 and state['snapshots'] == 2
+            assert any(n.get('key') == 'chat-title' and n.get('text') == 'Live updated fixture' for n in nodes) and not state['submits']
+            print('PASS: closing the main window leaves the shared live connection owned by its remaining detached subscriber.')
+            reset('live-shared')
+            nodes, _ = capture('live-explicit-refresh', [tap(.6, 'settings-trigger'), tap(.9, 'refresh')], 2.8)
+            assert state.get('live_streams') == 1 and state['snapshots'] == 3 and not state['submits']
+            print('PASS: explicit Refresh performs one read-only inventory reconciliation while retaining the existing live connection.')
+            reset('live-disconnect')
+            nodes, _ = capture('live-http-recovery', [tap(.8, 'thread-0')], 3)
+            assert any(n.get('key') == 'thread-title-0' and n.get('text') == 'HTTP recovered fixture' for n in nodes)
+            assert state['snapshots'] >= 3 and not state['submits']
+            print('PASS: an interrupted live stream falls back to bounded read-only HTTP reconciliation and preserves conversation state.')
+            if '--live-only' in sys.argv:
+                return
+
             guarded_file = root / 'guarded-upload.txt'
             guarded_file.write_text('Private native attachment')
             guarded_drop = [tap(.6, 'thread-0'), {'t': 1.0, 'drop_files': {'paths': [win + '\\guarded-upload.txt'], 'key': 'composer-box'}}]

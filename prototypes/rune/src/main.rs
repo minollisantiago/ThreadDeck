@@ -23,6 +23,7 @@ mod rename;
 mod startup;
 mod window_chrome;
 mod window_state;
+mod live_snapshot;
 mod desktop_identity;
 mod thread_windows;
 mod upload_storage;
@@ -41,7 +42,7 @@ mod history_search;
 mod replay;
 mod ui;
 
-use client::{Message, Page, Project, Session, Snapshot, Update};
+use client::{Message, Page, Project, Session, Update};
 use replay::Replay;
 use rune::{App, AppSpec, Latest, Tx};
 use std::time::Duration;
@@ -59,7 +60,7 @@ struct State {
     transcript_stale: bool,
     history_error: Option<String>,
     clipboard: rich_text::Feedback,
-    inventory: Latest<Result<Snapshot, String>>,
+    inventory: live_snapshot::Subscription,
     history: Latest<(u64, Result<Update, String>)>,
     generation: u64,
     cursor: String,
@@ -87,7 +88,6 @@ struct State {
     routes: route_history::History,
     seen: HashMap<String, u64>,
     inventory_busy: bool,
-    next_inventory: f64,
     preferences: appearance::Preferences,
     shell: shell::Shell,
     identity: identity::Identity,
@@ -139,10 +139,7 @@ fn refresh(s: &mut State) {
     if s.demo || s.inventory_busy { return; }
     s.inventory_busy = true;
     s.status = "Loading projects…".into();
-    s.inventory.request(s.port, |port| {
-        client::get(port, "/api/snapshot")
-            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-    });
+    s.inventory.request();
 }
 
 fn request_history(s: &mut State) {
@@ -249,8 +246,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     if let Some(result) = s.inventory.take() {
-        s.inventory_busy = false;
-        s.next_inventory = now + 10.0;
+        s.inventory_busy = s.inventory.busy();
         changed = true;
         match result {
             Ok(mut snapshot) => {
@@ -270,12 +266,11 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 s.project = s.project.min(s.projects.len().saturating_sub(1));
                 s.status = format!("Existing backend · 127.0.0.1:{}", s.port);
             }
-            Err(error) => { desktop::disconnected(s); s.chat_header.invalidate(); s.status = error; }
+            Err(error) => {
+                if s.projects.is_empty() && let Some(snapshot) = s.inventory.cached() { s.projects = snapshot.projects; s.finder.reindex(&s.projects); }
+                desktop::disconnected(s); s.chat_header.invalidate(); s.status = error;
+            }
         }
-    }
-    if !s.demo && !s.inventory_busy {
-        if now >= s.next_inventory { refresh(s); }
-        else { tx.wake_after(Duration::from_secs_f64((s.next_inventory - now).max(0.01))); }
     }
     if let Some((generation, result)) = s.history.take() {
         if generation == s.generation {
@@ -398,7 +393,7 @@ fn initial() -> State {
         transcript_stale: true,
         history_error: None,
         clipboard: Default::default(),
-        inventory: Latest::default(), history: Latest::default(), generation: 0,
+        inventory: live_snapshot::Subscription::new(port, demo), history: Latest::default(), generation: 0,
         cursor: String::new(), busy: false, next_poll: 0.0, replay_mode, replay,
         away: false, changed_while_away: false, live_changes: 0,
         renderer: "Renderer initializing…".into(),
@@ -410,7 +405,7 @@ fn initial() -> State {
         preview: attachments::Preview::new(),
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
-        seen: catch_up.initial_read.clone(), inventory_busy: false, next_inventory: 10.0,
+        seen: catch_up.initial_read.clone(), inventory_busy: false,
         preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
         reading: reading::Reading::default(),
@@ -484,7 +479,7 @@ fn application(detached: bool) -> App<State> {
     app.on_ready(move |window| {
         let window = window.clone(); let desktop_app = handle.clone(); handle.update(move |s, tx| {
             s.window_state.handle = Some(window.clone());
-            desktop::install(s, window, desktop_app); refresh(s); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
+            desktop::install(s, window, desktop_app); s.inventory.connect(); s.inventory_busy = s.inventory.busy(); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
         });
     })
 }

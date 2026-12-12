@@ -23,6 +23,7 @@ pub fn open(s: &mut State, session: Session) {
     let placement_key = format!("thread-{thread}"); let child_key = placement_key.clone();
     let app = crate::window_state::restore(crate::application(true), &placement_key).init(move || {
         let mut child = crate::initial(); child.port = port; child.detached = true;
+        child.inventory = crate::live_snapshot::Subscription::new(port, child.demo);
         child.windows = registry; child.desktop = desktop; child.later = later; child.manual_unread = manual; child.pending_thread = Some(session);
         child.window_state = crate::window_state::Store::new(child_key); child
     });

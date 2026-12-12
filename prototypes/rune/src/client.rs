@@ -22,7 +22,7 @@ pub struct Session {
 #[derive(Clone, Deserialize)]
 pub struct Project { #[serde(default)] pub id: String, pub name: String, pub sessions: Vec<Session> }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Snapshot {
     #[serde(rename = "checkedAt", default)] pub checked_at: Option<u64>,
     #[serde(rename = "attentionAvailable", default)] pub attention_available: bool,

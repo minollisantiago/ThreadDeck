@@ -36,7 +36,7 @@ continues to work without a startup config.
 - [x] Save for Later, persistent filter and mouse/keyboard context actions.
 - [x] Manual per-thread/project read/unread and global read actions.
 - [x] Upload storage usage, backend draft-reference protection and safe cleanup.
-- [ ] Shared live snapshot transport across native windows.
+- [x] Shared live snapshot transport across native windows.
 
 Every completed feature is tested and committed separately. OS behavior not
 exercised on the available Windows host must remain explicitly unverified.
@@ -229,3 +229,24 @@ unmanaged/foreign-target links and rejection of startup flags. No actual Desktop
 or Start menu links were changed during tests. Existing installed builds/links
 are not silently upgraded; install a current build to adopt this identity. Visual
 taskbar pin/group appearance remains a human OS check.
+
+## Shared live snapshots
+
+One process/port-scoped subscriber hub owns the read-only `/api/events` SSE
+connection. Main and detached windows consume independent versions of its latest
+snapshot, including cached inventory for new subscribers. Closing the main window
+does not stop a remaining detached subscriber; dropping the last subscriber ends
+the weak-owned worker. Chat-history cursors and editors remain window-local.
+
+The bounded UTF-8/SSE/HTTP chunk decoder handles fragmented frames, CRLF,
+heartbeats and multiline data. Only the fixed loopback backend port is contacted;
+redirects, oversized frames and unsupported encodings are rejected. Failed live
+streams use shared ten-second read-only HTTP reconciliation and bounded reconnect
+backoff; explicit Refresh requests are coalesced by the same worker. Live updates
+do not create prompts, repeat mutations, or mark conversations read by themselves.
+
+Verified: SSE fragmentation/chunk-finalization and subscriber ownership tests;
+Windows D3D12 captures prove a single SSE connection and no per-window duplicate
+inventory GETs, updates in both windows, continued updates after main close,
+one-shot explicit Refresh and HTTP recovery after stream interruption. The full
+synthetic native chat suite also passes with HTTP-only fixture backends.
