@@ -163,7 +163,18 @@ Evidence: `src/proposals/pane.tsx`, `src/proposals/use-proposals.ts`,
   proposal or agent prompt; all proposal POSTs terminate at the synthetic fixture.
   The complete native D3D12 regression suite also passes after these changes,
   including existing desktop, schedules, project/draft/window and chat safeguards.
-- **Remaining**: explicit bridge reconciliation and checked backend resolution.
+- Explicit Check delivery status now POSTs only the strict reconcile payload with
+  the existing backend launch UUID, after fresh registered-project verification.
+  This calls bridge operation lookup, never submit/reserve. Exact matching stored
+  launch identity/prompt/approach can settle the retained local journal; missing,
+  malformed, mismatched or unknown results keep the guard. Submitted delivery is
+  never confused with AI completion. Normal GET refresh and restart do not invoke
+  reconciliation automatically. Recovery actions precede long evidence; the full
+  retained reviewed payload remains inspectable in a keyboard-accessible disclosure.
+- Verified: 99 client Rust tests + adapter, Windows build and targeted native D3D12
+  fixtures for remote and locally journaled launches, exact submitted settlement,
+  unknown/error/mismatched responses and no automatic reconciliation on restart.
+- **Remaining**: explicitly checked backend resolution of unknown/failed delivery.
   A normal GET refresh does not reconcile a bridge operation. Catch Up
   is not a substitute for Proposals. No real proposals were decided or launched.
 

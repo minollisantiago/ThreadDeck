@@ -102,7 +102,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 p = state.get('proposal_value') or proposal_fixture(status if status in ('progress', 'snoozed', 'done', 'dismissed') else 'inbox')
                 if state['mode'] == 'proposals-invalid':
                     p['revision'] = 'invalid-revision'
-                if state['mode'] == 'proposals-guarded':
+                if not state.get('proposal_value') and (state['mode'] == 'proposals-guarded' or state['mode'].startswith('proposals-reconcile')):
                     p['launch'] = {'id': UUID, 'proposalId': PROPOSAL, 'prompt': 'Retained reviewed launch prompt', 'approach': 'investigate',
                         'receipt': {'id': UUID, 'state': 'unknown', 'messageIds': [], 'updatedAt': 4000, 'error': 'Synthetic uncertain delivery'}, 'createdAt': 3500, 'resolvedAt': None}
                 if state['mode'].startswith('proposals-linked'):
@@ -329,6 +329,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers['Content-Length']))
         if self.path == '/api/proposals':
             value = json.loads(body)
+            if value['action'] == 'reconcile':
+                assert set(value) == {'action', 'id', 'requestId'}
+                state.setdefault('proposal_posts', []).append(value)
+                if state['mode'] == 'proposals-reconcile-error':
+                    self.respond({'error': 'Synthetic operation lookup outage'}, 503)
+                    return
+                p = json.loads(json.dumps(state.get('proposal_value') or proposal_fixture()))
+                if p['launch'] is None:
+                    p['launch'] = {'id': value['requestId'], 'proposalId': PROPOSAL, 'prompt': 'Retained reviewed launch prompt', 'approach': 'investigate',
+                        'receipt': {'id': value['requestId'], 'state': 'unknown', 'messageIds': [], 'updatedAt': 4000}, 'createdAt': 3500, 'resolvedAt': None}
+                if state['mode'] != 'proposals-reconcile-unknown':
+                    p['status'] = 'progress'
+                    p['session'] = {'id': 'ses_fixture', 'threadId': A}
+                    p['launch']['receipt'].update(state='submitted', threadId=A, sessionId='ses_fixture', updatedAt=5000)
+                p['revision'] = '44444444-4444-4444-8444-444444444444'
+                state['proposal_value'] = p
+                response = json.loads(json.dumps(p))
+                if state['mode'] == 'proposals-reconcile-invalid':
+                    response['launch']['prompt'] = 'Mismatched reconciliation prompt'
+                self.respond({'proposals': [response], 'reviewedAt': 2000})
+                return
             journal = state['draft_path'].parents[1] / f'proposal-operations-{self.server.server_port}/current.json'
             retained = json.loads(journal.read_text())
             assert retained['request']['payload'] == value, 'Reviewed payload must be durable before the POST'
@@ -595,6 +616,28 @@ exit $p.ExitCode"""
                 nodes, _ = capture('proposal-decision-unsaved-close', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-decide-dismissed'), tap(1.8, 'rune-caption-close')], 3)
                 assert not state.get('proposal_posts') and any(n.get('key') == 'proposal-editor-error' for n in nodes)
                 print('PASS: proposal launch requires explicit approach and prompt review, journals exact fields before one POST, retains pending/failed/lost/mismatched outcomes across restart without relaunch, blocks stale-project writes and guards discard.')
+                for mode in ('proposals-reconcile', 'proposals-reconcile-unknown', 'proposals-reconcile-error', 'proposals-reconcile-invalid'):
+                    reset(mode)
+                    nodes, _ = capture(mode, [tap(.7, 'rail-proposals'), tap(1.5, 'proposal-check-delivery')], 3)
+                    assert len(state.get('proposal_posts', [])) == 1 and state['proposal_posts'][0] == {'action': 'reconcile', 'id': PROPOSAL, 'requestId': UUID}
+                    assert not state['submits']
+                    if mode == 'proposals-reconcile':
+                        assert any(n.get('key') == 'proposal-open-session' for n in nodes)
+                    elif mode in ('proposals-reconcile-error', 'proposals-reconcile-invalid'):
+                        assert any(n.get('key') == 'proposal-delivery-error' for n in nodes)
+                    else:
+                        assert any(n.get('key') == 'proposal-check-delivery' for n in nodes)
+                reset('proposals-launch-pending')
+                nodes, saved = capture('proposal-reconcile-local-launch', [tap(.7, 'rail-proposals'), tap(1.3, 'proposal-start-session'),
+                    tap(1.7, 'proposal-approach-plan'), tap(2.1, 'proposal-launch-reviewed'), tap(2.5, 'proposal-launch-submit')], 4, state_name='reconcile-local-launch')
+                state['mode'] = 'proposals-reconcile'
+                nodes, _ = capture('proposal-reconcile-local-result', [tap(.7, 'rail-proposals'), tap(1.5, 'proposal-check-delivery')], 4, state_name='reconcile-local-launch')
+                journal = saved / f'ThreadDeckRunePrototype/proposal-operations-{server.server_port}/current.json'
+                assert json.loads(journal.read_text())['receipt']['state'] == 'succeeded'
+                assert [p['action'] for p in state['proposal_posts']] == ['launch', 'reconcile']
+                nodes, _ = capture('proposal-reconcile-local-restart', [tap(.7, 'rail-proposals')], 3, state_name='reconcile-local-launch')
+                assert len(state['proposal_posts']) == 2 and not state['submits']
+                print('PASS: explicit proposal reconciliation posts only bridge-operation lookup, preserves unknown/error/mismatched guards, settles exact local launch receipts and never relaunches or reconciles automatically on restart.')
                 if '--proposals-only' in sys.argv:
                     return
             for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):

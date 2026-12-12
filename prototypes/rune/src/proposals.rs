@@ -45,7 +45,7 @@ impl Proposal {
                 && self.session.as_ref().is_none_or(|s| l.receipt.state != "submitted" || (l.receipt.thread_id.as_ref() == Some(&s.thread_id) && l.receipt.session_id.as_ref() == Some(&s.id))))
     }
 }
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inventory { pub proposals: Vec<Proposal>, pub reviewed_at: Option<u64> }
 pub fn decode(value: serde_json::Value) -> Result<Inventory, String> {
@@ -62,9 +62,14 @@ pub struct Workspace {
     pub actions: crate::proposal_actions::Actions,
     pub link_error: Option<String>,
     link: Latest<Result<client::Session, String>>, linking: bool,
+    pub delivery: crate::proposal_delivery::Delivery,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false } }
+    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new() } }
+}
+pub fn accept(s: &mut State, data: Inventory) {
+    if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); }
+    s.proposals.data = Some(data); s.proposals.error = None; s.proposals.fresh = Some(std::time::Instant::now());
 }
 fn confirmed_session(snapshot: client::Snapshot, project: &str, session: &Session, wall: u64) -> Result<client::Session, String> {
     if snapshot.health.as_deref() != Some("connected") || snapshot.last_success_at.is_none_or(|at| wall.saturating_sub(at) >= 75_000) { return Err("Fresh connected project inventory is required to open the linked session".into()); }
@@ -96,6 +101,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::proposal_actions::poll(s, now);
+    changed |= crate::proposal_delivery::poll(s);
     if let Some(result) = s.proposals.link.take() {
         s.proposals.linking = false; changed = true;
         match result { Ok(session) => crate::open_thread(s, session, tx), Err(error) => s.proposals.link_error = Some(error) }
@@ -104,8 +110,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.proposals.busy = false; s.proposals.next_refresh = now + 15.0; changed = true;
         match result {
             Ok(data) => {
-                if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); }
-                s.proposals.data = Some(data); s.proposals.error = None; s.proposals.fresh = Some(std::time::Instant::now());
+                accept(s, data);
             }
             Err(e) => s.proposals.error = Some(e),
         }
@@ -172,10 +177,12 @@ pub fn view(s: &State) -> El {
     if s.detached || s.preferences.sidebar_hidden { body = body.child(sidebar(s).w_full().h(250.0)); }
     body = body.child(crate::proposal_actions::status(s));
     if let Some(error) = &w.link_error { body = body.child(copy(s, error).key("proposal-link-error").role("alert").color(t.danger)); }
+    if let Some(error) = &w.delivery.error { body = body.child(copy(s, error).key("proposal-delivery-error").role("alert").color(t.danger)); }
     if !s.chat_header.connected() { body = body.child(copy(s, "Connect the local bridge to load proposals. Displayed evidence may be stale.").role("status")); }
     if let Some(error) = &w.error { body = body.child(copy(s, format!("Proposals unavailable: {error}. Displayed inventory may be stale; refresh before deciding.")).key("proposals-error").role("alert").color(t.danger)); }
     if let Some(p) = w.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == w.selected.as_ref())) {
         let project = s.projects.iter().find(|project| project.id == p.project_id);
+        if p.pending() { body = body.child(button(s, "proposal-check-delivery", "Check delivery status (never relaunch)", |s, _| crate::proposal_delivery::check(s)).disabled(w.delivery.busy || w.actions.busy || !s.chat_header.connected())); }
         body = body.child(copy(s, format!("PROPOSAL · {} · Reviewed {}", p.status, date(p.reviewed_at))))
             .child(copy(s, &p.title).key("proposal-title").font(TextStyle::new(20.0, 500.0)))
             .child(copy(s, &p.summary).key("proposal-summary"))

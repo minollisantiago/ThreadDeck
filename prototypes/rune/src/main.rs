@@ -34,6 +34,7 @@ mod schedule_operations;
 mod schedule_editor;
 mod proposal_actions;
 mod proposal_launch;
+mod proposal_delivery;
 mod upload_storage;
 mod upload_refs;
 mod later;

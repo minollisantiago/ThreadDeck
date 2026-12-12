@@ -24,14 +24,16 @@ pub struct Actions {
     pub record: Option<Record>, pub busy: bool, pub error: Option<String>,
     pub editor: Option<Editor>, dismiss_confirm: bool, next_check: f64, refresh_after: bool,
     pub launch_editor: Option<crate::proposal_launch::Editor>,
+    show_payload: bool,
 }
 impl Actions {
-    pub fn new(port: u16) -> Self { Self { journal: Journal::new("proposal-operations", port), worker: Latest::default(), record: None, busy: false, error: None, editor: None, dismiss_confirm: false, next_check: 0.0, refresh_after: false, launch_editor: None } }
+    pub fn new(port: u16) -> Self { Self { journal: Journal::new("proposal-operations", port), worker: Latest::default(), record: None, busy: false, error: None, editor: None, dismiss_confirm: false, next_check: 0.0, refresh_after: false, launch_editor: None, show_payload: false } }
     pub fn locked(&self) -> bool { self.busy || self.record.is_some() || self.error.is_some() }
+    pub fn journal(&self) -> Journal { self.journal.clone() }
 }
 fn wall() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 pub fn writable(s: &State) -> bool {
-    !s.demo && s.chat_header.connected() && !s.proposals.busy && s.proposals.error.is_none()
+    !s.demo && s.chat_header.connected() && !s.proposals.busy && !s.proposals.delivery.busy && s.proposals.error.is_none()
         && s.proposals.data.is_some() && s.proposals.fresh.is_some_and(|at| at.elapsed().as_secs() < 30)
 }
 fn validate(record: &Record) -> Result<(), String> {
@@ -56,19 +58,22 @@ fn validate(record: &Record) -> Result<(), String> {
     Ok(())
 }
 fn load(j: &Journal) -> Result<Option<Record>, String> { let record = j.load()?; if let Some(r) = &record { validate(r)?; } Ok(record) }
-fn fresh_project(port: u16, project: &str) -> Result<(), String> {
+pub(crate) fn fresh_project(port: u16, project: &str) -> Result<(), String> {
     let snapshot: client::Snapshot = serde_json::from_value(client::get(port, "/api/snapshot")?).map_err(|e| e.to_string())?;
     if snapshot.health.as_deref() != Some("connected") || snapshot.last_success_at.is_none_or(|at| wall().saturating_sub(at) >= 75_000)
         || snapshot.projects.iter().filter(|p| p.id == project && crate::identity::valid_id(&p.id)).count() != 1 { return Err("Fresh connected registered-project inventory is required before changing proposals".into()); }
     Ok(())
 }
 fn acknowledge(record: &Record, inventory: proposals::Inventory) -> Result<Value, String> {
+    acknowledge_inventory(record, inventory, true)
+}
+fn acknowledge_inventory(record: &Record, inventory: proposals::Inventory, new_revision: bool) -> Result<Value, String> {
     let payload = &record.request["payload"];
     let p = inventory.proposals.iter().find(|p| Some(p.id.as_str()) == payload["id"].as_str()).ok_or("Decision response omitted the proposal")?;
     if payload["action"] == "launch" {
         let l = p.launch.as_ref().ok_or("Launch is not recorded; delivery remains uncertain")?;
         if l.id != request_id(&record.request)? || l.proposal_id != p.id || Some(l.prompt.as_str()) != payload["prompt"].as_str()
-            || Some(l.approach.as_str()) != payload["approach"].as_str() || Some(p.project_id.as_str()) != record.request["projectId"].as_str() || Some(p.revision.as_str()) == payload["revision"].as_str() {
+            || Some(l.approach.as_str()) != payload["approach"].as_str() || Some(p.project_id.as_str()) != record.request["projectId"].as_str() || (new_revision && Some(p.revision.as_str()) == payload["revision"].as_str()) {
             return Err("Launch response does not match the exact reviewed UUID, proposal, project, prompt and approach".into());
         }
         let delivered = l.receipt.state == "submitted" && p.session.as_ref().is_some_and(|s| l.receipt.thread_id.as_ref() == Some(&s.thread_id) && l.receipt.session_id.as_ref() == Some(&s.id));
@@ -81,6 +86,16 @@ fn acknowledge(record: &Record, inventory: proposals::Inventory) -> Result<Value
         || Some(p.decision_reason.as_str()) != payload["reason"].as_str()
         || p.snoozed_until != payload["snoozedUntil"].as_u64() { return Err("Decision response does not confirm the exact reviewed fields; outcome remains uncertain".into()); }
     Ok(json!({"id":request_id(&record.request)?,"state":"succeeded","updatedAt":p.updated_at}))
+}
+/// Explicit read-only observations can settle a retained launch, but never send
+/// or claim a new launch. A missing/mismatched launch must remain uncertain.
+pub fn observe_launch(journal: &Journal, expected: &Record, inventory: &proposals::Inventory) -> Result<(), String> {
+    validate(expected)?; acknowledge_inventory(expected, inventory.clone(), false)?;
+    if let Some(record) = load(journal)?.filter(|r| r.request["payload"]["action"] == "launch" && r.request["requestId"] == expected.request["requestId"]) {
+        let receipt = acknowledge_inventory(&record, inventory.clone(), false)?;
+        journal.receipt(request_id(&record.request)?, receipt)?;
+    }
+    Ok(())
 }
 pub fn begin(s: &mut State, status: &'static str, tx: &mut Tx) {
     if !writable(s) || s.proposals.actions.locked() || s.proposals.actions.editor.is_some() || s.proposals.actions.launch_editor.is_some() { return; }
@@ -176,8 +191,9 @@ pub fn status(s: &State) -> El {
             if r.receipt.as_ref().is_some_and(|r| r["state"] == "succeeded") { "Launch delivery recorded or explicitly resolved. Delivery is not AI completion. Continue the linked session instead of starting duplicate work." } else { "Launch delivery remains guarded. Inspect proposals and Discord; refresh only reads stored evidence and does not query the bridge operation. Never automatically relaunch." }
         } else if r.receipt.as_ref().is_some_and(|r| r["state"] == "succeeded") { "Decision acknowledged. This is a human decision, not an agent-completion signal." } else { "Decision outcome uncertain. Refresh and inspect proposals before releasing this guard. No automatic retry; an unchanged inventory does not prove it was never sent." };
         body = body.child(proposals::copy(s, message).key("proposal-operation-status").role("status"))
-            .child(proposals::copy(s, format!("Retained reviewed request:\n{}", serde_json::to_string_pretty(&r.request).unwrap_or_default())).key("proposal-operation-payload"))
+            .child(button(s, "proposal-operation-payload", if a.show_payload { "Hide retained reviewed request" } else { "Inspect full retained reviewed request" }, |s, _| s.proposals.actions.show_payload = !s.proposals.actions.show_payload).expanded(a.show_payload).controls("proposal-retained-fields"))
             .child(button(s, "proposal-operation-dismiss", if a.dismiss_confirm { "I checked proposals and Discord; release local guard" } else { "Dismiss local operation result…" }, |s, _| dismiss(s)).disabled(a.busy));
+        if a.show_payload { body = body.child(proposals::copy(s, serde_json::to_string_pretty(&r.request).unwrap_or_default()).key("proposal-retained-fields")); }
         if a.dismiss_confirm { body = body.child(proposals::copy(s, "Check refreshed inventory, Discord and other clients first. Releasing the local guard does not resolve the backend launch guard, undo a decision, cancel work or resend anything. The retained fields will be removed only by this confirmation.").role("alert"))
             .child(button(s, "proposal-operation-keep", "Keep guard and retained fields", |s, _| s.proposals.actions.dismiss_confirm = false)); }
     }
@@ -238,5 +254,15 @@ pub fn modal(s: &State) -> El {
         v["proposals"][0]["session"] = json!({"id":"ses_exact","threadId":"1580548865910898688"});
         v["proposals"][0]["launch"]["receipt"]["sessionId"] = "ses_exact".into(); v["proposals"][0]["launch"]["receipt"]["threadId"] = "1580548865910898688".into();
         assert_eq!(acknowledge(&r, proposals::decode(v).unwrap()).unwrap()["state"], "succeeded");
+    }
+    #[test] fn explicit_observation_can_keep_the_same_revision_but_cannot_infer_a_missing_launch() {
+        let mut v = proposals::tests::fixture(); let id = uuid::Uuid::new_v4().to_string();
+        let r = Record { request: json!({"requestId":id,"projectId":"100000000000000100","payload":{"action":"launch","id":v["proposals"][0]["id"],"revision":v["proposals"][0]["revision"],"requestId":id,"approach":"plan","prompt":"Reviewed"}}), receipt: None };
+        assert!(acknowledge_inventory(&r, proposals::decode(v.clone()).unwrap(), false).is_err());
+        let p = &mut v["proposals"][0]; p["launch"] = json!({"id":id,"proposalId":p["id"],"prompt":"Reviewed","approach":"plan","receipt":{"id":id,"state":"unknown","messageIds":[],"updatedAt":4},"createdAt":3,"resolvedAt":null});
+        assert!(acknowledge(&r, proposals::decode(v.clone()).unwrap()).is_err());
+        assert_eq!(acknowledge_inventory(&r, proposals::decode(v.clone()).unwrap(), false).unwrap()["state"], "unknown");
+        v["proposals"][0]["launch"]["resolvedAt"] = 5.into();
+        assert_eq!(acknowledge_inventory(&r, proposals::decode(v).unwrap(), false).unwrap()["state"], "succeeded");
     }
 }
