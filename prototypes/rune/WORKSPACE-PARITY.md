@@ -48,8 +48,13 @@ Evidence: `server/schedules.ts`, `shared/schedules.ts`.
   project/thread targets, agent/model, concurrency, execution/failure state,
   pre-run metadata and editability. Running can start real work; tests must not
   use the actual backend.
-- **Remaining**: entire native schedules surface and its durable operation
-  journal, including confirmation for Run/Delete and revision-conflict handling.
+- Native read-only inventory/details now preserve full instructions, timezone,
+  destinations, concurrency, agent/model, shell metadata and dispatch errors.
+  The schedules-v1 gate prevents even GET on unsupported bridges. Native D3D12
+  synthetic checks cover successful listing, unavailable and unsupported bridges;
+  hidden conversations do not acquire read receipts or suppress notifications.
+- **Remaining**: create/edit/run/delete and a durable operation journal, including
+  confirmation for Run/Delete and revision-conflict handling.
 
 ## Proposals
 

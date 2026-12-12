@@ -80,6 +80,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
+        if path.path == '/api/schedules':
+            state['schedule_reads'] = state.get('schedule_reads', 0) + 1
+            if state['mode'] == 'schedules-error':
+                self.respond({'error': 'Synthetic schedule outage'}, 503)
+            else:
+                self.respond({'schedules': [{'id': 1, 'projectId': PROJECT, 'name': 'Synthetic weekly review', 'status': 'failed',
+                    'kind': 'cron', 'expression': '0 12 * * 1', 'timezone': 'America/Bogota', 'nextRunAt': '2027-01-01T17:00:00Z',
+                    'prompt': 'Full saved instruction café\nDo not dispatch in tests.', 'preview': 'Truncated preview', 'threadId': A,
+                    'notifyOnly': False, 'agent': 'build', 'model': 'fixture/model', 'preRun': 'printf synthetic-only',
+                    'allowConcurrency': False, 'lastError': 'Synthetic previous dispatch error', 'revision': 'a' * 64, 'editable': True}],
+                    'checkedAt': 123, 'namesSupported': True})
+            return
         if path.path == '/api/events' and state['mode'].startswith('live-'):
             mode = state['mode']; state['live_streams'] = state.get('live_streams', 0) + 1
             if state.get('live_disconnected'):
@@ -155,6 +167,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
             else:
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
+                if state['mode'].startswith('schedules') and state['mode'] != 'schedules-unsupported':
+                    capabilities += ['schedules-v1', 'schedule-names-v1']
                 if state['mode'].startswith('project-create'):
                     capabilities += ['project-catalog', 'initial-invocation']
                 if state['mode'] == 'models':
@@ -377,6 +391,23 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            for mode in ('schedules', 'schedules-error', 'schedules-unsupported'):
+                reset(mode)
+                nodes, _ = capture(mode, [tap(.8, 'rail-schedules')], 2.5)
+                assert any(n.get('key') == 'schedules-workspace' for n in nodes)
+                assert not state['submits']
+                if mode == 'schedules':
+                    for key in ('schedule-1', 'schedule-instruction', 'schedule-prerun', 'schedule-dispatch-error'):
+                        assert any(n.get('key') == key for n in nodes), key
+                    assert any('Full saved instruction café' in n.get('text', '') for n in nodes)
+                    assert any('America/Bogota' in n.get('text', '') for n in nodes)
+                elif mode == 'schedules-error':
+                    assert any(n.get('key') == 'schedules-error' for n in nodes)
+                else:
+                    assert not state.get('schedule_reads')
+            print('PASS: native schedule inventory preserves full instructions, timezone, targets, shell metadata and errors; unsupported bridges make no schedule requests.')
+            if '--schedules-only' in sys.argv:
+                return
             project_key = f'project:{PROJECT}'
             create = [tap(.6, 'new-conversation'), tap(.9, f'create-in-{PROJECT}')]
             reset('project-create')

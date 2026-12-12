@@ -27,6 +27,7 @@ mod live_snapshot;
 mod desktop_identity;
 mod thread_windows;
 mod project_create;
+mod schedules;
 mod upload_storage;
 mod upload_refs;
 mod later;
@@ -107,6 +108,7 @@ struct State {
     project_browser: project_browser::Browser,
     rename: rename::Rename,
     upload_storage: upload_storage::Storage,
+    schedules: schedules::Workspace,
     upload_refs: upload_refs::References,
     window_state: window_state::Store,
     later: later::Shared,
@@ -159,6 +161,7 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    s.schedules.visible = false;
     read_actions::entering(s);
     if s.thread.as_deref() == Some(id) && !s.replay_mode {
         if s.finder.active { route_history::checkpoint(s); }
@@ -363,6 +366,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= project_browser::poll(s);
     changed |= rename::poll(s, tx);
     changed |= upload_storage::poll(s);
+    changed |= schedules::poll(s, now, tx);
     changed |= upload_refs::poll(s, now, tx);
     changed |= window_state::poll(s, tx);
     changed |= later::poll(s);
@@ -426,6 +430,7 @@ fn initial() -> State {
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
         upload_storage: Default::default(),
+        schedules: Default::default(),
         upload_refs: Default::default(),
         window_state: window_state::Store::new("main".into()),
         later: later::new(demo),
@@ -458,6 +463,7 @@ fn application(detached: bool) -> App<State> {
         s.project_browser.worker.set_waker(waker.clone());
         s.rename.worker.set_waker(waker.clone());
         s.upload_storage.worker.set_waker(waker.clone());
+        s.schedules.worker.set_waker(waker.clone());
         s.upload_refs.worker.set_waker(waker.clone());
         s.commands.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());

@@ -97,7 +97,8 @@ pub fn rail(s: &State) -> El {
             s.preferences.sidebar_hidden = !s.preferences.sidebar_hidden; s.save_preferences();
         }).expanded(!s.preferences.sidebar_hidden).controls("thread-sidebar"))
         .child(col().gap(14.0).py(14.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
-            .child(icon_button(s, "rail-threads", "Threads", "MessagesSquare", !s.catch_up.visible, |s, tx| {
+            .child(icon_button(s, "rail-threads", "Threads", "MessagesSquare", !s.catch_up.visible && !s.schedules.visible, |s, tx| {
+                s.schedules.visible = false;
                 crate::catch_up::leave(s, tx);
                 s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();
             }))
@@ -105,7 +106,8 @@ pub fn rail(s: &State) -> El {
                 history_search::activate(s, tx);
             }))
             .child(crate::catch_up::trigger(s))
-            .child(icon_button(s, "discover-projects", "Discover and register projects", "Folder", false, crate::project_browser::open)))
+            .child(icon_button(s, "discover-projects", "Discover and register projects", "Folder", false, crate::project_browser::open))
+            .child(action(s, "rail-schedules", "Schedules", s.schedules.visible, crate::schedules::open)))
         .child(el().grow(1.0))
         .child(col().gap(14.0).items_center()
             .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },
