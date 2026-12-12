@@ -80,6 +80,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
+        if path.path.startswith('/api/schedules/operations/'):
+            operation_id = path.path.rsplit('/', 1)[-1]
+            state.setdefault('schedule_checks', []).append(operation_id)
+            request = state.get('schedule_operations', {}).get(operation_id)
+            if not request:
+                self.respond({'id': operation_id, 'action': 'create', 'state': 'unknown', 'updatedAt': 1})
+            else:
+                status = 'running' if state['mode'] == 'schedules-pending' else 'failed' if state['mode'] == 'schedules-failed' else 'succeeded'
+                receipt = {'id': operation_id, 'action': request['action'], 'state': status, 'updatedAt': 2}
+                if state['mode'] == 'schedules-invalid':
+                    receipt['id'] = UUID
+                if status == 'failed':
+                    receipt['error'] = 'Synthetic revision conflict; refresh required'
+                elif status == 'succeeded':
+                    receipt['result'] = {'routineId': request.get('id', 2), 'projectId': PROJECT}
+                    if request['action'] == 'run':
+                        receipt['result'].update(ran=True, threadId=A, sessionId='ses_missing' if state['mode'] == 'schedules-bad-link' else 'ses_fixture')
+                self.respond(receipt)
+            return
         if path.path == '/api/schedules':
             state['schedule_reads'] = state.get('schedule_reads', 0) + 1
             if state['mode'] == 'schedules-error':
@@ -89,7 +108,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     'kind': 'cron', 'expression': '0 12 * * 1', 'timezone': 'America/Bogota', 'nextRunAt': '2027-01-01T17:00:00Z',
                     'prompt': 'Full saved instruction café\nDo not dispatch in tests.', 'preview': 'Truncated preview', 'threadId': A,
                     'notifyOnly': False, 'agent': 'build', 'model': 'fixture/model', 'preRun': 'printf synthetic-only',
-                    'allowConcurrency': False, 'lastError': 'Synthetic previous dispatch error', 'revision': 'a' * 64, 'editable': True}],
+                    'allowConcurrency': False, 'lastError': 'Synthetic previous dispatch error', 'revision': ('b' if state.get('schedule_conflict') else 'a') * 64, 'editable': True}],
                     'checkedAt': 123, 'namesSupported': True})
             return
         if path.path == '/api/events' and state['mode'].startswith('live-'):
@@ -118,7 +137,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state['snapshots'] += 1
                 at = state['snapshots']
-            if state['mode'].startswith('project-create'):
+            if state['mode'].startswith(('project-create', 'schedules')):
                 self.respond({'health': 'connected', 'lastSuccessAt': int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
@@ -169,6 +188,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
                 if state['mode'].startswith('schedules') and state['mode'] != 'schedules-unsupported':
                     capabilities += ['schedules-v1', 'schedule-names-v1']
+                    if state['mode'] == 'schedules-no-names':
+                        capabilities.remove('schedule-names-v1')
                 if state['mode'].startswith('project-create'):
                     capabilities += ['project-catalog', 'initial-invocation']
                 if state['mode'] == 'models':
@@ -274,7 +295,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/chat/files/drafts':
+        if self.path == '/api/schedules':
+            value = json.loads(body)
+            state.setdefault('schedule_posts', []).append(value)
+            state.setdefault('schedule_operations', {})[value['requestId']] = value
+            if state['mode'] == 'schedules-failed':
+                state['schedule_conflict'] = True
+            self.respond({'error': 'Synthetic lost acknowledgement'}, 503)
+        elif self.path == '/api/chat/files/drafts':
             value = json.loads(body)
             state.setdefault('reference_calls', []).append(value)
             if state['mode'] == 'references-unavailable':
@@ -406,6 +434,80 @@ exit $p.ExitCode"""
                 else:
                     assert not state.get('schedule_reads')
             print('PASS: native schedule inventory preserves full instructions, timezone, targets, shell metadata and errors; unsupported bridges make no schedule requests.')
+            reset('schedules')
+            nodes, _ = capture('schedule-create', [tap(.7, 'rail-schedules'), tap(1.1, 'schedule-new'),
+                tap(1.4, 'schedule-edit-prompt'), typing(1.5, 'Synthetic saved schedule instruction'),
+                tap(2.4, 'schedule-editor-save'), tap(2.6, 'schedule-editor-save')], 6)
+            assert len(state.get('schedule_posts', [])) == 1, state.get('schedule_posts')
+            value = state['schedule_posts'][0]
+            assert value['action'] == 'create' and value['projectId'] == PROJECT and value['prompt'] == 'Synthetic saved schedule instruction'
+            assert not any(key in value for key in ('threadId', 'preRun', 'notifyOnly')) and not state['submits']
+            assert state.get('schedule_checks') and any('succeeded' in n.get('text', '') for n in nodes)
+            print('PASS: native Create writes one UUID operation and reconciles a lost acknowledgement; saving never dispatches a task.')
+
+            reset('schedules')
+            nodes, _ = capture('schedule-edit', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-edit'),
+                tap(1.5, 'schedule-edit-prompt'), {'t': 1.6, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}, typing(1.7, 'Changed synthetic instruction'),
+                tap(2.6, 'schedule-editor-save')], 6)
+            assert len(state.get('schedule_posts', [])) == 1, state.get('schedule_posts')
+            value = state['schedule_posts'][0]
+            assert value['action'] == 'edit' and value['revision'] == 'a' * 64 and value['changes'] == {'prompt': 'Changed synthetic instruction'}, value
+            print('PASS: native Edit emits only changed fields and the published revision, preserving timezone/destination/shell/advanced settings.')
+
+            for action in ('run', 'delete'):
+                reset('schedules')
+                nodes, _ = capture(f'schedule-{action}-cancel', [tap(.7, 'rail-schedules'), tap(1.2, f'schedule-{action}')], 2)
+                assert not state.get('schedule_posts') and any(n.get('key') == 'schedule-action-dialog' for n in nodes)
+                if action == 'run':
+                    assert any(n.get('key') == 'schedule-run-shell-warning' for n in nodes)
+                nodes, _ = capture(f'schedule-{action}-confirm', [tap(.7, 'rail-schedules'), tap(1.2, f'schedule-{action}'), tap(1.6, 'schedule-confirm-submit')], 5.5)
+                assert len(state.get('schedule_posts', [])) == 1 and state['schedule_posts'][0]['action'] == action
+                assert set(state['schedule_posts'][0]) == {'action', 'id', 'revision', 'requestId'} and not state['submits']
+            print('PASS: Run/Delete require explicit confirmation and carry revisions; Run clearly warns that the existing pre-run shell command executes.')
+
+            reset('schedules-pending')
+            nodes, schedule_root = capture('schedule-interrupted', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-run'), tap(1.6, 'schedule-confirm-submit')], 3.5, state_name='schedule-recovery')
+            assert len(state.get('schedule_posts', [])) == 1
+            journals = list((schedule_root / 'ThreadDeckRunePrototype').glob('schedule-operations-*/current.json'))
+            assert len(journals) == 1 and json.loads(journals[0].read_text())['request']['action'] == 'run'
+            state['mode'] = 'schedules'
+            nodes, _ = capture('schedule-recovered', [tap(.7, 'rail-schedules')], 3.5, state_name='schedule-recovery')
+            assert len(state['schedule_posts']) == 1 and any('succeeded' in n.get('text', '') for n in nodes)
+            nodes, _ = capture('schedule-open-receipt', [tap(.7, 'rail-schedules'), tap(1.5, 'schedule-open-thread')], 3.5, state_name='schedule-recovery')
+            assert len(state['schedule_posts']) == 1 and any(n.get('key') == f'composer-{A}' for n in nodes)
+            print('PASS: interrupted schedule operations survive native restart and reconcile with GET only, never a second POST.')
+
+            reset('schedules-pending')
+            nodes, _ = capture('schedule-cross-window-pending', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-run'), tap(1.6, 'schedule-confirm-submit')], 3.5, state_name='schedule-shared')
+            nodes, _ = capture('schedule-second-window-locked', [tap(.7, 'rail-schedules'), tap(1.5, 'schedule-new'), tap(2, 'schedule-run')], 3.5, state_name='schedule-shared')
+            assert len(state['schedule_posts']) == 1 and not any(n.get('key') in ('schedule-editor-dialog', 'schedule-action-dialog') for n in nodes)
+            print('PASS: another native window/process observes the pending operation and cannot start a second mutation.')
+
+            reset('schedules-failed')
+            nodes, rejected_root = capture('schedule-rejected', [tap(.7, 'rail-schedules'), tap(1.1, 'schedule-new'), tap(1.4, 'schedule-edit-prompt'), typing(1.5, 'Retained rejected fields café'), tap(2.4, 'schedule-editor-save')], 5.5, state_name='schedule-failed')
+            assert len(state['schedule_posts']) == 1
+            nodes, _ = capture('schedule-rejected-restored', [tap(.7, 'rail-schedules'), tap(1.5, 'schedule-restore-failed')], 3, state_name='schedule-failed')
+            assert len(state['schedule_posts']) == 1 and any(n.get('key') == 'schedule-edit-prompt' and n.get('text') == 'Retained rejected fields café' for n in nodes)
+            assert not list((rejected_root / 'ThreadDeckRunePrototype').glob('schedule-operations-*/current.json'))
+            print('PASS: rejected fields survive restart for explicit restoration without sending; failure refreshes revision inventory.')
+
+            reset('schedules-no-names')
+            nodes, _ = capture('schedule-unsupported-names', [tap(.7, 'rail-schedules'), tap(1.1, 'schedule-new')], 2.5)
+            assert not any(n.get('key') == 'schedule-edit-name' for n in nodes) and not state.get('schedule_posts')
+            nodes, _ = capture('schedule-unsaved-close-guard', [tap(.7, 'rail-schedules'), tap(1.1, 'schedule-new'), tap(1.4, 'schedule-edit-prompt'), typing(1.5, 'Preserve unsaved schedule fields'), tap(2.3, 'rune-caption-close')], 3)
+            assert any(n.get('key') == 'schedule-edit-prompt' and n.get('text') == 'Preserve unsaved schedule fields' for n in nodes) and not state.get('schedule_posts')
+            assert any(n.get('key') == 'schedule-editor-error' for n in nodes)
+            reset('schedules-invalid')
+            nodes, _ = capture('schedule-invalid-receipt', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-run'), tap(1.6, 'schedule-confirm-submit'), tap(4, 'schedule-new')], 5.5)
+            assert len(state.get('schedule_posts', [])) == 1 and any(n.get('key') == 'schedule-operation-error' for n in nodes)
+            assert not any(n.get('key') == 'schedule-editor-dialog' for n in nodes)
+            reset('schedules-bad-link')
+            nodes, _ = capture('schedule-invalid-link', [tap(.7, 'rail-schedules'), tap(1.2, 'schedule-run'), tap(1.6, 'schedule-confirm-submit'), tap(4, 'schedule-open-thread')], 5.5)
+            assert len(state.get('schedule_posts', [])) == 1 and any(n.get('key') == 'schedules-workspace' for n in nodes)
+            assert any('not yet confirmed in fresh project inventory' in n.get('text', '') for n in nodes)
+            print('PASS: unsupported name edits are omitted, mismatched receipts stay locked, and unverified receipt threads never navigate.')
+            for name in ('schedules', 'schedule-unsupported-names', 'schedule-run-cancel', 'schedule-rejected-restored'):
+                shutil.copy2(root / name / 'screen.png', Path('/tmp/opencode') / f'{name}-verified.png')
             if '--schedules-only' in sys.argv:
                 return
             project_key = f'project:{PROJECT}'

@@ -53,8 +53,33 @@ Evidence: `server/schedules.ts`, `shared/schedules.ts`.
   The schedules-v1 gate prevents even GET on unsupported bridges. Native D3D12
   synthetic checks cover successful listing, unavailable and unsupported bridges;
   hidden conversations do not acquire read receipts or suppress notifications.
-- **Remaining**: create/edit/run/delete and a durable operation journal, including
-  confirmation for Run/Delete and revision-conflict handling.
+- Native create/edit/run/delete now use UUID operation receipts. A private,
+  backend-port-scoped journal (`schedule-operations-<port>/current.json`) stores
+  the full request durably before the sole POST. OS file locks prevent competing
+  windows/processes claiming another mutation. Reopening only reconciles with
+  GET; unknown, malformed or unavailable results retain the payload and lock.
+  Final receipts cannot regress. Explicit unknown-result dismissal warns that it
+  does not cancel anything and requires inspecting schedules/Discord first.
+- Names require both schedule-names-v1 and namesSupported. Edit sends only changed
+  supported fields and the original published revision. Unchanged expressions
+  preserve timezone; changing one resets UTC. Thread/notification destinations,
+  pre-run commands and advanced settings are never rewritten. Revision rejection
+  refreshes inventory and retains fields. Failed create/edit fields survive
+  restart for explicit restoration, never automatic retry or revision rebasing.
+- Run/Delete have focused native confirmation dialogs. Run explicitly warns about
+  shell pre-run execution, one-time consumption/cron advancement and dispatch not
+  being AI completion. Open thread requires an exact receipt session/thread match
+  in a fresh connected registered-project inventory; no synthetic conversation.
+- Verification: 86 Rust client tests + adapter test; Windows cross-build; complete
+  native synthetic regression on RTX/D3D12 (including lost acknowledgement,
+  restart recovery, second-window locking, invalid receipts, failed-field restore,
+  name gates and verified/unverified receipt navigation). Unsaved schedule editors
+  defer window close/quit until explicit discard; submitted fields are journaled.
+  All schedule mutations in tests target the isolated fixture, never real routines.
+- **Remaining polish/acceptance**: locale-friendly next-run/local-time rendering
+  (current UI preserves exact backend timestamp + stored timezone), cron presets,
+  grouped schedule sidebar and broader narrow/light/focus/platform comparisons.
+  These are not a claim of complete visual or human acceptance parity.
 
 ## Proposals
 

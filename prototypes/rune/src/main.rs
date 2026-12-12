@@ -28,6 +28,9 @@ mod desktop_identity;
 mod thread_windows;
 mod project_create;
 mod schedules;
+mod operation_journal;
+mod schedule_operations;
+mod schedule_editor;
 mod upload_storage;
 mod upload_refs;
 mod later;
@@ -430,7 +433,7 @@ fn initial() -> State {
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
         upload_storage: Default::default(),
-        schedules: Default::default(),
+        schedules: schedules::Workspace::new(port),
         upload_refs: Default::default(),
         window_state: window_state::Store::new("main".into()),
         later: later::new(demo),
@@ -464,6 +467,8 @@ fn application(detached: bool) -> App<State> {
         s.rename.worker.set_waker(waker.clone());
         s.upload_storage.worker.set_waker(waker.clone());
         s.schedules.worker.set_waker(waker.clone());
+        s.schedules.ops.worker.set_waker(waker.clone());
+        s.schedules.ops.link.set_waker(waker.clone());
         s.upload_refs.worker.set_waker(waker.clone());
         s.commands.worker.set_waker(waker.clone());
         s.composer.uploads.set_waker(waker.clone());
@@ -484,9 +489,9 @@ fn application(detached: bool) -> App<State> {
         .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s); } })
         .on_visibility(|s, visible, _| s.window_visible = visible)
         .on_placement(window_state::observe)
-        .on_close_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
+        .on_close_request(|s, tx| if schedule_editor::can_close(s, tx) && draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
         .on_close(|s, _| desktop::closed(s))
-        .on_quit_request(|s, _| if draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
+        .on_quit_request(|s, tx| if schedule_editor::can_close(s, tx) && draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); rune::QuitResponse::Quit } else { rune::QuitResponse::Defer });
     let app = if window_chrome::enabled() { app.titlebar(rune::Titlebar::new(window_chrome::HEIGHT)) } else { app };
     let handle = app.handle();
     app.on_ready(move |window| {

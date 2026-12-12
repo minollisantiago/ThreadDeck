@@ -26,6 +26,7 @@ impl Shell {
         icon!("Pin");
         icon!("AppWindow");
         icon!("ArrowLeft"); icon!("ArrowRight"); icon!("Folder"); icon!("Pencil");
+        icon!("Clock3");
         self.cache = Some(cache);
     }
 }
@@ -59,7 +60,8 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
-    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project { return false; }
+    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() { return false; }
+    if s.schedules.visible { return false; }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && event.mods.shift && !event.mods.alt
         && (matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("n")) || matches!(event.key, rune::Key::Command('n'))) {
         crate::project_create::current(s, tx); return true;
@@ -107,7 +109,7 @@ pub fn rail(s: &State) -> El {
             }))
             .child(crate::catch_up::trigger(s))
             .child(icon_button(s, "discover-projects", "Discover and register projects", "Folder", false, crate::project_browser::open))
-            .child(action(s, "rail-schedules", "Schedules", s.schedules.visible, crate::schedules::open)))
+            .child(icon_button(s, "rail-schedules", "Schedules", "Clock3", s.schedules.visible, crate::schedules::open)))
         .child(el().grow(1.0))
         .child(col().gap(14.0).items_center()
             .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },
