@@ -161,7 +161,16 @@ fn run(weak: Weak<Transport>) {
     #[test] fn chunked_stream_preserves_the_last_snapshot_before_the_terminal_chunk() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap(); let mut request = [0;1024]; socket.read(&mut request).unwrap();
+            let (mut socket, _) = listener.accept().unwrap();
+            socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+            // Stream::open formats the request with multiple writes. A single
+            // read can leave inbound bytes unread; closing then sends TCP RST
+            // and discards the fixture response instead of testing the decoder.
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0]; socket.read_exact(&mut byte).unwrap(); request.push(byte[0]);
+                assert!(request.len() <= 4096, "Fixture request headers too large");
+            }
             let event = "event: snapshot\r\ndata: {\"projects\":[]}\r\n\r\n";
             let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{:x};extension=yes\r\n{event}\r\n0\r\n\r\n",event.len());
             for part in response.as_bytes().chunks(3) { socket.write_all(part).unwrap(); }
