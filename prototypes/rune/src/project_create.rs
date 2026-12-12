@@ -9,6 +9,7 @@ pub fn open(s: &mut State, id: &str, tx: &mut Tx) {
     s.choosing_project = false;
     s.schedules.visible = false;
     s.proposals.visible = false;
+    s.plugins.visible = false;
     crate::route_history::checkpoint(s); crate::reading::leave(s, tx);
     let key = format!("project:{id}");
     if !s.composer.drafts.contains_key(&key) { let draft = s.draft_store.load(&key); s.composer.drafts.insert(key.clone(), draft); }
@@ -46,7 +47,7 @@ pub fn current(s: &mut State, tx: &mut Tx) {
     if let Some(id) = id { open(s, &id, tx); }
 }
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    if s.proposals.visible || s.schedules.visible || s.choosing_project || s.project_browser.open || s.rename.open || s.preview.open || s.shell.popup.is_some() || s.replay_mode { return false; }
+    if s.plugins.visible || s.proposals.visible || s.schedules.visible || s.choosing_project || s.project_browser.open || s.rename.open || s.preview.open || s.shell.popup.is_some() || s.replay_mode { return false; }
     let Some(key) = s.project_draft.as_ref() else { return false; };
     let Some(item) = s.composer.outgoing.iter().find(|o| &o.thread == key && o.state == "submitted").cloned() else { return false; };
     let (Some(thread), Some(session)) = (item.created_thread.clone(), item.created_session.clone()) else { return false; };

@@ -54,6 +54,7 @@ fn close(s: &mut State) {
 pub fn can_close(s: &mut State, tx: &mut Tx) -> bool {
     if s.proposals.actions.launch_editor.is_none() || durable(s) { return true; }
     s.proposals.visible = true; s.schedules.visible = false;
+    s.plugins.visible = false;
     s.proposals.actions.launch_editor.as_mut().unwrap().error = Some("Close/discard this reviewed launch editor explicitly before closing the window. Unsaved prompt and approach are retained here.".into());
     tx.focus("proposal-launch-close", true); false
 }

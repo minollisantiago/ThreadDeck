@@ -42,7 +42,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if let Some(index) = index {
         let id = s.messages[transcript::group_start(&s.messages, index)].id.clone();
         s.unread.target = Some(id.clone());
-        if s.unread.resume && !s.navigation.active && s.navigation.target.is_none() && !s.proposals.visible && !s.schedules.visible && !s.catch_up.visible && !s.composer.expanded {
+        if s.unread.resume && !s.navigation.active && s.navigation.target.is_none() && !s.plugins.visible && !s.proposals.visible && !s.schedules.visible && !s.catch_up.visible && !s.composer.expanded {
             s.away = true; tx.scroll_into_view(id);
         }
         s.unread.baseline = None; s.unread.read_at = None; s.unread.resume = false;

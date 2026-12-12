@@ -98,6 +98,7 @@ pub fn refresh(s: &mut State) {
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
     crate::reading::leave(s, tx); s.schedules.visible = false; s.proposals.visible = true;
+    s.plugins.visible = false;
     refresh(s); tx.focus("proposals-refresh", true);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {

@@ -97,6 +97,7 @@ pub fn can_close(s: &mut State, tx: &mut Tx) -> bool {
     let durable = editor.submitted && editor.operation_id.as_deref().is_some_and(|id| s.schedules.ops.record.as_ref().is_some_and(|r| r.request["requestId"].as_str() == Some(id)));
     if durable { return true; }
     s.schedules.visible = true;
+    s.plugins.visible = false;
     editor.error = Some("Close/discard this editor explicitly before closing the window. Fields are retained here. If submission started, check its durable operation status before trying again.".into());
     tx.focus("schedule-editor-close", true); false
 }

@@ -36,6 +36,7 @@ mod proposal_actions;
 mod proposal_launch;
 mod proposal_delivery;
 mod proposal_resolution;
+mod plugins;
 mod upload_storage;
 mod upload_refs;
 mod later;
@@ -118,6 +119,7 @@ struct State {
     upload_storage: upload_storage::Storage,
     schedules: schedules::Workspace,
     proposals: proposals::Workspace,
+    plugins: plugins::Workspace,
     upload_refs: upload_refs::References,
     window_state: window_state::Store,
     later: later::Shared,
@@ -172,6 +174,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
     s.schedules.visible = false;
     s.proposals.visible = false;
+    s.plugins.visible = false;
     read_actions::entering(s);
     if s.thread.as_deref() == Some(id) && !s.replay_mode {
         if s.finder.active { route_history::checkpoint(s); }
@@ -378,6 +381,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= upload_storage::poll(s);
     changed |= schedules::poll(s, now, tx);
     changed |= proposals::poll(s, now, tx);
+    changed |= plugins::poll(s, now);
     changed |= upload_refs::poll(s, now, tx);
     changed |= window_state::poll(s, tx);
     changed |= later::poll(s);
@@ -443,6 +447,7 @@ fn initial() -> State {
         upload_storage: Default::default(),
         schedules: schedules::Workspace::new(port),
         proposals: proposals::Workspace::new(port),
+        plugins: plugins::Workspace::new(port),
         upload_refs: Default::default(),
         window_state: window_state::Store::new("main".into()),
         later: later::new(demo),

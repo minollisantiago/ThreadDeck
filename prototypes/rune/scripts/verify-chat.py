@@ -93,6 +93,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
+        if path.path == '/api/plugins':
+            state['plugin_reads'] = state.get('plugin_reads', 0) + 1
+            if state['mode'] == 'plugins-error':
+                self.respond({'error': 'Synthetic plugin settings outage'}, 503)
+            else:
+                p = {'id': 'calendar', 'enabled': state.get('plugin_enabled', state['mode'] == 'plugins-enabled'),
+                    'available': state['mode'] != 'plugins-unavailable', 'reason': 'Synthetic WeekTrace setup required' if state['mode'] == 'plugins-unavailable' else None,
+                    'timezone': 'America/Bogota'}
+                self.respond({'plugins': [p, p] if state['mode'] == 'plugins-invalid' else [p]})
+            return
         if path.path == '/api/proposals':
             state['proposal_reads'] = state.get('proposal_reads', 0) + 1
             if state['mode'] == 'proposals-error':
@@ -327,7 +337,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/api/proposals':
+        if self.path == '/api/plugins':
+            value = json.loads(body)
+            assert set(value) == {'id', 'enabled'} and value['id'] == 'calendar' and type(value['enabled']) is bool
+            journal = state['draft_path'].parents[1] / f'plugin-settings-{self.server.server_port}/current.json'
+            retained = json.loads(journal.read_text())
+            assert retained['request']['payload'] == value, 'Plugin setting must be durable before POST'
+            state.setdefault('plugin_posts', []).append(value)
+            if state['mode'] not in ('plugins-rejected', 'plugins-bad-ack'):
+                state['plugin_enabled'] = value['enabled']
+            if state['mode'] in ('plugins-lost', 'plugins-rejected'):
+                self.respond({'error': 'Synthetic lost or rejected setting acknowledgement'}, 503)
+            else:
+                self.respond({'plugins': [{'id': 'calendar', 'enabled': not value['enabled'] if state['mode'] == 'plugins-bad-ack' else value['enabled'],
+                    'available': True, 'reason': None, 'timezone': 'America/Bogota'}]})
+        elif self.path == '/api/proposals':
             value = json.loads(body)
             if value['action'] == 'resolve':
                 assert set(value) == {'action', 'id', 'requestId', 'checked'} and value['checked'] is True
@@ -537,6 +561,42 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--schedules-only' not in sys.argv and '--proposals-only' not in sys.argv:
+                for mode in ('plugins', 'plugins-enabled', 'plugins-unavailable', 'plugins-error', 'plugins-invalid'):
+                    reset(mode)
+                    nodes, _ = capture(mode, [tap(.7, 'rail-plugins')], 3)
+                    assert any(n.get('key') == 'plugins-workspace' for n in nodes)
+                    assert not state.get('plugin_posts') and not state['submits']
+                    if mode in ('plugins-error', 'plugins-invalid'):
+                        assert any(n.get('key') == 'plugins-error' for n in nodes)
+                    else:
+                        assert any(n.get('key') == 'plugin-calendar-state' for n in nodes)
+                        assert any('America/Bogota' in n.get('text', '') for n in nodes)
+                    if mode == 'plugins-unavailable':
+                        assert any(n.get('key') == 'plugin-calendar-reason' for n in nodes)
+                        assert any(n.get('key') == 'plugin-calendar-setup' for n in nodes)
+                for mode in ('plugins', 'plugins-enabled', 'plugins-lost', 'plugins-rejected', 'plugins-bad-ack'):
+                    reset(mode)
+                    nodes, saved = capture(f'{mode}-setting', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-toggle'), tap(1.8, 'plugin-setting-confirm')], 4.5, state_name=mode)
+                    assert state.get('plugin_posts') == [{'id': 'calendar', 'enabled': mode != 'plugins-enabled'}], (mode, state.get('plugin_posts'))
+                    journal = saved / f'ThreadDeckRunePrototype/plugin-settings-{server.server_port}/current.json'
+                    record = json.loads(journal.read_text())
+                    expected = 'unknown' if mode in ('plugins-rejected', 'plugins-bad-ack') else 'succeeded'
+                    assert record['receipt']['state'] == expected, (mode, record)
+                    nodes, _ = capture(f'{mode}-setting-restart', [tap(.7, 'rail-plugins')], 3, state_name=mode)
+                    assert len(state['plugin_posts']) == 1 and not state['submits']
+                    assert any(n.get('key') == 'plugin-operation-context' for n in nodes)
+                    assert json.loads(journal.read_text())['receipt']['state'] == expected
+                reset('plugins')
+                nodes, _ = capture('plugin-review-cancel', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-toggle'), tap(1.8, 'plugin-setting-cancel')], 3)
+                assert not state.get('plugin_posts') and not any(n.get('key') == 'plugin-setting-warning' for n in nodes)
+                nodes, _ = capture('plugin-return', [tap(.7, 'rail-plugins'), tap(1.3, 'plugins-close')], 3)
+                assert not any(n.get('key') == 'plugins-workspace' for n in nodes)
+                assert any(n.get('key') == 'conversation-pane' for n in nodes)
+                assert not state.get('plugin_posts') and not state['submits']
+                print('PASS: native first-party plugin settings preserve availability/reason/timezone, review strict durable enable/disable once, retain saved-report warnings, recover settings read-only across restart and never activate plugin operations or agent prompts.')
+                if '--plugins-only' in sys.argv:
+                    return
             if '--schedules-only' not in sys.argv:
                 for mode in ('proposals', 'proposals-guarded', 'proposals-error', 'proposals-invalid'):
                     reset(mode)

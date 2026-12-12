@@ -211,8 +211,28 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
 - Current first-party contribution is Calendar, backed by WeekTrace retained
   activity/Git evidence. Disabled plugins retain saved reports. Availability
   errors must remain visible. This host is not a third-party code sandbox.
-- **Remaining**: native plugin settings and the Calendar exploration/report
-  surface. No placeholder Calendar control or arbitrary plugin-code execution.
+- Native Plugins workspace now lists the published first-party Calendar definition,
+  enabled/available state, setup reason and exact backend timezone. Unknown/duplicate
+  plugin IDs and malformed metadata disable changes. WeekTrace setup opens only on
+  explicit OS-browser activation; listing never executes plugin operations or loads
+  an embedded/runtime extension. No invented capability gate or third-party loader.
+- Enable/disable has an explicit lifecycle review (disabling stops collection and
+  retains saved reports). A port-scoped private `plugin-settings` journal durably
+  claims the strict `{id:calendar,enabled:<boolean>}` payload before one POST; its
+  local UUID never enters the backend payload. A fresh settings read checks the
+  reviewed previous value before claim, without pretending the backend has CAS.
+  Lost/rejected/mismatched replies retain context and errors; recovery only GETs.
+  Exact desired setting observation can acknowledge recovery, not plugin execution,
+  collection completion or report generation. No automatic POST/retry on restart.
+  Uncertain local dismissal warns to inspect settings/other clients and does not
+  undo anything. Hidden conversations do not gain read receipts or suppress alerts.
+- Verified: 106 Rust client tests + adapter, Windows build, targeted native Plugins
+  fixtures and complete RTX/D3D12 synthetic regression. Tests cover available and
+  unavailable settings, reasons/timezones, malformed metadata, reviewed enable and
+  disable, cancel, durable-before-POST, lost/rejected/mismatched acknowledgements,
+  restart and return navigation. No real plugin settings or operations were changed.
+- **Remaining**: Calendar exploration/report surface. No placeholder Calendar
+  control or arbitrary plugin-code execution is shipped as a substitute.
 
 ## Settings and platform integration
 

@@ -149,6 +149,7 @@ pub fn can_close(s: &mut State, tx: &mut Tx) -> bool {
     let a = &mut s.proposals.actions; let Some(e) = &mut a.editor else { return true; };
     if e.submitted && e.operation_id.as_deref().is_some_and(|id| a.record.as_ref().is_some_and(|r| r.request["requestId"].as_str() == Some(id))) { return true; }
     s.proposals.visible = true; s.schedules.visible = false;
+    s.plugins.visible = false;
     e.error = Some("Close/discard this editor explicitly before closing the window. Your fields are retained here.".into()); tx.focus("proposal-editor-close", true); false
 }
 fn dismiss(s: &mut State) {
