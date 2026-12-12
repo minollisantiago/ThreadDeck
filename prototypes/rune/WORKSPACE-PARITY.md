@@ -231,8 +231,27 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
   unavailable settings, reasons/timezones, malformed metadata, reviewed enable and
   disable, cancel, durable-before-POST, lost/rejected/mismatched acknowledgements,
   restart and return navigation. No real plugin settings or operations were changed.
-- **Remaining**: Calendar exploration/report surface. No placeholder Calendar
-  control or arbitrary plugin-code execution is shipped as a substitute.
+- Native Calendar now has a real nested Plugins workspace for cached exploration
+  and exact saved report UUID/link loading. Only the published strict `read` and
+  `saved` POSTs are used; neither requests collection. Date/range/IANA-zone and
+  reporting-directory controls, previous/next/current Sunday weeks, report-project
+  display filters, grouped daily activity, full first-request/outcome/commit details,
+  usage/coverage and preserved full JSON evidence are available. Invalid dates,
+  mismatched saved IDs/ranges/zones, duplicate sessions/projects and dangling blocks
+  are rejected. Missing evidence stays unavailable, not zero or failed work.
+- Recorded conversation navigation re-reads a fresh connected registered inventory
+  and requires a unique exact session/thread (and recorded guild when present).
+  No directory-only conversation is synthesized. Late results cannot steal another
+  workspace/detail selection. Native modal focus/return and acknowledged snapshot
+  link copy are included; links open the existing web client's exact local snapshot.
+- Verified: 110 client Rust tests + adapter, Windows build and targeted native
+  RTX/D3D12 fixtures for cached/saved reads, invalid/empty/error reports, retained
+  activity details, exact and unavailable session navigation, and return to Plugins.
+  No real plugin or report operations were run. The full native regression reached
+  67 passing groups before the 25-minute runner timeout; it was not a full green run.
+- **Remaining**: explicitly reviewed collection/refresh and recovery, a graphical
+  week grid and structured summary visual parity (complete retained evidence is
+  currently inspectable as JSON). Human visual/platform acceptance remains open.
 
 ## Settings and platform integration
 

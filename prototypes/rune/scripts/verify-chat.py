@@ -15,6 +15,8 @@ import threading
 import time
 import urllib.parse
 import sys
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent.parent
 PS = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
@@ -50,6 +52,23 @@ def proposal_fixture(status='inbox'):
             'status': status, 'createdAt': 1000, 'reviewedAt': 2000, 'updatedAt': 3000,
             'snoozedUntil': 1893456000000 if status == 'snoozed' else None, 'decisionReason': 'Synthetic decision note',
             'session': None, 'launch': None}
+
+
+def calendar_fixture(request):
+    start = datetime.fromisoformat(request['from']).replace(tzinfo=ZoneInfo(request['timezone']))
+    end = datetime.fromisoformat(request['to']).replace(tzinfo=ZoneInfo(request['timezone']))
+    dates = [int((start + timedelta(days=i)).timestamp() * 1000) for i in range((end - start).days + 1)]
+    return {'id': UUID, 'generatedAt': int(time.time() * 1000), 'request': request, 'data': {
+        'week': request['from'], 'timezone': request['timezone'], 'hours': 1, 'daily': [1] + [0] * (len(dates) - 1), 'dates': dates,
+        'projects': [{'name': 'Calendar café', 'directory': '/fixture', 'color': '#abcdef', 'hours': 1, 'sessions': 1}],
+        'sessions': [{'id': 'ses_fixture', 'title': 'Recorded calendar café', 'directory': '/fixture', 'project': 'Calendar café',
+            'guild': '', 'thread': A, 'models': ['synthetic/model'], 'prompt': 'Retained first request', 'outcome': 'Evidence only, not a completion audit',
+            'status': 'Final response', 'color': '#abcdef', 'estimatedHours': 1, 'commits': [], 'possible': []}],
+        'blocks': [{'session': 'ses_fixture', 'day': 0, 'start': dates[0] + 8 * 3600000, 'end': dates[0] + 9 * 3600000,
+            'minute': 480, 'duration': 60, 'lane': 0, 'lanes': 1}],
+        'notes': ['Synthetic coverage limitation'], 'method': 'Retained evidence only',
+        'summary': {'lines': ['Native calendar summary'], 'followups': []},
+        'repositoryActivity': [{'directory': '/fixture', 'days': [{'available': False, 'commits': 0} for _ in dates]}]}}
 
 
 def transcript_messages():
@@ -98,7 +117,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if state['mode'] == 'plugins-error':
                 self.respond({'error': 'Synthetic plugin settings outage'}, 503)
             else:
-                p = {'id': 'calendar', 'enabled': state.get('plugin_enabled', state['mode'] == 'plugins-enabled'),
+                p = {'id': 'calendar', 'enabled': state.get('plugin_enabled', state['mode'] == 'plugins-enabled' or state['mode'].startswith('calendar')),
                     'available': state['mode'] != 'plugins-unavailable', 'reason': 'Synthetic WeekTrace setup required' if state['mode'] == 'plugins-unavailable' else None,
                     'timezone': 'America/Bogota'}
                 self.respond({'plugins': [p, p] if state['mode'] == 'plugins-invalid' else [p]})
@@ -179,7 +198,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state['snapshots'] += 1
                 at = state['snapshots']
-            if state['mode'].startswith(('project-create', 'schedules', 'proposals')):
+            if state['mode'].startswith(('project-create', 'schedules', 'proposals', 'calendar')):
                 self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] in ('proposals-stale', 'proposals-launch-stale', 'proposals-resolve-stale') and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
@@ -337,6 +356,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path.startswith('/api/plugins/calendar/'):
+            operation = self.path.rsplit('/', 1)[1]
+            value = json.loads(body)
+            state.setdefault('calendar_calls', []).append((operation, value))
+            assert operation in ('read', 'saved'), 'Cached exploration must never start collection'
+            if operation == 'saved':
+                assert value == {'id': UUID}
+                report = calendar_fixture({'from': '2026-12-06', 'to': '2026-12-06', 'timezone': 'America/Bogota', 'projects': []})
+            else:
+                assert set(value) == {'from', 'to', 'timezone', 'projects'}
+                report = calendar_fixture(value)
+            if state['mode'] == 'calendar-error':
+                self.respond({'error': 'Synthetic Calendar unavailable'}, 503)
+            else:
+                if state['mode'] == 'calendar-invalid':
+                    report['data']['blocks'][0]['session'] = 'unknown-session'
+                if state['mode'] == 'calendar-missing-session':
+                    report['data']['sessions'][0]['id'] = 'ses_missing'
+                    report['data']['blocks'][0]['session'] = 'ses_missing'
+                self.respond({'report': None if state['mode'] == 'calendar-empty' else report, 'refreshing': False, 'error': None})
+            return
         if self.path == '/api/plugins':
             value = json.loads(body)
             assert set(value) == {'id', 'enabled'} and value['id'] == 'calendar' and type(value['enabled']) is bool
@@ -561,6 +601,34 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--schedules-only' not in sys.argv and '--proposals-only' not in sys.argv and '--plugins-only' not in sys.argv:
+                for mode in ('calendar', 'calendar-empty', 'calendar-error', 'calendar-invalid'):
+                    reset(mode)
+                    nodes, _ = capture(mode, [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open')], 3.5)
+                    assert any(n.get('key') == 'calendar-workspace' for n in nodes), mode
+                    assert state.get('calendar_calls') and all(op == 'read' for op, _ in state['calendar_calls'])
+                    assert not state.get('plugin_posts') and not state['submits']
+                    assert any(n.get('key') == ('calendar-error' if mode in ('calendar-error', 'calendar-invalid') else 'calendar-empty' if mode == 'calendar-empty' else 'calendar-report') for n in nodes), mode
+                reset('calendar')
+                nodes, _ = capture('calendar-saved', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-saved-id'),
+                    {'t': 2.2, 'type': 'type', 'text': UUID, 'every': .08}, tap(5.5, 'calendar-saved-open')], 7)
+                assert any(op == 'saved' and value == {'id': UUID} for op, value in state['calendar_calls']), state.get('calendar_calls')
+                assert any('Saved snapshot' in n.get('text', '') for n in nodes)
+                for mode in ('calendar', 'calendar-missing-session'):
+                    reset(mode)
+                    nodes, _ = capture(f'{mode}-detail', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'),
+                        {'t': 2, 'type': 'wheel', 'key': 'calendar-body', 'dy': 470}, tap(2.7, 'calendar-block-0')], 4)
+                    assert any(n.get('key') == 'calendar-detail-evidence' for n in nodes), mode
+                    nodes, _ = capture(f'{mode}-navigate', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'),
+                        {'t': 2, 'type': 'wheel', 'key': 'calendar-body', 'dy': 470}, tap(2.7, 'calendar-block-0'), tap(3.4, 'calendar-open-session')], 5)
+                    assert any(n.get('key') == ('conversation-pane' if mode == 'calendar' else 'calendar-detail-error') for n in nodes), mode
+                    assert not state['submits'] and not state.get('plugin_posts')
+                reset('calendar')
+                nodes, _ = capture('calendar-return', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-close')], 3)
+                assert any(n.get('key') == 'plugins-workspace' for n in nodes)
+                print('PASS: native Calendar cache/saved POST contracts, exact range/timezone evidence, honest empty/error states, activity details and fresh exact session navigation without collection or prompts.')
+                if '--calendar-only' in sys.argv:
+                    return
             if '--schedules-only' not in sys.argv and '--proposals-only' not in sys.argv:
                 for mode in ('plugins', 'plugins-enabled', 'plugins-unavailable', 'plugins-error', 'plugins-invalid'):
                     reset(mode)

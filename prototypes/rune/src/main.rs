@@ -37,6 +37,7 @@ mod proposal_launch;
 mod proposal_delivery;
 mod proposal_resolution;
 mod plugins;
+mod calendar;
 mod upload_storage;
 mod upload_refs;
 mod later;
@@ -382,6 +383,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= schedules::poll(s, now, tx);
     changed |= proposals::poll(s, now, tx);
     changed |= plugins::poll(s, now);
+    changed |= calendar::poll(s, now, tx);
     changed |= upload_refs::poll(s, now, tx);
     changed |= window_state::poll(s, tx);
     changed |= later::poll(s);

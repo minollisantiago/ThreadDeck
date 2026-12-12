@@ -16,12 +16,13 @@ pub fn decode(value: Value) -> Result<Inventory, String> {
 }
 struct Outcome { data: Option<Inventory>, record: Option<Record> }
 pub struct Workspace {
+    pub calendar_view: crate::calendar::Workspace,
     pub visible: bool, pub data: Option<Inventory>, worker: Latest<Result<Outcome, String>>,
     journal: Journal, record: Option<Record>, busy: bool, ready: bool, error: Option<String>,
     review: Option<bool>, dismiss_checked: bool, next_check: f64, fresh: Option<std::time::Instant>,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), journal: Journal::new("plugin-settings", port), record: None, busy: false, ready: false, error: None, review: None, dismiss_checked: false, next_check: 0.0, fresh: None } }
+    pub fn new(port: u16) -> Self { Self { calendar_view: crate::calendar::Workspace::new(), visible: false, data: None, worker: Latest::default(), journal: Journal::new("plugin-settings", port), record: None, busy: false, ready: false, error: None, review: None, dismiss_checked: false, next_check: 0.0, fresh: None } }
     pub fn calendar(&self) -> Option<&Plugin> { self.data.as_ref()?.plugins.iter().find(|p| p.id == "calendar") }
     fn writable(&self) -> bool { self.ready && !self.busy && self.error.is_none() && self.record.is_none() && self.fresh.is_some_and(|at| at.elapsed().as_secs() < 30) && self.calendar().is_some() }
 }
@@ -54,6 +55,7 @@ pub fn refresh(s: &mut State) {
     let j = s.plugins.journal.clone(); s.plugins.worker.request((s.port, j), |(port, j)| read(port, &j, true));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    s.plugins.calendar_view.visible = false;
     crate::reading::leave(s, tx); s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = true;
     refresh(s); tx.focus("plugins-refresh", true);
 }
@@ -103,6 +105,7 @@ fn dismiss(s: &mut State) {
     match request_id(&r.request).and_then(|id| w.journal.dismiss(id)) { Ok(()) => { w.record = None; w.error = None; w.dismiss_checked = false; }, Err(e) => w.error = Some(e) }
 }
 pub fn view(s: &State) -> El {
+    if s.plugins.calendar_view.visible { return crate::calendar::view(s); }
     let w = &s.plugins; let t = s.preferences.theme();
     let mut body = col().w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default())
         .child(crate::proposals::copy(s, "OPTIONAL TOOLS").color(t.subtle))
@@ -125,6 +128,7 @@ pub fn view(s: &State) -> El {
         .child(crate::proposals::copy(s, "Explore recorded agent activity with the WeekTrace engine. No agent or model call is required."))
         .child(crate::proposals::copy(s, "Access: retained activity and Git evidence · opens conversations"));
     if let Some(p) = w.calendar() {
+        if p.enabled && p.available { card = card.child(button(s, "plugin-calendar-open", "Open Calendar", crate::calendar::open)); }
         card = card.child(crate::proposals::copy(s, format!("{} · {}\nTimezone: {}", if p.enabled { "Enabled" } else { "Disabled" }, if p.available { "Available" } else { "Unavailable" }, p.timezone)).key("plugin-calendar-state"))
             .child(button(s, "plugin-calendar-toggle", if p.enabled { "Review disabling Calendar…" } else { "Review enabling Calendar…" }, |s, _| begin(s)).checked(p.enabled).disabled(!w.writable() || w.review.is_some()));
         if let Some(reason) = &p.reason { card = card.child(crate::proposals::copy(s, reason).key("plugin-calendar-reason").role("status"))
