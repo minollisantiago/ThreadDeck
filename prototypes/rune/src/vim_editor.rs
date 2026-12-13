@@ -247,7 +247,17 @@ impl Editor {
                 self.buffer.editor_command(&EditorAction::History(HistoryAction::Checkpoint), &ctx, &mut self.store).map_err(|e| e.to_string())?;
             }
         }
-        self.buffer.set_leader(self.group, cursor(&edit.text, edit.focus));
+        let carets = edit.carets();
+        if self.mode() == VimMode::Insert && carets.iter().all(|caret| caret.anchor == caret.focus) {
+            // Native paste can update all block-Insert carets; native clicking can
+            // also collapse or replace that group without changing any text.
+            // set_leader alone either loses imported followers after a text diff
+            // or leaves stale followers behind after a pointer collapse.
+            let location = |caret: &Caret| CursorState::Location(cursor(&edit.text, caret.focus));
+            self.buffer.set_group(self.group, CursorGroup::new(location(&carets[0]), carets[1..].iter().map(location).collect()));
+        } else {
+            self.buffer.set_leader(self.group, cursor(&edit.text, edit.focus));
+        }
         Ok(())
     }
     pub fn key(&mut self, key: TerminalKey, edit: &mut TextEdit) {
@@ -617,6 +627,30 @@ impl Editor {
             assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "one\n");
         }
         run(&mut editor, &mut edit, ":2y \"b\nG\"bp"); assert!(edit.text.ends_with("three\ncafé"));
+    }
+    #[test] fn native_multicaret_paste_preserves_insert_followers_for_the_next_engine_key() {
+        let mut edit = TextEdit::new("abcd\nefgh\nijkl"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        block(&mut editor, &mut edit); run(&mut editor, &mut edit, "jjI");
+        edit.insert("尾"); // The actual native multicaret paste mutation.
+        run(&mut editor, &mut edit, "!\u{1b}");
+        assert_eq!(edit.text, "尾!abcd\n尾!efgh\n尾!ijkl");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "abcd\nefgh\nijkl");
+    }
+    #[test] fn native_pointer_collapse_discards_stale_insert_followers_before_typing() {
+        let mut edit = TextEdit::new("abcd\nefgh\nijkl"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        block(&mut editor, &mut edit); run(&mut editor, &mut edit, "jjI");
+        edit.set_caret(6);
+        run(&mut editor, &mut edit, "!");
+        assert_eq!(edit.text, "abcd\ne!fgh\nijkl"); assert_eq!(edit.carets().len(), 1);
+    }
+    #[test] fn native_insert_caret_groups_are_imported_in_full_with_unicode_byte_mapping() {
+        let mut edit = TextEdit::new("café\n尾\nlast"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit); run(&mut editor, &mut edit, "i");
+        edit.set_carets(Caret::caret(6), vec![Caret::caret(0), Caret::caret(10)]);
+        run(&mut editor, &mut edit, "!");
+        assert_eq!(edit.text, "!café\n!尾\n!last"); assert_eq!(edit.carets().len(), 3);
     }
     #[test] fn command_history_is_bounded_ephemeral_and_never_executes_on_recall() {
         let mut edit = TextEdit::new("one\ntwo"); edit.set_caret(0);

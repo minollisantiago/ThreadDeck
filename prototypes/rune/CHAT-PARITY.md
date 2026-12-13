@@ -338,7 +338,16 @@ Register/count verification covers native Unicode named-register yank/paste, cou
 origin at the final range address and pre-mutation out-of-draft refusal. Unit checks
 also cover uppercase append, blackhole, quoted register, counted joins with/without
 space, shared undo and unchanged registers on invalid/overflowing/unsafe arguments.
-The Rust workspace passes 145 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Native collapsed-caret groups in Insert/Replace now import in full after external
+text or caret changes: native multicaret paste retains followers for the next
+engine key, while pointer collapse clears stale followers even without a text diff.
+This preserves the same engine undo/register store. Three regression unit tests
+first reproduced lost paste followers, stale pointer followers and ignored added
+Unicode carets, then passed with group synchronization. Native checks exercise the
+real Rune paste path, continued modal typing, exact single undo and pointer-collapse
+typing. This is not a claim of exhaustive native selection/Visual/IME-shape parity;
+noncollapsed external selections and active compositions still require broader audit.
+The Rust workspace passes 148 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

@@ -949,6 +949,27 @@ exit $p.ExitCode"""
                 print('PASS: native block Insert exports all mature-engine follower carets and inserts Unicode into each row.')
 
                 reset()
+                native_paste = block_opened + rectangle + modal_keys(4.4, ['I']) + [
+                    {'t': 4.7, 'type': 'paste', 'text': '尾'}] + modal_keys(5.0, ['!', 'Escape'])
+                nodes, native_state = capture('vim-block-native-paste', native_paste, 6.0)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == '尾!abcd\n尾!efgh\n尾!ijkl'
+                assert not state['submits']
+                print('PASS: native Unicode multicaret paste imports every Insert follower before the next engine key, without stale or lost row edits.')
+
+                reset()
+                nodes, native_state = capture('vim-block-native-paste-undo', native_paste + modal_keys(5.5, ['u']), 6.5)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'abcd\nefgh\nijkl'
+                assert not state['submits']
+                print('PASS: one modal undo restores the exact draft after native multicaret paste plus engine typing.')
+
+                reset()
+                nodes, native_state = capture('vim-block-native-pointer-collapse', block_opened + rectangle + modal_keys(4.4, ['I']) + [
+                    tap(4.8, f'composer-{A}')] + modal_keys(5.1, ['!', 'Escape']), 6.2)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'abcd\nefgh!\nijkl'
+                assert not state['submits']
+                print('PASS: native pointer collapse in block Insert clears engine followers before typing, so only the clicked caret edits.')
+
+                reset()
                 nodes, _ = capture('vim-block-light', block_opened + [tap(3.1, 'theme-toggle'), tap(3.5, f'composer-{A}')] +
                     modal_keys(3.8, ['g', 'g', '0']) + [{'t': 4.2, 'type': 'key', 'name': 'q', 'cmd': True, 'ctrl': True}] + modal_keys(4.4, ['l', 'j', 'j']), 5.8)
                 assert any(n.get('key') == 'vim-mode' and n.get('text') == 'VISUAL BLOCK' for n in nodes) and not state['submits']
