@@ -700,6 +700,9 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
+            if name.startswith(('vim-search', 'vim-ex-')):
+                for source in ('tree.json', 'screen.png'):
+                    shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
@@ -759,9 +762,58 @@ exit $p.ExitCode"""
                 print('PASS: modal shadow state is draft-scoped; navigation never exports one conversation’s text into another.')
 
                 reset()
+                nodes, native_state = capture('vim-search-line', opened + modal_keys(2.5, ['g', 'g', '0', '/']) + [
+                    {'t': 3.1, 'type': 'type', 'text': 'tw.', 'every': .08}], 4.2)
+                assert any(n.get('key') == 'vim-command-line' and n.get('text') == 'tw.' and n.get('label') == 'Vim forward search' for n in nodes)
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == 'tw.' and n.get('name') == 'Vim forward search' for n in nodes)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one two'
+                assert not state['submits']
+                shutil.copy2(root / 'vim-search-line/screen.png', '/tmp/opencode/rune-vim-search-dark.png')
+                print('PASS: distinct native search input owns regex text and leaves the durable unsent prompt unchanged.')
+
+                reset()
+                nodes, native_state = capture('vim-search-apply', opened + modal_keys(2.5, ['g', 'g', '0', '/', 't', 'w', '.', 'Enter', 'i', '!', 'Escape']), 5.2)
+                assert any(n.get('text') == 'one !two' for n in nodes) and not state['submits']
+                assert not any(n.get('key') == 'vim-command-line' for n in nodes)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one !two'
+                print('PASS: native Enter applies mature-engine regex search, returns composer focus and edits at the match without delivery.')
+
+                reset()
+                nodes, _ = capture('vim-search-cancel', opened + modal_keys(2.5, ['g', 'g', '0', '?', 't', 'w', 'o', 'Escape', 'i', '!', 'Escape']), 5.2)
+                assert any(n.get('text') == '!one two' for n in nodes) and not state['submits']
+                print('PASS: backward-search Escape cancels without moving the draft caret and restores native composer focus.')
+
+                reset()
+                nodes, _ = capture('vim-search-visual', opened + modal_keys(2.5, ['g', 'g', '0', 'v', '/', 't', 'w', 'o', 'Enter', 'd']), 5.2)
+                assert any(n.get('text') == 'wo' for n in nodes) and not state['submits']
+                print('PASS: native search restores the saved VISUAL shape and delete consumes exactly the highlighted range.')
+
+                reset()
+                nodes, _ = capture('vim-search-navigation', opened + modal_keys(2.5, ['/', 't', 'w', 'o']) + [
+                    tap(3.3, 'thread-1'), tap(3.7, f'composer-{B}')] + modal_keys(4.0, ['i', 'B', 'Escape']) + [tap(4.6, 'thread-0')], 5.8)
+                assert any(n.get('text') == 'one two' for n in nodes) and not state['submits']
+                assert not any(n.get('key') == 'vim-command-line' for n in nodes)
+                print('PASS: navigating drafts drops ephemeral search text without exporting it into either prompt.')
+
+                reset()
+                nodes, _ = capture('vim-search-light', opened + [tap(2.5, 'theme-toggle'), tap(2.9, f'composer-{A}')] + modal_keys(3.2, ['?', 't', 'w', 'o']), 4.5)
+                assert any(n.get('key') == 'vim-command-line' and n.get('text') == 'two' and n.get('label') == 'Vim backward search' for n in nodes) and not state['submits']
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == 'two' and n.get('name') == 'Vim backward search' for n in nodes)
+                shutil.copy2(root / 'vim-search-light/screen.png', '/tmp/opencode/rune-vim-search-light.png')
+                print('PASS: native light-theme backward command/search field is distinctly named and visible without delivery.')
+
+                reset()
                 nodes, _ = capture('vim-command-refusal', opened + modal_keys(2.5, [':', 'w', 'q', 'Enter', 'Escape', 'A', '!', 'Escape']), 4.8)
                 assert any(n.get('text') == 'one two!' for n in nodes) and not state['submits']
-                print('PASS: unavailable Vim command lines consume command text without mutating/submitting the prompt; Escape restores editing.')
+                print('PASS: unsafe Ex quit/write commands remain refused without mutating/submitting the prompt; editing resumes.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-shell-refusal', opened + modal_keys(2.5, [':', '!', 'e', 'c', 'h', 'o']) + [
+                    {'t': 3.4, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}], 4.6)
+                assert any(n.get('key') == 'vim-status' and 'not available' in n.get('text', '') for n in nodes)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one two'
+                assert not state['submits']
+                print('PASS: command-line Ctrl+Enter cannot send a prompt or execute a shell command; strict refusal remains announced.')
 
                 reset()
                 nodes, native_state = capture('vim-send-clear', opened + [

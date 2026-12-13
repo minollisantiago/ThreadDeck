@@ -139,15 +139,42 @@ pub fn view(s: &State) -> El {
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
              .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
                 if s.draft_key().and_then(|key| s.composer.drafts.get(key)).is_some_and(|draft| draft.text.is_composing()) { return false; }
-                if input_key(s, event, tx) { return true; }
+                 if input_key(s, event, tx) { return true; }
+                 if s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) {
+                     tx.focus("vim-command-line", true); return true;
+                 }
                 if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; }
                 let vim = s.composer.expanded && s.preferences.vim_enabled();
                 let insert = s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.mode() == modalkit::env::vim::VimMode::Insert);
                 if (!vim || insert && event.key != rune::Key::Escape) && crate::command_picker::inline_key(s, event, tx) { return true; }
-                vim_key(s, event)
+                 let handled = vim_key(s, event);
+                 if s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) { tx.focus("vim-command-line", true); }
+                 handled
             });
         editor = editor.child(if s.composer.expanded { auto_grow(field, 1, 100_000).key("composer-grow").grow(1.0).min_h(0.0).max_h(f32::MAX) }
             else { auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0) });
+        if s.composer.expanded && s.preferences.vim_enabled()
+            && let Some(command) = s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).and_then(|(_, editor)| editor.command.as_ref()) {
+            let label = match command.prompt.as_str() { "/" => "Vim forward search", "?" => "Vim backward search", _ => "Vim Ex command" };
+            editor = editor.child(row().key("vim-command-bar").w_full().px(19.0).gap(8.0).center_y().border(1.0, t.rule)
+                .child(text(&command.prompt).font(font(13.0)).color(t.ink))
+                .child(text_input(&command.text, font(13.0)).key("vim-command-line").label(label)
+                    .placeholder("Enter applies locally · Escape cancels", t.subtle).color(t.text).grow(1.0).min_w(0.0).min_h(36.0).focus_ring(1.0, 0.0, t.ink)
+                    .on_edit(|s: &mut State| &mut s.composer.vim_editor.as_mut().unwrap().1.command.as_mut().unwrap().text)
+                    .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
+                        use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+                        if s.composer.vim_editor.as_ref().and_then(|(_, editor)| editor.command.as_ref()).is_some_and(|command| command.text.is_composing()) { return false; }
+                        if input_key(s, event, tx) { return true; }
+                        let code = match event.key { rune::Key::Enter => KeyCode::Enter, rune::Key::Escape => KeyCode::Esc, _ => return false };
+                        let Some(thread) = s.draft_key().cloned() else { return true; };
+                        if let Some((key, editor)) = s.composer.vim_editor.as_mut().filter(|(key, _)| key == &thread)
+                            && let Some(draft) = s.composer.drafts.get_mut(key) {
+                            editor.key(KeyEvent::new(code, KeyModifiers::NONE).into(), &mut draft.text);
+                        }
+                        tx.focus(format!("composer-{thread}"), true);
+                        true
+                    })));
+        }
         let mut files = col().w_full().px(19.0).gap(8.0).max_h(140.0).scroll(ScrollSpec::default());
         for file in &draft.files {
             let id = file.id.clone(); let thread = thread.clone();
@@ -211,6 +238,7 @@ pub fn view(s: &State) -> El {
         else if let Some(problem) = audio_problem { problem }
         else if blocked { "Delivery/upload pending · do not resend".into() }
         else if too_long { format!("{count} / 50,000 characters · over limit") }
+        else if s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(key, editor)| key == thread && editor.command.is_some()) { "Vim command line · Enter applies locally · Escape cancels · never sends".into() }
         else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };
     panel.child(text(feedback).key("composer-feedback").role("status").font(font(10.0)).color(if too_long { t.danger } else { t.subtle }).w_full().wrap())
 }

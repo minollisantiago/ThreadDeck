@@ -232,12 +232,23 @@ resets the shadow history so `u` cannot resurrect a submitted prompt. Switching
 drafts never exports another conversation's modal buffer. The engine cannot submit,
 execute shell commands, open files/windows or perform filesystem completion.
 
-This is **core modal editing progress, not full CodeMirror Vim parity**. Command
-and search lines currently announce unavailable, consume command text without
-inserting it into the prompt, and return on Escape. Macro actions and application
-commands are refused. Block editing uses the engine but its rectangular/multicaret
+The separate native command/search line now owns a window-local TextEdit, with
+distinct accessible forward/backward-search and Ex names, visible focus and local
+Enter/Escape guidance. Its text/selection/IME/clipboard never enter draft storage.
+Enter applies the exact engine-provided search action with the engine-restored
+operator/count/direction/Visual context; Escape restores the previous mode without
+executing it. Regex `/` and `?`, empty-pattern reuse, `n`/`N`, operator searches and
+Visual searches use modalkit, not a second homemade search grammar. Invalid regex
+errors are announced without changing the draft. Command text is bounded to 4 KiB
+at execution. Ctrl+Enter in this field cannot send/queue. Navigation drops the local
+command buffer; it never exports stale command text into another draft. Ex text is
+visible but **all Ex execution remains refused**, including shell, files, quit and
+application commands; there is no host dispatcher or external executable.
+
+This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
+actions and application commands are refused. Block editing uses the engine but its rectangular/multicaret
 selection presentation, native clipboard behavior in every modal shape, measured
-wrapped-screen motions, advanced Ex/search/macro integration and broader IME/human
+wrapped-screen motions, advanced Ex/search history/highlighting/macro integration and broader IME/human
 acceptance still need completion. The overall Vim backlog stays open. Repeat/count
 and local text expansion have explicit bounds; ordinary editing remains available
 by turning Vim off. There is no external Vim/Neovim executable or webview editor.
@@ -245,10 +256,15 @@ by turning Vim off. There is no external Vim/Neovim executable or webview editor
 Verification uses only temporary state and `ThreadDeck-Rune-Verify.exe`: native
 D3D12 core modes, durable modal edits, Unicode insertion, repeated Escape/focus,
 visual delete/undo, persisted toggle/restart, dark/light captures, draft navigation,
-command refusal and one-shot Send/consumed-draft undo. Rust tests exercise operators,
+command refusal and one-shot Send/consumed-draft undo. Additional native checks cover
+distinct command/search input, local regex application, Escape caret/focus restoration,
+Visual search/delete, command-buffer navigation isolation, light/dark command fields
+and shell-command refusal even with Ctrl+Enter. Rust tests exercise operators,
 text objects/counts, dot, yank/paste, exact newlines, Unicode selection, native edit
-import/undo and command-line refusal. No real agent prompts or actual app installation.
-The Rust workspace passes 130 client + 2 recorder + 2 player + 2 HTML + 1 adapter
-tests; Windows cross-build and the complete native D3D12 regression pass (167 lines).
+import/undo, counted/change/Visual search, Unicode regex/repeat/direction, invalid
+patterns, empty-pattern reuse, command size bounds and unsafe Ex refusal. No real
+agent prompts or actual app installation.
+The Rust workspace passes 133 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+tests; Windows cross-build and the complete native D3D12 regression pass (174 lines).
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

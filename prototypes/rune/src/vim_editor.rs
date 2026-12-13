@@ -1,7 +1,7 @@
 //! Local modal editing through modalkit's Vim grammar and buffer engine.
 //! No editor action can submit, open files, execute shell commands or change windows.
 use modalkit::{
-    actions::{Action, Editable, EditorAction, EditAction, HistoryAction, InsertTextAction},
+    actions::{Action, CommandBarAction, Editable, EditorAction, EditAction, HistoryAction, InsertTextAction, PromptAction, Searchable},
     editing::{application::EmptyInfo, buffer::{CursorGroupId, EditBuffer}, context::EditContextBuilder, cursor::{Cursor, CursorGroup, CursorState}, store::Store},
     env::vim::{VimMode, keybindings::{VimMachine, default_vim_keys}},
     key::TerminalKey,
@@ -18,8 +18,16 @@ pub struct Editor {
     // The exact view last exported. Pointer/IME/native paste changes are external,
     // never permission to export a stale shadow document into a new draft.
     exported: (String, usize, usize),
-    unsupported_command: bool,
+    pub command: Option<CommandLine>,
     pub status: Option<String>,
+}
+
+/// Window-local ephemeral input, never serialized as a prompt or draft.
+pub struct CommandLine {
+    pub text: TextEdit,
+    pub prompt: String,
+    kind: CommandType,
+    action: Action<EmptyInfo>,
 }
 
 fn cursor(text: &str, byte: usize) -> Cursor {
@@ -41,7 +49,7 @@ impl Editor {
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
         Self { keys: default_vim_keys(), buffer, group, store: Store::default(),
-            exported: (edit.text.clone(), edit.anchor, edit.focus), unsupported_command: false, status: None }
+            exported: (edit.text.clone(), edit.anchor, edit.focus), command: None, status: None }
     }
     pub fn mode(&self) -> VimMode { self.keys.mode() }
     pub fn label(&self) -> &'static str {
@@ -86,13 +94,6 @@ impl Editor {
     pub fn key(&mut self, key: TerminalKey, edit: &mut TextEdit) {
         // A draft changed outside the modal engine (native paste, IME, undo or
         // pointer selection). Never overwrite it with an older modal buffer.
-        if self.unsupported_command {
-            use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-            if key == KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE).into() {
-                self.unsupported_command = false; self.keys = default_vim_keys(); self.status = None;
-            }
-            return;
-        }
         self.status = None;
         if edit.text != self.exported.0 && !edit.has_history() { *self = Self::new(edit); }
         let viewport = ViewportContext { corner: Cursor::default(), dimensions: (100, 30), wrap: false };
@@ -113,11 +114,38 @@ impl Editor {
                 self.status = Some("Vim count or text exceeds the prompt editor's bounded local editing limit. Turn Vim off for ordinary editing.".into()); continue;
             }
             match action {
-                Action::CommandBar(_) => {
-                    // Do not route command/search text into the document while
-                    // their separate command-line surface is not implemented.
-                    self.unsupported_command = true;
-                    self.status = Some("Vim command/search line is not available yet. Press Escape to return; your prompt is unchanged.".into());
+                Action::CommandBar(CommandBarAction::Focus(prompt, kind, action)) => {
+                    self.command = Some(CommandLine { text: TextEdit::new(""), prompt, kind, action: *action });
+                }
+                Action::Prompt(prompt) if self.command.is_some() => {
+                    let command = self.command.take().unwrap();
+                    if prompt == PromptAction::Submit {
+                        if command.text.text.len() > 4096 {
+                            self.status = Some("Vim command/search line exceeds the 4 KiB local limit.".into());
+                        } else if command.kind == CommandType::Search {
+                            if !command.text.text.is_empty() { self.store.registers.set_last_search(command.text.text.as_str()); }
+                            if let Action::Editor(action) = command.action {
+                                // CommandExit restores the engine's saved operator,
+                                // count, direction and Visual shape in this context.
+                                // Focus's context deliberately has no Visual shape.
+                                if let Err(error) = self.buffer.editor_command(&action, &(self.group, &viewport, &context), &mut self.store) {
+                                    self.status = Some(format!("Vim: {error}"));
+                                }
+                            }
+                        } else {
+                            // Ex has no interpreter/host authority here. In particular
+                            // :!, :w, :q and app commands never reach a dispatcher.
+                            self.status = Some("This Ex command is not available in the prompt editor; it never sends or executes anything.".into());
+                        }
+                    }
+                }
+                // The real native command TextEdit owns typing, IME, selection and
+                // clipboard. Never apply Command-mode editor actions to the draft.
+                Action::Editor(_) if self.command.is_some() => {},
+                Action::Search(dir, count) => {
+                    if let Err(error) = self.buffer.search(dir, count, &(self.group, &viewport, &context), &mut self.store) {
+                        self.status = Some(format!("Vim: {error}"));
+                    }
                 }
                 Action::Editor(EditorAction::Complete(_, CompletionType::File, _)) => {
                     self.status = Some("File-system completion is not available in the prompt editor.".into());
@@ -158,7 +186,8 @@ impl Editor {
     use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     fn run(editor: &mut Editor, edit: &mut TextEdit, keys: &str) {
         for ch in keys.chars() {
-            let code = if ch == '\u{1b}' { KeyCode::Esc } else { KeyCode::Char(ch) };
+            if ch != '\u{1b}' && ch != '\n' && let Some(command) = &mut editor.command { command.text.insert(&ch.to_string()); continue; }
+            let code = if ch == '\u{1b}' { KeyCode::Esc } else if ch == '\n' { KeyCode::Enter } else { KeyCode::Char(ch) };
             editor.key(KeyEvent::new(code, KeyModifiers::NONE).into(), edit);
         }
     }
@@ -205,14 +234,48 @@ impl Editor {
         run(&mut editor, &mut edit, "\u{1b}\u{1b}"); assert_eq!(edit.selected(), ""); assert_eq!(editor.label(), "NORMAL");
         run(&mut editor, &mut edit, "ggdG"); assert_eq!(edit.text, "");
     }
-    #[test] fn unavailable_command_lines_never_execute_or_insert_command_text_into_the_draft() {
-        for command in [":!echo dangerous", ":wq", "/needle", "?needle"] {
+    #[test] fn unsafe_ex_lines_never_execute_or_insert_command_text_into_the_draft() {
+        for command in [":!echo dangerous", ":wq", ":edit /tmp/private", ":send", ":source private"] {
             let mut edit = TextEdit::new("preserved prompt"); edit.set_caret(0);
             let mut editor = Editor::new(&edit);
             run(&mut editor, &mut edit, command);
             assert_eq!(edit.text, "preserved prompt");
+            assert_eq!(editor.command.as_ref().unwrap().text.text, &command[1..]);
+            run(&mut editor, &mut edit, "\n");
             assert!(editor.status.as_ref().is_some_and(|status| status.contains("not available")));
             run(&mut editor, &mut edit, "\u{1b}A!\u{1b}"); assert_eq!(edit.text, "preserved prompt!");
         }
+    }
+    #[test] fn separate_search_line_uses_engine_regex_direction_repeat_and_unicode() {
+        let mut edit = TextEdit::new("one café two café three café"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/caf.\n"); assert_eq!(edit.focus, 4); assert_eq!(edit.text, "one café two café three café");
+        run(&mut editor, &mut edit, "n"); assert_eq!(edit.focus, 14);
+        run(&mut editor, &mut edit, "N"); assert_eq!(edit.focus, 4);
+        run(&mut editor, &mut edit, "?caf.\n"); assert_eq!(edit.focus, 26);
+        run(&mut editor, &mut edit, "n"); assert_eq!(edit.focus, 14);
+        run(&mut editor, &mut edit, "/[\n"); assert!(editor.status.is_some()); assert_eq!(edit.focus, 14);
+    }
+    #[test] fn search_cancel_and_operator_search_preserve_engine_history() {
+        let mut edit = TextEdit::new("one two three two"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/three\u{1b}"); assert_eq!(edit.focus, 0); assert_eq!(editor.mode(), VimMode::Normal);
+        run(&mut editor, &mut edit, "d/two\n"); assert_eq!(edit.text, "two three two");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one two three two");
+        run(&mut editor, &mut edit, "gg0/two\n"); assert_eq!(edit.focus, 4);
+        run(&mut editor, &mut edit, "/\n"); assert_eq!(edit.focus, 14);
+    }
+    #[test] fn search_preserves_count_change_and_visual_mode_and_bounds() {
+        let mut edit = TextEdit::new("one two three two"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "2/two\n"); assert_eq!(edit.focus, 14);
+        run(&mut editor, &mut edit, "gg0c/two\nhello \u{1b}"); assert_eq!(edit.text, "hello two three two");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one two three two");
+        run(&mut editor, &mut edit, "gg0v/three\n"); assert_eq!(editor.mode(), VimMode::Visual); assert_eq!(edit.selected(), "one two t");
+        run(&mut editor, &mut edit, "/two\u{1b}"); assert_eq!(editor.mode(), VimMode::Visual); assert_eq!(edit.selected(), "one two t");
+        run(&mut editor, &mut edit, "\u{1b}/"); editor.command.as_mut().unwrap().text.insert(&"a".repeat(4097));
+        let before = edit.text.clone(); let focus = edit.focus;
+        run(&mut editor, &mut edit, "\n"); assert_eq!(edit.text, before); assert_eq!(edit.focus, focus);
+        assert!(editor.status.as_ref().unwrap().contains("4 KiB")); assert!(editor.command.is_none());
     }
 }
