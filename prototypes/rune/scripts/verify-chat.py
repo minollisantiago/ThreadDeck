@@ -816,6 +816,32 @@ exit $p.ExitCode"""
                 print('PASS: command-line Ctrl+Enter cannot send a prompt or execute a shell command; strict refusal remains announced.')
 
                 reset()
+                ex_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                    {'t': 1.0, 'type': 'type', 'text': 'one\ncafé\nthree', 'every': .08}, tap(2.8, 'toggle-composer')]
+                nodes, native_state = capture('vim-ex-delete-history', ex_opened + modal_keys(3.2, [
+                    ':', '2', 'd', 'Enter', ':', 'u', 'Enter', ':', 'r', 'e', 'd', 'Enter']), 5.8)
+                assert any(n.get('text') == 'one\nthree' for n in nodes) and not state['submits']
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\nthree'
+                print('PASS: native Ex line delete/undo/redo share mature-engine history and persist only the exact unsent edit.')
+
+                reset()
+                nodes, _ = capture('vim-ex-yank', ex_opened + modal_keys(3.2, [':', '%', 'y', 'Enter', 'G', 'p']), 5.0)
+                assert any(n.get('text') == 'one\ncafé\nthree\none\ncafé\nthree' for n in nodes) and not state['submits']
+                print('PASS: native percent-range Ex yank uses the same linewise register as ordinary modal paste.')
+
+                reset()
+                nodes, _ = capture('vim-ex-join', ex_opened + modal_keys(3.2, [':', '1', ',', '2', 'j', 'Enter']), 5.0)
+                assert any(n.get('text') == 'one café\nthree' for n in nodes) and not state['submits']
+                print('PASS: native Ex explicit line range joins Unicode text through the mature buffer engine.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-invalid-range', ex_opened + modal_keys(3.2, [':', '9', 'd', 'Enter']), 5.0)
+                assert any(n.get('key') == 'vim-status' and 'outside the draft' in n.get('text', '') for n in nodes)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
+                assert not state['submits']
+                print('PASS: out-of-draft Ex ranges announce refusal without modifying the unsent prompt or dispatching anything.')
+
+                reset()
                 nodes, native_state = capture('vim-send-clear', opened + [
                     {'t': 2.5, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}] + modal_keys(3.6, ['u']), 5)
                 assert len(state['submits']) == 1 and state['submits'][0]['text'] == 'one two'

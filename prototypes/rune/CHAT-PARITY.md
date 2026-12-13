@@ -241,9 +241,20 @@ executing it. Regex `/` and `?`, empty-pattern reuse, `n`/`N`, operator searches
 Visual searches use modalkit, not a second homemade search grammar. Invalid regex
 errors are announced without changing the draft. Command text is bounded to 4 KiB
 at execution. Ctrl+Enter in this field cannot send/queue. Navigation drops the local
-command buffer; it never exports stale command text into another draft. Ex text is
-visible but **all Ex execution remains refused**, including shell, files, quit and
-application commands; there is no host dispatcher or external executable.
+command buffer; it never exports stale command text into another draft.
+
+Ex now uses modalkit's real `CommandDescription` parser with a closed local-edit
+allowlist, **not** its default host-command dispatcher. `:undo`/`:u`, `:redo`/`:red`,
+`:delete`/`:del`/`:d`, `:yank`/`:y`, `:join`/`:j` and `:join!` use the existing
+engine buffer/history/registers. Numeric/current/last/whole-draft addresses,
+offsets, comma and semicolon ranges and bare line-address navigation are supported.
+All addresses/arguments validate before any selection/text changes; out-of-draft,
+reversed and unsupported ranges fail closed. Shell, files, write/quit, application
+commands and command chains remain refused; Enter/Ctrl+Enter never submit prompts.
+No host dispatcher or external executable is present. Mark/search addresses, Ex
+register/count arguments, substitution/global/sort, confirmation and Ex repeat are
+not implemented. In particular, upstream modalkit 0.0.32's default substitution
+handlers themselves return unimplemented; this integration does not claim otherwise.
 
 This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
 actions and application commands are refused. Block editing uses the engine but its rectangular/multicaret
@@ -259,12 +270,15 @@ visual delete/undo, persisted toggle/restart, dark/light captures, draft navigat
 command refusal and one-shot Send/consumed-draft undo. Additional native checks cover
 distinct command/search input, local regex application, Escape caret/focus restoration,
 Visual search/delete, command-buffer navigation isolation, light/dark command fields
-and shell-command refusal even with Ctrl+Enter. Rust tests exercise operators,
+and shell-command refusal even with Ctrl+Enter. Native Ex checks cover durable
+line delete/undo/redo, whole-draft yank plus ordinary modal paste, Unicode range
+join and invalid-range refusal. Rust tests exercise operators,
 text objects/counts, dot, yank/paste, exact newlines, Unicode selection, native edit
 import/undo, counted/change/Visual search, Unicode regex/repeat/direction, invalid
-patterns, empty-pattern reuse, command size bounds and unsafe Ex refusal. No real
+patterns, empty-pattern reuse, command size bounds, Ex addresses/ranges/offsets,
+line edits/history/registers, pre-mutation argument/range validation and unsafe Ex refusal. No real
 agent prompts or actual app installation.
-The Rust workspace passes 133 client + 2 recorder + 2 player + 2 HTML + 1 adapter
-tests; Windows cross-build and the complete native D3D12 regression pass (174 lines).
+The Rust workspace passes 135 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+tests; Windows cross-build and the complete native D3D12 regression pass (178 lines).
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

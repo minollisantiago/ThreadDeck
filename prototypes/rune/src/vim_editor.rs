@@ -3,7 +3,7 @@
 use modalkit::{
     actions::{Action, CommandBarAction, Editable, EditorAction, EditAction, HistoryAction, InsertTextAction, PromptAction, Searchable},
     editing::{application::EmptyInfo, buffer::{CursorGroupId, EditBuffer}, context::EditContextBuilder, cursor::{Cursor, CursorGroup, CursorState}, store::Store},
-    env::vim::{VimMode, keybindings::{VimMachine, default_vim_keys}},
+    env::vim::{VimMode, command::CommandDescription, keybindings::{VimMachine, default_vim_keys}},
     key::TerminalKey,
     keybindings::BindingMachine,
     prelude::*,
@@ -42,6 +42,40 @@ fn byte(text: &str, pos: &Cursor) -> usize {
 }
 fn next(text: &str, at: usize) -> usize { at + text[at..].chars().next().map_or(0, char::len_utf8) }
 
+// Address syntax belongs to modalkit's Ex parser. Resolve its typed local line
+// addresses here; unsupported mark/search addresses fail closed before any edit.
+fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize) -> Result<(usize, usize), String> {
+    fn address(ending: &RangeEnding, current: usize, last: usize) -> Result<usize, String> {
+        let mut line = match ending.0 {
+            RangeEndingType::Absolute(Count::Exact(count)) if count > 0 => count - 1,
+            RangeEndingType::Current | RangeEndingType::Unspecified => current,
+            RangeEndingType::Last => last,
+            _ => return Err("Vim Ex: this line address is not available; no edit was applied.".into()),
+        };
+        for modifier in &ending.1 {
+            line = match modifier {
+                RangeEndingModifier::Offset(MoveDir1D::Next, Count::Exact(count)) => line.checked_add(*count),
+                RangeEndingModifier::Offset(MoveDir1D::Previous, Count::Exact(count)) => line.checked_sub(*count),
+                _ => None,
+            }.ok_or_else(|| "Vim Ex: line offset is outside the draft.".to_string())?;
+        }
+        if line > last { return Err("Vim Ex: line address is outside the draft.".into()); }
+        Ok(line)
+    }
+    let result = match range {
+        None => (current, current),
+        Some(RangeSpec::Single(RangeEnding(RangeEndingType::All, offsets))) if offsets.is_empty() => (0, last),
+        Some(RangeSpec::Single(ending)) => { let line = address(ending, current, last)?; (line, line) },
+        Some(RangeSpec::Double(first, end, init)) => {
+            let first = address(first, current, last)?;
+            let current = if *init == RangeSearchInit::Start { first } else { current };
+            (first, address(end, current, last)?)
+        },
+    };
+    if result.0 > result.1 { return Err("Vim Ex: reversed line range; no edit was applied.".into()); }
+    Ok(result)
+}
+
 impl Editor {
     pub fn new(edit: &TextEdit) -> Self {
         // One sentinel newline belongs to the engine, never to the draft.
@@ -62,6 +96,45 @@ impl Editor {
         let mut text = self.buffer.get_text();
         if text.ends_with('\n') { text.pop(); }
         text
+    }
+    fn ex(&mut self, input: &str, viewport: &ViewportContext<Cursor>) -> Result<(), String> {
+        // Use the mature Ex parser, but never its default host-command machine:
+        // that machine includes file/window/write operations. This is a closed
+        // local edit allowlist, validated completely before touching the buffer.
+        let command: CommandDescription = input.parse().map_err(|error| format!("Vim Ex: {error}"))?;
+        let name = command.command.as_str();
+        let history = match name { "u" | "undo" => Some(HistoryAction::Undo(Count::Exact(1))), "red" | "redo" => Some(HistoryAction::Redo(Count::Exact(1))), _ => None };
+        let operation = match name {
+            "d" | "del" | "delete" => Some(EditAction::Delete(Specifier::Contextual, Specifier::Contextual)),
+            "y" | "yank" => Some(EditAction::Yank(Specifier::Contextual, Specifier::Contextual)),
+            "j" | "join" => Some(EditAction::Join(if command.bang { JoinStyle::NoChange } else { JoinStyle::OneSpace })),
+            _ => None,
+        };
+        if history.is_none() && operation.is_none() && !name.is_empty() {
+            return Err("This Ex command is not available in the prompt editor; it never sends or executes anything.".into());
+        }
+        if !command.arg.text.trim().is_empty() || command.bang && !matches!(name, "j" | "join") || history.is_some() && command.range.is_some() {
+            return Err("Vim Ex: unsupported arguments, range or bang; no local edit was applied.".into());
+        }
+        let context = EditContextBuilder::default().target_shape(Some(TargetShape::LineWise)).build();
+        if let Some(history) = history {
+            return self.buffer.editor_command(&EditorAction::History(history), &(self.group, viewport, &context), &mut self.store).map(|_| ()).map_err(|error| format!("Vim: {error}"));
+        }
+        if name.is_empty() && command.range.is_none() { return Ok(()); }
+        let text = self.text();
+        let last = text.bytes().filter(|byte| *byte == b'\n').count();
+        let current = self.buffer.get_leader(self.group).y.min(last);
+        let (first, mut end) = ex_range(command.range.as_ref(), current, last)?;
+        if matches!(name, "j" | "join") && command.range.is_none() { end = (first + 1).min(last); }
+        if let Some(operation) = operation {
+            let selection = CursorState::Selection(Cursor::new(end, 0), Cursor::new(first, 0), TargetShape::LineWise);
+            self.buffer.set_group(self.group, CursorGroup::new(selection, vec![]));
+            self.buffer.editor_command(&EditorAction::Edit(Specifier::Exact(operation), EditTarget::Selection), &(self.group, viewport, &context), &mut self.store).map_err(|error| format!("Vim: {error}"))?;
+            self.buffer.editor_command(&EditorAction::History(HistoryAction::Checkpoint), &(self.group, viewport, &context), &mut self.store).map_err(|error| format!("Vim: {error}"))?;
+        } else {
+            self.buffer.set_leader(self.group, Cursor::new(end, 0));
+        }
+        Ok(())
     }
     fn import(&mut self, edit: &TextEdit, viewport: &ViewportContext<Cursor>) -> Result<(), String> {
         let old = self.text();
@@ -133,9 +206,7 @@ impl Editor {
                                 }
                             }
                         } else {
-                            // Ex has no interpreter/host authority here. In particular
-                            // :!, :w, :q and app commands never reach a dispatcher.
-                            self.status = Some("This Ex command is not available in the prompt editor; it never sends or executes anything.".into());
+                            if let Err(error) = self.ex(&command.text.text, &viewport) { self.status = Some(error); }
                         }
                     }
                 }
@@ -277,5 +348,28 @@ impl Editor {
         let before = edit.text.clone(); let focus = edit.focus;
         run(&mut editor, &mut edit, "\n"); assert_eq!(edit.text, before); assert_eq!(edit.focus, focus);
         assert!(editor.status.as_ref().unwrap().contains("4 KiB")); assert!(editor.command.is_none());
+    }
+    #[test] fn local_ex_uses_mature_parser_and_engine_for_line_edits_and_history() {
+        let mut edit = TextEdit::new("one\ncafé\nthree\nfour"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":2,3delete\n"); assert_eq!(edit.text, "one\nfour"); assert!(editor.status.is_none());
+        run(&mut editor, &mut edit, ":undo\n"); assert_eq!(edit.text, "one\ncafé\nthree\nfour");
+        run(&mut editor, &mut edit, ":redo\n"); assert_eq!(edit.text, "one\nfour");
+        run(&mut editor, &mut edit, ":u\n:1yank\nGp"); assert_eq!(edit.text, "one\ncafé\nthree\nfour\none");
+        run(&mut editor, &mut edit, ":1,2join\n"); assert_eq!(edit.text, "one café\nthree\nfour\none");
+        run(&mut editor, &mut edit, ":u\n:1,2j!\n"); assert_eq!(edit.text, "onecafé\nthree\nfour\none");
+    }
+    #[test] fn local_ex_addresses_validate_before_any_selection_or_text_changes() {
+        let mut edit = TextEdit::new("one\ntwo\nthree\nfour"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":3\n"); assert_eq!(edit.focus, 8);
+        run(&mut editor, &mut edit, ":.-1,.delete\n"); assert_eq!(edit.text, "one\nfour");
+        run(&mut editor, &mut edit, "u:%d\n"); assert_eq!(edit.text, "");
+        run(&mut editor, &mut edit, ":undo\n"); assert_eq!(edit.text, "one\ntwo\nthree\nfour");
+        for command in [":0d\n", ":9d\n", ":3,2d\n", ":1-2d\n", ":1+999999999d\n", ":delete!\n", ":d | !echo nope\n", ":1,2undo\n", ":y private\n", ":'<,'>d\n", ":source private\n", ":wq\n", ":!echo dangerous\n", ":s/one/two/\n"] {
+            let before = (edit.text.clone(), edit.anchor, edit.focus);
+            run(&mut editor, &mut edit, command);
+            assert!(editor.status.is_some(), "{command}"); assert_eq!((edit.text.clone(), edit.anchor, edit.focus), before, "{command}");
+        }
     }
 }
