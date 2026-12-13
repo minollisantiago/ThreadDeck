@@ -43,14 +43,24 @@ export function displayPublishedMessage(message: PublishedMessage): PublishedMes
   return { ...message, components: message.components.map(value => component(value)) }
 }
 
-export function groupPublishedMessages(messages: PublishedMessage[]) {
-  const groups: { id: string; role: 'operator' | 'assistant' | 'user'; messages: PublishedMessage[] }[] = []
-  let previous: PublishedMessage | undefined
+export type PublishedMessageGroup = { id: string; role: 'operator' | 'assistant' | 'user'; messages: PublishedMessage[] }
+
+export function groupPublishedMessages(messages: PublishedMessage[], previous: PublishedMessageGroup[] = []) {
+  const groups: PublishedMessageGroup[] = []
+  let lastMessage: PublishedMessage | undefined
   for (const message of messages) {
     const prompt = localOperatorPrompt(message), role = prompt ? 'operator' : message.author.bot ? 'assistant' : 'user'
-    if (previous && previous.author.id === message.author.id && groups[groups.length - 1].role === role && !prompt) groups[groups.length - 1].messages.push(message)
+    if (lastMessage && lastMessage.author.id === message.author.id && groups[groups.length - 1].role === role && !prompt) groups[groups.length - 1].messages.push(message)
     else groups.push({ id: message.id, role, messages: [message] })
-    previous = message
+    lastMessage = message
   }
-  return groups
+  // Grouping boundaries may change on edits, deletes or history prepend. Always
+  // regroup authoritatively, then retain only groups with identical raw members.
+  const byId = new Map(previous.map(group => [group.id, group]))
+  const next = groups.map(group => {
+    const old = byId.get(group.id)
+    return old?.role === group.role && old.messages.length === group.messages.length
+      && old.messages.every((message, index) => message === group.messages[index]) ? old : group
+  })
+  return previous.length === next.length && previous.every((group, index) => group === next[index]) ? previous : next
 }

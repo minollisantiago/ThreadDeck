@@ -1,11 +1,11 @@
-import { memo, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { z } from 'zod'
 import { type PublishedMessage } from '../../shared/chat'
 import { ChatMarkdown } from './markdown'
 import { inlineImageType } from '../../shared/image'
 import { ImagePreview } from './image-preview'
 import { discordAttachmentUrl, publishedAttachments } from '../../shared/discord-attachments'
-import { displayPublishedMessage, groupPublishedMessages, localOperatorPrompt } from './message-groups'
+import { displayPublishedMessage, groupPublishedMessages, localOperatorPrompt, type PublishedMessageGroup } from './message-groups'
 import { formatMessageTime } from './message-time'
 import { TooltipHint } from '../components/ui/tooltip'
 import { CopyMessage } from './copy-message'
@@ -26,11 +26,12 @@ function ImageViewer({ src, name, opener, close }: { src: string; name: string; 
   useLayoutEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); if (opener.isConnected) opener.focus() } }, [opener])
   return <dialog className="chat-image-dialog" ref={ref} aria-label={name} onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === ref.current) close() }}><button autoFocus onClick={close}>Close image</button><ImagePreview key={src} src={src} name={name} /></dialog>
 }
-export const PublishedMessages = memo(function PublishedMessages({ messages, threadId, discordUrl, preview, forwardAudio, busy = false, stale = false }: { messages: PublishedMessage[]; threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; busy?: boolean; stale?: boolean }) {
-  const profile = useContext(ProfileContext)?.profile ?? null
-  const [image, setImage] = useState<{ src: string; name: string; opener: HTMLElement } | null>(null)
+type ImageState = { src: string; name: string; opener: HTMLElement }
+type MessageActions = { threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; showImage: (image: ImageState) => void }
+
+const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuation, role, threadId, discordUrl, preview, forwardAudio, showImage }: MessageActions & { raw: PublishedMessage; continuation: boolean; role: 'assistant' | 'user' }) {
   function imageView(url: string, name: string, key: string, width?: number | null, height?: number | null): ReactNode {
-    return <div key={key} className="chat-image"><button aria-label={`Enlarge ${name}`} onClick={event => setImage({ src: url, name, opener: event.currentTarget })}><ImagePreview key={url} src={url} name={name} lazy width={width} height={height} /></button><span>{name}<a href={url} download={name}>Download</a></span></div>
+    return <div key={key} className="chat-image"><button aria-label={`Enlarge ${name}`} onClick={event => showImage({ src: url, name, opener: event.currentTarget })}><ImagePreview key={url} src={url} name={name} lazy width={width} height={height} /></button><span>{name}<a href={url} download={name}>Download</a></span></div>
   }
   function fileView(message: PublishedMessage, file: PublishedMessage['attachments'][number]): ReactNode {
     const url = attachmentUrl(threadId, message.id, file.id)
@@ -64,15 +65,9 @@ export const PublishedMessages = memo(function PublishedMessages({ messages, thr
     }
     return <div key={key} className="chat-action-unavailable"><span>{item.label || 'Discord interaction'}</span>{discordUrl ? <a href={discordUrl}>Respond in Discord</a> : <span>Not available in this client yet</span>}</div>
   }
-  const groups = groupPublishedMessages(messages)
-  return <>{groups.map((group, groupIndex) => {
-    const first = group.messages[0], operator = localOperatorPrompt(first), author = operator ? 'You' : first.author.global_name || first.author.username, role = group.role === 'assistant' ? 'assistant' : 'user'
-    const working = role === 'assistant' && groupIndex === groups.length - 1 && busy && !stale
-    return <section className={`chat-message-group ${role}`} key={group.id} aria-label={`Messages from ${author}`} data-message-group={group.id}>
-    <div className="chat-avatar-rail" aria-hidden="true">{role === 'assistant' ? <span className="chat-avatar"><HushAvatar working={working} /></span> : <ProfileAvatar profile={operator || first.author.id === profile?.id ? profile : null} className="chat-avatar" fallback={author.slice(0, 1)} />}</div>
-    <div className="chat-message-content"><div className="chat-message-meta"><strong>{author}</strong>{working ? <span className="chat-response-working" role="status">Working…</span> : <TooltipHint label={new Date(first.timestamp).toLocaleString()}><time dateTime={first.timestamp}>{formatMessageTime(first.timestamp)}</time></TooltipHint>}{operator?.queued && <small>Queued</small>}</div>
-    {group.messages.map((raw, index) => { const message = { ...displayPublishedMessage(raw), attachments: publishedAttachments(raw) }, used = new Set<string>(); return <TooltipHint key={message.id} label={new Date(message.timestamp).toLocaleString()}><article className={`chat-message ${role}`} data-message-id={message.id}>
-    {index > 0 && <time className="sr-only" dateTime={message.timestamp}>{new Date(message.timestamp).toLocaleString()}</time>}
+  const message = { ...displayPublishedMessage(raw), attachments: publishedAttachments(raw) }, used = new Set<string>()
+  return <TooltipHint label={new Date(message.timestamp).toLocaleString()}><article className={`chat-message ${role}`} data-message-id={message.id}>
+    {continuation && <time className="sr-only" dateTime={message.timestamp}>{new Date(message.timestamp).toLocaleString()}</time>}
     {message.content && <ChatMarkdown text={message.content} />}
     {message.components.map((item, i) => component(item, `${message.id}-${i}`, message, used))}
     {message.embeds.map((raw, i) => {
@@ -90,5 +85,39 @@ export const PublishedMessages = memo(function PublishedMessages({ messages, thr
     })}
     {message.attachments.some(file => !used.has(file.id)) && <div className="chat-attachments">{message.attachments.filter(file => !used.has(file.id)).map(file => fileView(message, file))}</div>}
     {message.edited_timestamp && <TooltipHint label={new Date(message.edited_timestamp).toLocaleString()}><small className="chat-message-edited">edited</small></TooltipHint>}
-  </article></TooltipHint> })}{role === 'assistant' && !(groupIndex === groups.length - 1 && (busy || stale)) && <CopyMessage markdown={publishedMarkdown(group.messages)} />}</div></section> })}{image && <ImageViewer src={image.src} name={image.name} opener={image.opener} close={() => setImage(null)} />}</>
+  </article></TooltipHint>
+})
+
+function MessageAvatar({ first, author, role, working }: { first: PublishedMessage; author: string; role: 'assistant' | 'user'; working: boolean }) {
+  const profile = useContext(ProfileContext)?.profile ?? null
+  const operator = localOperatorPrompt(first)
+  return <div className="chat-avatar-rail" aria-hidden="true">{role === 'assistant' ? <span className="chat-avatar"><HushAvatar working={working} /></span> : <ProfileAvatar profile={operator || first.author.id === profile?.id ? profile : null} className="chat-avatar" fallback={author.slice(0, 1)} />}</div>
+}
+
+const GroupCopy = memo(function GroupCopy({ messages }: { messages: PublishedMessage[] }) {
+  const markdown = useMemo(() => publishedMarkdown(messages), [messages])
+  return <CopyMessage markdown={markdown} />
+})
+
+const PublishedGroupView = memo(function PublishedGroupView({ group, working, copyable, ...actions }: MessageActions & { group: PublishedMessageGroup; working: boolean; copyable: boolean }) {
+  const first = group.messages[0], operator = localOperatorPrompt(first), author = operator ? 'You' : first.author.global_name || first.author.username, role = group.role === 'assistant' ? 'assistant' : 'user'
+  return <section className={`chat-message-group ${role}`} aria-label={`Messages from ${author}`} data-message-group={group.id}>
+    <MessageAvatar first={first} author={author} role={role} working={working} />
+    <div className="chat-message-content"><div className="chat-message-meta"><strong>{author}</strong>{working ? <span className="chat-response-working" role="status">Working…</span> : <TooltipHint label={new Date(first.timestamp).toLocaleString()}><time dateTime={first.timestamp}>{formatMessageTime(first.timestamp)}</time></TooltipHint>}{operator?.queued && <small>Queued</small>}</div>
+      {group.messages.map((raw, index) => <PublishedMessageBody key={raw.id} raw={raw} continuation={index > 0} role={role} {...actions} />)}
+      {copyable && <GroupCopy messages={group.messages} />}
+    </div>
+  </section>
+})
+
+export const PublishedMessages = memo(function PublishedMessages({ messages, threadId, discordUrl, preview, forwardAudio, busy = false, stale = false }: { messages: PublishedMessage[]; threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; busy?: boolean; stale?: boolean }) {
+  const [image, setImage] = useState<ImageState | null>(null)
+  const previous = useRef<PublishedMessageGroup[]>([])
+  const groups = useMemo(() => groupPublishedMessages(messages, previous.current), [messages])
+  previous.current = groups
+  return <>{groups.map((group, index) => <PublishedGroupView key={group.id} group={group} threadId={threadId} discordUrl={discordUrl} preview={preview} forwardAudio={forwardAudio} showImage={setImage}
+    working={group.role === 'assistant' && index === groups.length - 1 && busy && !stale}
+    copyable={group.role === 'assistant' && !(index === groups.length - 1 && (busy || stale))} />)}
+    {image && <ImageViewer src={image.src} name={image.name} opener={image.opener} close={() => setImage(null)} />}
+  </>
 })
