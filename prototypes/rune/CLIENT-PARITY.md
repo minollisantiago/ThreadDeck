@@ -39,7 +39,9 @@ drafts/windows as part of a rename.
 - [x] Explicit trusted microphone companion, pause/resume/finalization/preview,
       protected upload acknowledgement and retained failed-upload retry; separate Send/Queue.
 - [x] Virtualized line-numbered text/file previews with acknowledged Copy preview.
-- [ ] Optional Vim editing in the expanded composer.
+- [ ] Complete optional expanded-composer Vim parity (mature-engine core editing
+      and independent persisted toggle implemented; advanced command/search/macro
+      and block-selection presentation remain).
 - [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.
 - [ ] Human-validated real coding conversation before replacing Electron.
 

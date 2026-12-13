@@ -49,6 +49,7 @@ mod later;
 mod read_actions;
 mod desktop;
 mod compose_ui;
+mod vim_editor;
 mod shell;
 mod composer;
 mod navigation;

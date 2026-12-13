@@ -1,0 +1,218 @@
+//! Local modal editing through modalkit's Vim grammar and buffer engine.
+//! No editor action can submit, open files, execute shell commands or change windows.
+use modalkit::{
+    actions::{Action, Editable, EditorAction, EditAction, HistoryAction, InsertTextAction},
+    editing::{application::EmptyInfo, buffer::{CursorGroupId, EditBuffer}, context::EditContextBuilder, cursor::{Cursor, CursorGroup, CursorState}, store::Store},
+    env::vim::{VimMode, keybindings::{VimMachine, default_vim_keys}},
+    key::TerminalKey,
+    keybindings::BindingMachine,
+    prelude::*,
+};
+use rune::TextEdit;
+
+pub struct Editor {
+    keys: VimMachine<TerminalKey>,
+    buffer: EditBuffer<EmptyInfo>,
+    group: CursorGroupId,
+    store: Store<EmptyInfo>,
+    // The exact view last exported. Pointer/IME/native paste changes are external,
+    // never permission to export a stale shadow document into a new draft.
+    exported: (String, usize, usize),
+    unsupported_command: bool,
+    pub status: Option<String>,
+}
+
+fn cursor(text: &str, byte: usize) -> Cursor {
+    let byte = text.floor_char_boundary(byte.min(text.len()));
+    let before = &text[..byte];
+    Cursor::new(before.bytes().filter(|b| *b == b'\n').count(), before.rsplit('\n').next().unwrap_or("").chars().count())
+}
+fn byte(text: &str, pos: &Cursor) -> usize {
+    let start = text.match_indices('\n').nth(pos.y.saturating_sub(1)).map_or(text.len(), |(i, _)| i + 1);
+    let start = if pos.y == 0 { 0 } else { start };
+    start + text[start..].split('\n').next().unwrap_or("").char_indices().nth(pos.x).map_or_else(|| text[start..].split('\n').next().unwrap_or("").len(), |(i, _)| i)
+}
+fn next(text: &str, at: usize) -> usize { at + text[at..].chars().next().map_or(0, char::len_utf8) }
+
+impl Editor {
+    pub fn new(edit: &TextEdit) -> Self {
+        // One sentinel newline belongs to the engine, never to the draft.
+        let mut buffer = EditBuffer::from_str(String::new(), &format!("{}\n", edit.text));
+        let group = buffer.create_group();
+        buffer.set_leader(group, cursor(&edit.text, edit.focus));
+        Self { keys: default_vim_keys(), buffer, group, store: Store::default(),
+            exported: (edit.text.clone(), edit.anchor, edit.focus), unsupported_command: false, status: None }
+    }
+    pub fn mode(&self) -> VimMode { self.keys.mode() }
+    pub fn label(&self) -> &'static str {
+        match self.mode() {
+            VimMode::Insert => "INSERT", VimMode::Visual => "VISUAL", VimMode::Select => "SELECT",
+            VimMode::OperationPending => "OPERATOR", VimMode::Command => "COMMAND", _ => "NORMAL",
+        }
+    }
+    fn text(&self) -> String {
+        let mut text = self.buffer.get_text();
+        if text.ends_with('\n') { text.pop(); }
+        text
+    }
+    fn import(&mut self, edit: &TextEdit, viewport: &ViewportContext<Cursor>) -> Result<(), String> {
+        let old = self.text();
+        if old != edit.text {
+            // Import only the changed range as an ordinary engine edit, retaining
+            // undo checkpoints and registers across native IME/paste operations.
+            let common = old.chars().zip(edit.text.chars()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+            let tail = old[common..].chars().rev().zip(edit.text[common..].chars().rev()).take_while(|(a, b)| a == b).map(|(c, _)| c.len_utf8()).sum::<usize>();
+            let (end, new_end) = (old.len() - tail, edit.text.len() - tail);
+            let context = EditContextBuilder::default().insert_style(Some(InsertStyle::Insert)).build();
+            let ctx = (self.group, viewport, &context);
+            if end > common {
+                let last = old[..end].char_indices().next_back().unwrap().0;
+                let selection = CursorState::Selection(cursor(&old, last), cursor(&old, common), TargetShape::CharWise);
+                self.buffer.set_group(self.group, CursorGroup::new(selection, vec![]));
+                self.buffer.editor_command(&EditorAction::Edit(Specifier::Exact(EditAction::Delete(Specifier::Exact(Register::Blackhole), Specifier::Contextual)), EditTarget::Selection), &ctx, &mut self.store).map_err(|e| e.to_string())?;
+            }
+            self.buffer.set_leader(self.group, cursor(&old[..common], common));
+            if new_end > common {
+                self.buffer.editor_command(&EditorAction::InsertText(InsertTextAction::Transcribe(edit.text[common..new_end].into(), MoveDir1D::Previous, Count::Exact(1))), &ctx, &mut self.store).map_err(|e| e.to_string())?;
+            }
+            if self.text() != edit.text { return Err("Native edit could not be synchronized; draft was preserved. Toggle Vim off to continue.".into()); }
+            if self.mode() != VimMode::Insert {
+                self.buffer.editor_command(&EditorAction::History(HistoryAction::Checkpoint), &ctx, &mut self.store).map_err(|e| e.to_string())?;
+            }
+        }
+        self.buffer.set_leader(self.group, cursor(&edit.text, edit.focus));
+        Ok(())
+    }
+    pub fn key(&mut self, key: TerminalKey, edit: &mut TextEdit) {
+        // A draft changed outside the modal engine (native paste, IME, undo or
+        // pointer selection). Never overwrite it with an older modal buffer.
+        if self.unsupported_command {
+            use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+            if key == KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE).into() {
+                self.unsupported_command = false; self.keys = default_vim_keys(); self.status = None;
+            }
+            return;
+        }
+        self.status = None;
+        if edit.text != self.exported.0 && !edit.has_history() { *self = Self::new(edit); }
+        let viewport = ViewportContext { corner: Cursor::default(), dimensions: (100, 30), wrap: false };
+        if (edit.text != self.exported.0 || (edit.anchor, edit.focus) != (self.exported.1, self.exported.2)) && let Err(error) = self.import(edit, &viewport) {
+            self.status = Some(error); return;
+        }
+        self.keys.input_key(key);
+        // Bound repeat/macro expansion. Editor-only actions have no app authority.
+        let mut remaining = 4096;
+        while remaining > 0 {
+            let Some((action, context)) = self.keys.pop() else { break; };
+            remaining -= 1;
+            let register = context.get_register().unwrap_or_else(|| self.store.registers.get_default_register());
+            let register_size = self.store.registers.get(&register).map_or(0, |cell| cell.value.len());
+            let estimate = self.buffer.get().len().saturating_add(register_size).saturating_mul(4).max(1);
+            let count = context.get_count().unwrap_or(1);
+            if count > 10_000 || count.saturating_mul(estimate) > 8 * 1024 * 1024 {
+                self.status = Some("Vim count or text exceeds the prompt editor's bounded local editing limit. Turn Vim off for ordinary editing.".into()); continue;
+            }
+            match action {
+                Action::CommandBar(_) => {
+                    // Do not route command/search text into the document while
+                    // their separate command-line surface is not implemented.
+                    self.unsupported_command = true;
+                    self.status = Some("Vim command/search line is not available yet. Press Escape to return; your prompt is unchanged.".into());
+                }
+                Action::Editor(EditorAction::Complete(_, CompletionType::File, _)) => {
+                    self.status = Some("File-system completion is not available in the prompt editor.".into());
+                }
+                Action::Editor(action) => {
+                    if let Err(error) = self.buffer.editor_command(&action, &(self.group, &viewport, &context), &mut self.store) {
+                        self.status = Some(format!("Vim: {error}"));
+                    }
+                }
+                Action::Repeat(sequence) => self.keys.repeat(sequence, Some(context)),
+                Action::NoOp => {},
+                _ => self.status = Some("This Vim command is not available in the prompt editor; it never sends or executes anything.".into()),
+            }
+        }
+        if remaining == 0 { self.keys = default_vim_keys(); self.status = Some("Vim repeat limit reached; returned to Normal without executing application commands.".into()); }
+        let text = self.text();
+        if edit.text != text { edit.replace_text_recorded(text); }
+        let focus = byte(&edit.text, &self.buffer.get_leader(self.group));
+        if let Some((head, anchor, shape)) = self.buffer.get_leader_selection(self.group) {
+            let (mut a, mut b) = (byte(&edit.text, &anchor), byte(&edit.text, &head));
+            match shape {
+                TargetShape::LineWise => {
+                    let low = a.min(b); let high = a.max(b);
+                    let start = edit.text[..low].rfind('\n').map_or(0, |i| i + 1);
+                    let end = edit.text[high..].find('\n').map_or(edit.text.len(), |i| high + i + 1);
+                    if a <= b { a = start; b = end; } else { a = end; b = start; }
+                }
+                _ => if a <= b { b = next(&edit.text, b); } else { a = next(&edit.text, a); },
+            }
+            edit.set_selection(a, b);
+        } else { edit.set_caret(focus); }
+        self.exported = (edit.text.clone(), edit.anchor, edit.focus);
+    }
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    fn run(editor: &mut Editor, edit: &mut TextEdit, keys: &str) {
+        for ch in keys.chars() {
+            let code = if ch == '\u{1b}' { KeyCode::Esc } else { KeyCode::Char(ch) };
+            editor.key(KeyEvent::new(code, KeyModifiers::NONE).into(), edit);
+        }
+    }
+    #[test] fn grammar_operators_counts_text_objects_registers_and_dot_are_engine_owned() {
+        let mut edit = TextEdit::new("one two three\nfour five\n"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "dw"); assert_eq!(edit.text, "two three\nfour five\n");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one two three\nfour five\n");
+        run(&mut editor, &mut edit, "gg02dw"); assert_eq!(edit.text, "three\nfour five\n");
+        run(&mut editor, &mut edit, "ciwhello\u{1b}"); assert_eq!(edit.text, "hello\nfour five\n");
+        run(&mut editor, &mut edit, "j0."); assert_eq!(edit.text, "hello\nhello five\n");
+    }
+    #[test] fn no_sentinel_leaks_and_unicode_selections_use_valid_bytes() {
+        let mut edit = TextEdit::new("café 🦀\n尾"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "A!\u{1b}"); assert_eq!(edit.text, "café 🦀!\n尾");
+        run(&mut editor, &mut edit, "gg0ve"); assert_eq!(edit.selected(), "café");
+        run(&mut editor, &mut edit, "d"); assert_eq!(edit.text, " 🦀!\n尾");
+        assert!(edit.text.is_char_boundary(edit.anchor) && edit.text.is_char_boundary(edit.focus));
+    }
+    #[test] fn external_edits_are_never_overwritten_by_stale_modal_text() {
+        let mut edit = TextEdit::new("original"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "i");
+        edit.insert("日本語");
+        run(&mut editor, &mut edit, "!\u{1b}"); assert_eq!(edit.text, "日本語!original");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "original");
+    }
+    #[test] fn native_replacement_deletion_and_submitted_clear_do_not_revive_prior_work() {
+        let mut edit = TextEdit::new("first café second"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "i");
+        edit.set_selection(6, 11); edit.insert("尾");
+        run(&mut editor, &mut edit, "\u{1b}"); assert_eq!(edit.text, "first 尾 second");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "first café second");
+        edit.clear(); run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "");
+        assert_eq!((edit.anchor, edit.focus), (0, 0));
+    }
+    #[test] fn linewise_yank_paste_and_escape_preserve_exact_trailing_newlines() {
+        let mut edit = TextEdit::new("one\ntwo"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "yyp"); assert_eq!(edit.text, "one\none\ntwo");
+        run(&mut editor, &mut edit, "V"); assert_eq!(edit.selected(), "one\n");
+        run(&mut editor, &mut edit, "\u{1b}\u{1b}"); assert_eq!(edit.selected(), ""); assert_eq!(editor.label(), "NORMAL");
+        run(&mut editor, &mut edit, "ggdG"); assert_eq!(edit.text, "");
+    }
+    #[test] fn unavailable_command_lines_never_execute_or_insert_command_text_into_the_draft() {
+        for command in [":!echo dangerous", ":wq", "/needle", "?needle"] {
+            let mut edit = TextEdit::new("preserved prompt"); edit.set_caret(0);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, command);
+            assert_eq!(edit.text, "preserved prompt");
+            assert!(editor.status.as_ref().is_some_and(|status| status.contains("not available")));
+            run(&mut editor, &mut edit, "\u{1b}A!\u{1b}"); assert_eq!(edit.text, "preserved prompt!");
+        }
+    }
+}

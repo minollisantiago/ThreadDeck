@@ -6,6 +6,7 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if s.draft_key().is_none() || s.demo || s.replay_mode { return; }
     s.composer.editor_prefix = None;
     s.composer.expanded = !s.composer.expanded;
+    s.composer.vim_editor = None;
     if s.composer.expanded {
         s.composer.editor_away = s.away; let generation = s.generation;
         tx.read_anchor("message-rows", move |s: &mut State, anchor, _| { if generation == s.generation && s.composer.expanded { s.composer.editor_anchor = anchor; } });
@@ -30,6 +31,54 @@ fn icon_button(s: &State, key: &str, label: &str, icon: &str, active: bool, acti
     el().key(key).role("button").label(label).help(label).focusable(true).size(34.0, 34.0).center().radius(8.0)
         .fill(if active { appearance::mix(t.accent, t.surface, 0.14) } else { t.surface }).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
         .child(shell::icon(s, icon, if icon == "Paperclip" { 17.0 } else { 14.0 }, if active { t.ink } else { t.muted })).on_press(action)
+}
+fn vim_key(s: &mut State, event: &rune::KeyEvent) -> bool {
+    use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    if !s.composer.expanded || !s.preferences.vim_enabled() { return false; }
+    let Some(thread) = s.draft_key().cloned() else { return false; };
+    let Some(draft) = s.composer.drafts.get_mut(&thread) else { return false; };
+    if draft.text.is_composing() { return false; }
+    if s.composer.vim_editor.as_ref().is_none_or(|(key, _)| key != &thread) {
+        s.composer.vim_editor = Some((thread, crate::vim_editor::Editor::new(&draft.text)));
+    }
+    let editor = &mut s.composer.vim_editor.as_mut().unwrap().1;
+    if event.mods.cmd && (matches!(event.key, rune::Key::Command('z')) || matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("z"))) {
+        editor.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE).into(), &mut draft.text);
+        editor.key(KeyEvent::new(if event.mods.shift { KeyCode::Char('r') } else { KeyCode::Char('u') }, if event.mods.shift { KeyModifiers::CONTROL } else { KeyModifiers::NONE }).into(), &mut draft.text);
+        return true;
+    }
+    // Keep platform clipboard/select-all operations in the native field. Imported
+    // changes retain engine undo/registers; neither clipboard path can submit.
+    if event.mods.cmd && (matches!(event.key, rune::Key::Command('a' | 'c' | 'v' | 'x')) || matches!(&event.key, rune::Key::Text(value) if ["a", "c", "v", "x"].iter().any(|key| value.eq_ignore_ascii_case(key)))) { return false; }
+    if event.mods.alt || event.mods.logo { return false; }
+    let code = match &event.key {
+        rune::Key::Text(value) if value.chars().count() == 1 => KeyCode::Char(value.chars().next().unwrap()),
+        rune::Key::Command(ch) => KeyCode::Char(*ch),
+        rune::Key::Escape => KeyCode::Esc, rune::Key::Enter => KeyCode::Enter,
+        rune::Key::Backspace => KeyCode::Backspace, rune::Key::Delete => KeyCode::Delete,
+        rune::Key::Left => KeyCode::Left, rune::Key::Right => KeyCode::Right,
+        rune::Key::Up => KeyCode::Up, rune::Key::Down => KeyCode::Down,
+        rune::Key::Home => KeyCode::Home, rune::Key::End => KeyCode::End,
+        // Tab/Shift+Tab retain the native focus traversal rather than trapping a
+        // keyboard user in a modal field. Insert a literal tab through paste.
+        rune::Key::Tab => return false,
+        _ => return false,
+    };
+    let mut modifiers = KeyModifiers::NONE;
+    if event.mods.ctrl || event.mods.cmd { modifiers |= KeyModifiers::CONTROL; }
+    // Text already carries Shift/caps/layout. Crossterm shifted text is literal.
+    if event.mods.shift && !matches!(code, KeyCode::Char(_)) { modifiers |= KeyModifiers::SHIFT; }
+    editor.key(KeyEvent::new(code, modifiers).into(), &mut draft.text);
+    true
+}
+fn toggle_vim(s: &mut State, tx: &mut Tx) {
+    let previous = s.preferences.vim;
+    s.preferences.vim = Some(!s.preferences.vim_enabled());
+    match appearance::save(&s.preferences) {
+        Ok(()) => { s.composer.vim_editor = None; },
+        Err(error) => { s.preferences.vim = previous; s.composer.error = Some(format!("Vim preference was not saved: {error}")); },
+    }
+    if let Some(thread) = s.draft_key() { tx.focus(format!("composer-{thread}"), true); }
 }
 pub fn view(s: &State) -> El {
     if s.replay_mode || s.demo || s.draft_key().is_none() { return el(); }
@@ -88,10 +137,14 @@ pub fn view(s: &State) -> El {
             .active_descendant(if s.commands.inline { crate::command_picker::active_option(s) } else { String::new() })
             .on_input_paste_handler(rune::InputPasteHandler::new(composer::paste_image))
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
-            .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
-                if crate::command_picker::inline_key(s, event, tx) { return true; }
+             .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
+                if s.draft_key().and_then(|key| s.composer.drafts.get(key)).is_some_and(|draft| draft.text.is_composing()) { return false; }
                 if input_key(s, event, tx) { return true; }
-                if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; } false
+                if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; }
+                let vim = s.composer.expanded && s.preferences.vim_enabled();
+                let insert = s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.mode() == modalkit::env::vim::VimMode::Insert);
+                if (!vim || insert && event.key != rune::Key::Escape) && crate::command_picker::inline_key(s, event, tx) { return true; }
+                vim_key(s, event)
             });
         editor = editor.child(if s.composer.expanded { auto_grow(field, 1, 100_000).key("composer-grow").grow(1.0).min_h(0.0).max_h(f32::MAX) }
             else { auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0) });
@@ -128,6 +181,17 @@ pub fn view(s: &State) -> El {
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     tools = tools.child(crate::model_picker::toolbar(s));
     tools = tools.child(crate::command_picker::toolbar(s));
+    if s.composer.expanded {
+        if s.preferences.vim_enabled() {
+            let current = s.composer.vim_editor.as_ref().filter(|(key, _)| Some(key) == s.draft_key()).map(|(_, editor)| editor);
+            tools = tools.child(text(current.map_or("NORMAL", |editor| editor.label())).key("vim-mode").role("status").label("Vim mode").font(font(10.0)).color(t.ink));
+            if let Some(status) = current.and_then(|editor| editor.status.as_ref()) {
+                panel = panel.child(text(status).key("vim-status").role("status").font(font(10.0)).color(t.warning).w_full().wrap());
+            }
+        }
+        tools = tools.child(el().key("toggle-vim").role("button").label(if s.preferences.vim_enabled() { "Vim on; turn Vim off" } else { "Vim off; turn Vim on" }).checked(s.preferences.vim_enabled()).focusable(true).min_h(34.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+            .child(text(if s.preferences.vim_enabled() { "Vim on" } else { "Vim off" }).font(font(11.0)).color(t.ink)).on_press(toggle_vim));
+    }
     tools = tools.child(el().grow(1.0))
         .child(crate::session_controls::stop_button(s))
         .child(icon_button(s, "toggle-composer", if s.composer.expanded { "Restore compact composer · Ctrl P, P" } else { "Expand composer · Ctrl P, P" }, if s.composer.expanded { "Minimize2" } else { "Expand" }, false, toggle))

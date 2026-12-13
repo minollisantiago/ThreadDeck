@@ -48,6 +48,7 @@ struct Receipt {
     #[serde(rename = "sessionId")] session_id: Option<String>,
 }
 pub struct Composer {
+    pub vim_editor: Option<(String, crate::vim_editor::Editor)>,
     pub recording: crate::audio_recording::Recorder,
     pub focused: bool,
     pub expanded: bool, pub editor_anchor: Option<(String, f32)>, pub editor_away: bool,
@@ -91,7 +92,7 @@ impl Composer {
             }
         }
         let journal_error = error.is_some();
-        Self { recording: Default::default(), focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
+        Self { vim_editor: None, recording: Default::default(), focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
             drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
             uploading: false, dragging: false, busy: false, next_check: 0.0, next_operation: 0, journal }
     }

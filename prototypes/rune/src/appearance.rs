@@ -25,6 +25,9 @@ pub struct Preferences {
     pub mode: Mode, pub palette: Palette, pub dark: Dark, pub light: Light,
     pub filter: Filter, pub state_groups: bool, pub sidebar_hidden: bool,
     pub collapsed: HashSet<String>, pub diagnostics: bool, pub profile: String,
+    // Missing in legacy Rust preferences means on, matching Electron's default.
+    // Never read or modify Electron localStorage.
+    pub vim: Option<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,6 +46,7 @@ pub fn mix(a: Color, b: Color, amount: f32) -> Color {
     Color { r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b), a: a.a * amount + b.a * (1.0 - amount) }
 }
 impl Preferences {
+    pub fn vim_enabled(&self) -> bool { self.vim != Some(false) }
     pub fn badge(&self, state: &str) -> (Color, Color) {
         let t = self.theme();
         if self.mode == Mode::Light {

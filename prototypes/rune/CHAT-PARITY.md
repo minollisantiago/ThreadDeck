@@ -93,7 +93,8 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
       never transcribe/send until separate Send/Queue, preserve draft intent.
 - [x] Microphone recording/finalization/preview/protected upload and failed-upload retry.
 - [x] Safe rendered HTML preview, pinning and detached windows.
-- [ ] Optional expanded-composer Vim mode.
+- [ ] Complete expanded-composer Vim parity: native mature-engine core and persisted
+      on/off control are implemented; advanced command/search/macro and block UI remain.
 
 ## 8. Verification
 
@@ -208,3 +209,46 @@ navigation, unsupported restart, denied/cancelled capture, missing helper and
 invalid/lost ACK. Workspace unit tests, Windows cross-build and the complete
 native synthetic regression pass. This is a separate-window functional recording
 workflow, not Electron's inline waveform/visual parity or human mic acceptance.
+
+## 11. Expanded-composer modal editing foundation
+
+The expanded native field now has an independent Rust-owned Vim on/off preference,
+defaulting on when absent in legacy preferences, like Electron's `threaddeck:vim`.
+The compact composer remains ordinary native editing. Toggling never changes the
+draft, caret/selection, files, delivery state or Electron localStorage; a failed
+preference write retains the previous mode and announces the error. Escape belongs
+to Vim, including repeated Normal-mode presses; Tab keeps native focus traversal.
+Ctrl P, P and explicit Ctrl+Enter/Queue retain their existing app contracts.
+
+The grammar and editing engine are pinned **modalkit 0.0.32**, not a handwritten
+approximation of Vim: https://docs.rs/modalkit/0.0.32/modalkit/ . Operators, counts,
+motions, text objects, registers, yank/paste, character/line Visual editing,
+insert/replace and dot-repeat use that engine. All mutations still enter the
+existing native TextEdit/private draft CAS path. Unicode byte/character mapping
+keeps native selections valid; an engine-only trailing newline never enters a
+draft. Native clipboard/IME text imports as a local edit without discarding
+modal undo/registers. Active composition is left to Rune. A replaced/consumed draft
+resets the shadow history so `u` cannot resurrect a submitted prompt. Switching
+drafts never exports another conversation's modal buffer. The engine cannot submit,
+execute shell commands, open files/windows or perform filesystem completion.
+
+This is **core modal editing progress, not full CodeMirror Vim parity**. Command
+and search lines currently announce unavailable, consume command text without
+inserting it into the prompt, and return on Escape. Macro actions and application
+commands are refused. Block editing uses the engine but its rectangular/multicaret
+selection presentation, native clipboard behavior in every modal shape, measured
+wrapped-screen motions, advanced Ex/search/macro integration and broader IME/human
+acceptance still need completion. The overall Vim backlog stays open. Repeat/count
+and local text expansion have explicit bounds; ordinary editing remains available
+by turning Vim off. There is no external Vim/Neovim executable or webview editor.
+
+Verification uses only temporary state and `ThreadDeck-Rune-Verify.exe`: native
+D3D12 core modes, durable modal edits, Unicode insertion, repeated Escape/focus,
+visual delete/undo, persisted toggle/restart, dark/light captures, draft navigation,
+command refusal and one-shot Send/consumed-draft undo. Rust tests exercise operators,
+text objects/counts, dot, yank/paste, exact newlines, Unicode selection, native edit
+import/undo and command-line refusal. No real agent prompts or actual app installation.
+The Rust workspace passes 130 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+tests; Windows cross-build and the complete native D3D12 regression pass (167 lines).
+The paused/restarted earlier full attempts were interrupted, not passing evidence;
+the final uninterrupted full run completed all assertions.

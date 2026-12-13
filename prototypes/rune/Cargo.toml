@@ -21,6 +21,7 @@ url = "2"
 chrono = { version = "0.4.42", default-features = false, features = ["clock"] }
 chrono-tz = "0.10"
 regex = "1.12"
+modalkit = { version = "=0.0.32", default-features = false }
 
 [patch.crates-io]
 winit = { git = "https://github.com/anomalyco/rune", rev = "f9a9ae8529d7eea8ac55142365184d08aee92413" }

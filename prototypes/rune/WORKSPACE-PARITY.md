@@ -315,7 +315,9 @@ Evidence: `src/components/appearance-settings.tsx`,
   Native pause, completion/attention alerts, sounds and close-to-tray now use
   Rust-owned settings; see `DESKTOP-PARITY.md` for verification and OS limitations.
   Electron's settings are never altered to simulate parity.
-- Composer controls still need optional expanded-editor Vim and inline visual
+- Composer controls have core mature-engine optional expanded-editor Vim with an
+  independent persisted default-on toggle; advanced command/search/macro and block
+  presentation remain (`CHAT-PARITY.md`), alongside inline visual
   comparisons. Separate trusted native recording/playback companions now work;
   see `CHAT-PARITY.md` for their boundaries and verification. Uploaded-audio
   transcription intent requires both

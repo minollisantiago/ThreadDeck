@@ -703,6 +703,76 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--vim-only' in sys.argv or len(sys.argv) == 1:
+                def modal_keys(at, names):
+                    return [{'t': at + index * .12, 'type': 'key', 'name': name} for index, name in enumerate(names)]
+
+                opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                    {'t': 1.0, 'type': 'type', 'text': 'one two', 'every': .08}, tap(2.1, 'toggle-composer')]
+                reset()
+                nodes, native_state = capture('vim-normal-delete', opened + modal_keys(2.5, ['g', 'g', '0', 'd', 'w']), 4.4)
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'NORMAL' for n in nodes)
+                assert any(n.get('text') == 'two' for n in nodes) and not state['submits']
+                saved = json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                assert saved['text'] == 'two'
+                shutil.copy2(root / 'vim-normal-delete/screen.png', '/tmp/opencode/rune-vim-dark.png')
+                print('PASS: native expanded Vim defaults to NORMAL and real modal word deletion durably edits only the unsent draft.')
+
+                reset()
+                inserted = opened + modal_keys(2.5, ['g', 'g', '0', 'i']) + [
+                    {'t': 3.2, 'type': 'type', 'text': 'café ', 'every': .08}] + modal_keys(3.9, ['Escape', 'Escape', 'A', '!'])
+                nodes, native_state = capture('vim-insert-escape', inserted + modal_keys(4.5, ['Escape']), 5.5)
+                assert any(n.get('text') == 'café one two!' for n in nodes) and not state['submits']
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'café one two!'
+                print('PASS: native INSERT, Unicode committed text, repeated Escape and append retain focus and never submit.')
+
+                reset()
+                nodes, _ = capture('vim-visual-undo', opened + modal_keys(2.5, ['g', 'g', '0', 'v', 'e', 'd', 'u']), 4.8)
+                assert any(n.get('text') == 'one two' for n in nodes) and not state['submits']
+                print('PASS: native VISUAL word deletion and modal undo restore exact draft text without delivery.')
+
+                reset()
+                nodes, native_state = capture('vim-toggle-off', opened + [tap(2.5, 'toggle-vim'),
+                    {'t': 2.9, 'type': 'type', 'text': '!', 'every': .08}], 4, state_name='vim-toggle-state')
+                assert any(n.get('name') == 'Vim off; turn Vim on' for n in nodes)
+                assert not any(n.get('key') == 'vim-mode' for n in nodes)
+                assert json.loads((native_state / 'ThreadDeckRunePrototype/preferences.json').read_text())['vim'] is False
+                assert any(n.get('text') == 'one two!' for n in nodes) and not state['submits']
+                reset()
+                nodes, _ = capture('vim-toggle-restart', [tap(.6, 'thread-0'), tap(1.2, 'toggle-composer')], 2.8, state_name='vim-toggle-state')
+                assert any(n.get('name') == 'Vim off; turn Vim on' for n in nodes)
+                assert any(n.get('text') == 'one two!' for n in nodes) and not state['submits']
+                print('PASS: real native Vim toggle preserves text/caret, persists independently and restores TEXT editing after process restart.')
+
+                reset()
+                nodes, _ = capture('vim-light', opened + [tap(2.5, 'theme-toggle'), tap(3.0, f'composer-{A}')] + modal_keys(3.3, ['g', 'g', '0', 'v', 'e']), 4.8)
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'VISUAL' for n in nodes)
+                shutil.copy2(root / 'vim-light/screen.png', '/tmp/opencode/rune-vim-light.png')
+                assert not state['submits']
+                print('PASS: native light-theme VISUAL mode and keyboard-operable Vim toggle render without sending.')
+
+                reset()
+                nodes, _ = capture('vim-draft-navigation', opened + modal_keys(2.5, ['g', 'g', '0', 'd', 'w']) + [
+                    tap(3.4, 'thread-1'), tap(3.8, f'composer-{B}')]+modal_keys(4.1, ['i', 'B', 'Escape'])+[
+                    tap(4.8, 'thread-0')], 6)
+                assert any(n.get('text') == 'two' for n in nodes) and not state['submits']
+                print('PASS: modal shadow state is draft-scoped; navigation never exports one conversation’s text into another.')
+
+                reset()
+                nodes, _ = capture('vim-command-refusal', opened + modal_keys(2.5, [':', 'w', 'q', 'Enter', 'Escape', 'A', '!', 'Escape']), 4.8)
+                assert any(n.get('text') == 'one two!' for n in nodes) and not state['submits']
+                print('PASS: unavailable Vim command lines consume command text without mutating/submitting the prompt; Escape restores editing.')
+
+                reset()
+                nodes, native_state = capture('vim-send-clear', opened + [
+                    {'t': 2.5, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}] + modal_keys(3.6, ['u']), 5)
+                assert len(state['submits']) == 1 and state['submits'][0]['text'] == 'one two'
+                draft_file = native_state / f'ThreadDeckRunePrototype/drafts/{A}.json'
+                assert not draft_file.exists() or json.loads(draft_file.read_text())['data']['text'] == ''
+                assert not any(n.get('key') == 'draft-store-error' for n in nodes)
+                print('PASS: explicit Ctrl+Enter submits once through the existing durable path; modal undo cannot resurrect a consumed draft.')
+                if '--vim-only' in sys.argv:
+                    return
             if '--recording-only' in sys.argv or not any(flag in sys.argv for flag in ('--forward-only', '--playback-only', '--audio-only', '--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
                 opened = [tap(.6, 'thread-0'), tap(1.5, 'record-audio')]
                 reset('recording-ready')
