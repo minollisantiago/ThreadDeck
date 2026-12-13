@@ -367,7 +367,15 @@ unit check through the actual composer key router. Regression checks cover Unico
 replacement plus exact one-step undo, Shift selection deletion/newlines, light
 Replace focus and unchanged text on Escape. This does not implement arbitrary
 Normal/Visual native selection semantics or claim exhaustive OS IME acceptance.
-The Rust workspace passes 153 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Oversized numeric Ex addresses/offsets are now refused before entering the upstream
+parser: modalkit 0.0.32 otherwise panics on an overflowing `usize` parse. A regression
+unit test reproduced that exact panic before the guard; tests now preserve text,
+carets and named registers for oversized single/range/offset forms and verify later
+editing/undo. Native Windows checks confirm announced refusal without a crash,
+durable draft preservation and subsequent local editing. The guard bounds numeric
+runs in the current closed local Ex grammar, which has no accepted numeric string
+literals; it does not catch panics or mutate the dependency checkout.
+The Rust workspace passes 154 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

@@ -937,6 +937,19 @@ exit $p.ExitCode"""
                 print('PASS: native Ex repeated-search address without a prior pattern refuses without draft mutation or dispatch.')
 
                 reset()
+                oversized_address = ex_opened + modal_keys(3.2, [':']) + [
+                    {'t': 3.5, 'type': 'type', 'text': '1+999999999999999999999999999d', 'every': .08}]
+                nodes, native_state = capture('vim-ex-oversized-address', oversized_address + modal_keys(6.2, ['Enter']), 7.4)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
+                assert any(n.get('key') == 'vim-status' and 'too large' in n.get('text', '') for n in nodes)
+                assert not state['submits']
+                reset()
+                nodes, native_state = capture('vim-ex-oversized-address-recovery', oversized_address + modal_keys(6.2, ['Enter', ':', '2', 'd', 'Enter', 'u']), 7.8)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
+                assert not state['submits']
+                print('PASS: oversized Ex address/offset numbers are refused before the upstream parser can panic; native editing and undo remain usable.')
+
+                reset()
                 selected_insert = ex_opened + modal_keys(3.2, ['i']) + [
                     {'t': 3.5, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}]
                 nodes, native_state = capture('vim-native-selected-insert', selected_insert + modal_keys(3.8, ['尾', '!', 'Escape']), 5.2)

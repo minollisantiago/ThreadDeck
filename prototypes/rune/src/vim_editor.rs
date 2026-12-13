@@ -180,6 +180,13 @@ impl Editor {
         // Use the mature Ex parser, but never its default host-command machine:
         // that machine includes file/window/write operations. This is a closed
         // local edit allowlist, validated completely before touching the buffer.
+        // modalkit 0.0.32 parses range numbers/offsets with usize::parse().unwrap().
+        // Bound numeric runs BEFORE entering it, not by catching a panic after
+        // state changes. Our closed Ex grammar has no numeric string literals:
+        // only addresses/offsets/counts can be accepted here.
+        if input.split(|ch: char| !ch.is_ascii_digit()).any(|number| !number.is_empty() && number.parse::<usize>().is_err()) {
+            return Err("Vim Ex: line address or count is too large; no edit was applied.".into());
+        }
         let command: CommandDescription = input.parse().map_err(|error| format!("Vim Ex: {error}"))?;
         let name = command.command.as_str();
         let history = match name { "u" | "undo" => Some(HistoryAction::Undo(Count::Exact(1))), "red" | "redo" => Some(HistoryAction::Redo(Count::Exact(1))), _ => None };
@@ -643,6 +650,19 @@ impl Editor {
             assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "one\n");
         }
         run(&mut editor, &mut edit, ":2y \"b\nG\"bp"); assert!(edit.text.ends_with("three\ncafé"));
+    }
+    #[test] fn oversized_ex_address_numbers_refuse_without_panicking_or_mutating() {
+        let mut edit = TextEdit::new("one\ncafé\nthree"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":1y a\n");
+        for command in [":999999999999999999999999999d\n", ":1+999999999999999999999999999d\n", ":1;999999999999999999999999999d\n", ":1,-999999999999999999999999999d\n"] {
+            let before = (edit.text.clone(), edit.carets());
+            run(&mut editor, &mut edit, command);
+            assert!(editor.status.is_some()); assert_eq!((edit.text.clone(), edit.carets()), before);
+            assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "one\n");
+        }
+        run(&mut editor, &mut edit, ":2d\n"); assert_eq!(edit.text, "one\nthree");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one\ncafé\nthree");
     }
     #[test] fn ex_repeated_search_addresses_share_regex_and_wrap_at_line_boundaries() {
         let mut edit = TextEdit::new("café first café\nmiddle\ncafé last\ntail"); edit.set_caret(0);
