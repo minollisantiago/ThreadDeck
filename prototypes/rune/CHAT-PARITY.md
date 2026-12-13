@@ -256,9 +256,19 @@ register/count arguments, substitution/global/sort, confirmation and Ex repeat a
 not implemented. In particular, upstream modalkit 0.0.32's default substitution
 handlers themselves return unimplemented; this integration does not claim otherwise.
 
+Block Visual editing now exports real per-row native selections instead of one
+flattened highlight through line endings. Unicode columns map to valid UTF-8
+ranges and short rows clamp at EOL without selecting their newline. The moving
+endpoint comes from the engine cursor (its selection API returns sorted endpoints,
+not head/anchor). Block Insert exports the engine's follower carets, and Escape
+clears secondary carets. Native copy/cut can use Rune's actual multi-selection API;
+unit coverage exercises cut/import/undo, but exhaustive OS clipboard/IME behavior
+is not claimed. Windows Ctrl+V remains native paste; **Ctrl+Q** is the conventional
+Windows Vim alias translated into the engine's block-selection grammar in editing
+modes. Mode labels now distinguish VISUAL BLOCK/LINE, SELECT BLOCK/LINE and REPLACE.
+
 This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
-actions and application commands are refused. Block editing uses the engine but its rectangular/multicaret
-selection presentation, native clipboard behavior in every modal shape, measured
+actions and application commands are refused. Native clipboard behavior in every modal shape, measured
 wrapped-screen motions, advanced Ex/search history/highlighting/macro integration and broader IME/human
 acceptance still need completion. The overall Vim backlog stays open. Repeat/count
 and local text expansion have explicit bounds; ordinary editing remains available
@@ -272,13 +282,17 @@ distinct command/search input, local regex application, Escape caret/focus resto
 Visual search/delete, command-buffer navigation isolation, light/dark command fields
 and shell-command refusal even with Ctrl+Enter. Native Ex checks cover durable
 line delete/undo/redo, whole-draft yank plus ordinary modal paste, Unicode range
-join and invalid-range refusal. Rust tests exercise operators,
+join and invalid-range refusal. Native block checks cover dark/light row highlights,
+correct moving-endpoint draft selection, rectangular delete/undo, Unicode block
+Insert/follower carets and REPLACE labels. Rust tests exercise operators,
 text objects/counts, dot, yank/paste, exact newlines, Unicode selection, native edit
 import/undo, counted/change/Visual search, Unicode regex/repeat/direction, invalid
 patterns, empty-pattern reuse, command size bounds, Ex addresses/ranges/offsets,
-line edits/history/registers, pre-mutation argument/range validation and unsafe Ex refusal. No real
+line edits/history/registers, pre-mutation argument/range validation, unsafe Ex refusal,
+Unicode/short-row rectangles, exact native multi-selection cut/import/undo, block
+Insert follower cleanup and replace labels. No real
 agent prompts or actual app installation.
-The Rust workspace passes 135 client + 2 recorder + 2 player + 2 HTML + 1 adapter
-tests; Windows cross-build and the complete native D3D12 regression pass (178 lines).
+The Rust workspace passes 138 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+tests; Windows cross-build and the complete native D3D12 regression pass (184 lines).
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

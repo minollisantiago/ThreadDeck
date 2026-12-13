@@ -8,7 +8,7 @@ use modalkit::{
     keybindings::BindingMachine,
     prelude::*,
 };
-use rune::TextEdit;
+use rune::{Caret, TextEdit};
 
 pub struct Editor {
     keys: VimMachine<TerminalKey>,
@@ -17,7 +17,7 @@ pub struct Editor {
     store: Store<EmptyInfo>,
     // The exact view last exported. Pointer/IME/native paste changes are external,
     // never permission to export a stale shadow document into a new draft.
-    exported: (String, usize, usize),
+    exported: (String, Vec<Caret>),
     pub command: Option<CommandLine>,
     pub status: Option<String>,
 }
@@ -83,10 +83,17 @@ impl Editor {
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
         Self { keys: default_vim_keys(), buffer, group, store: Store::default(),
-            exported: (edit.text.clone(), edit.anchor, edit.focus), command: None, status: None }
+            exported: (edit.text.clone(), edit.carets()), command: None, status: None }
     }
     pub fn mode(&self) -> VimMode { self.keys.mode() }
     pub fn label(&self) -> &'static str {
+        if let Some(mode) = self.keys.show_mode() {
+            if mode.starts_with("-- REPLACE --") { return "REPLACE"; }
+            if mode.starts_with("-- VISUAL BLOCK --") { return "VISUAL BLOCK"; }
+            if mode.starts_with("-- VISUAL LINE --") { return "VISUAL LINE"; }
+            if mode.starts_with("-- SELECT BLOCK --") { return "SELECT BLOCK"; }
+            if mode.starts_with("-- SELECT LINE --") { return "SELECT LINE"; }
+        }
         match self.mode() {
             VimMode::Insert => "INSERT", VimMode::Visual => "VISUAL", VimMode::Select => "SELECT",
             VimMode::OperationPending => "OPERATOR", VimMode::Command => "COMMAND", _ => "NORMAL",
@@ -170,7 +177,7 @@ impl Editor {
         self.status = None;
         if edit.text != self.exported.0 && !edit.has_history() { *self = Self::new(edit); }
         let viewport = ViewportContext { corner: Cursor::default(), dimensions: (100, 30), wrap: false };
-        if (edit.text != self.exported.0 || (edit.anchor, edit.focus) != (self.exported.1, self.exported.2)) && let Err(error) = self.import(edit, &viewport) {
+        if (edit.text != self.exported.0 || edit.carets() != self.exported.1) && let Err(error) = self.import(edit, &viewport) {
             self.status = Some(error); return;
         }
         self.keys.input_key(key);
@@ -234,21 +241,43 @@ impl Editor {
         if remaining == 0 { self.keys = default_vim_keys(); self.status = Some("Vim repeat limit reached; returned to Normal without executing application commands.".into()); }
         let text = self.text();
         if edit.text != text { edit.replace_text_recorded(text); }
-        let focus = byte(&edit.text, &self.buffer.get_leader(self.group));
-        if let Some((head, anchor, shape)) = self.buffer.get_leader_selection(self.group) {
-            let (mut a, mut b) = (byte(&edit.text, &anchor), byte(&edit.text, &head));
-            match shape {
-                TargetShape::LineWise => {
-                    let low = a.min(b); let high = a.max(b);
-                    let start = edit.text[..low].rfind('\n').map_or(0, |i| i + 1);
-                    let end = edit.text[high..].find('\n').map_or(edit.text.len(), |i| high + i + 1);
-                    if a <= b { a = start; b = end; } else { a = end; b = start; }
+        let head = self.buffer.get_leader(self.group);
+        let focus = byte(&edit.text, &head);
+        if let Some((start, end, shape)) = self.buffer.get_leader_selection(self.group) {
+            // get_leader_selection returns sorted endpoints, not head/anchor.
+            // Preserve the engine's actual moving endpoint in the native field.
+            let anchor = if head == start { end } else { start };
+            if shape == TargetShape::BlockWise {
+                // Paint the actual engine rectangle, not a flattened selection
+                // through intervening line ends. Short lines clamp to EOL without
+                // selecting their newline; UTF-8 column mapping stays line-local.
+                let left = head.x.min(anchor.x); let right = head.x.max(anchor.x).saturating_add(1);
+                let selection = |line| {
+                    let start = byte(&edit.text, &Cursor::new(line, left));
+                    let end = byte(&edit.text, &Cursor::new(line, right));
+                    if head.x >= anchor.x { Caret::selection(start, end) } else { Caret::selection(end, start) }
+                };
+                let primary = selection(head.y);
+                let secondary: Vec<_> = (head.y.min(anchor.y)..=head.y.max(anchor.y)).filter(|line| *line != head.y).map(selection).collect();
+                edit.set_carets(primary, secondary);
+            } else {
+                let (mut a, mut b) = (byte(&edit.text, &anchor), byte(&edit.text, &head));
+                match shape {
+                    TargetShape::LineWise => {
+                        let low = a.min(b); let high = a.max(b);
+                        let start = edit.text[..low].rfind('\n').map_or(0, |i| i + 1);
+                        let end = edit.text[high..].find('\n').map_or(edit.text.len(), |i| high + i + 1);
+                        if a <= b { a = start; b = end; } else { a = end; b = start; }
+                    }
+                    _ => if a <= b { b = next(&edit.text, b); } else { a = next(&edit.text, a); },
                 }
-                _ => if a <= b { b = next(&edit.text, b); } else { a = next(&edit.text, a); },
+                edit.set_selection(a, b);
             }
-            edit.set_selection(a, b);
-        } else { edit.set_caret(focus); }
-        self.exported = (edit.text.clone(), edit.anchor, edit.focus);
+        } else {
+            let secondary = self.buffer.get_followers(self.group).iter().map(|cursor| Caret::caret(byte(&edit.text, cursor))).collect::<Vec<_>>();
+            edit.set_carets(Caret::caret(focus), secondary);
+        }
+        self.exported = (edit.text.clone(), edit.carets());
     }
 }
 
@@ -371,5 +400,43 @@ impl Editor {
             run(&mut editor, &mut edit, command);
             assert!(editor.status.is_some(), "{command}"); assert_eq!((edit.text.clone(), edit.anchor, edit.focus), before, "{command}");
         }
+    }
+    fn block(editor: &mut Editor, edit: &mut TextEdit) {
+        editor.key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL).into(), edit);
+    }
+    #[test] fn block_visual_exports_real_native_rectangles_and_cleans_up_on_escape() {
+        let mut edit = TextEdit::new("abcd\n尾éxy\nz\n1234"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "l"); block(&mut editor, &mut edit);
+        run(&mut editor, &mut edit, "ljjj");
+        assert_eq!(editor.label(), "VISUAL BLOCK");
+        assert_eq!(edit.selected_all(), "bc\néx\n23");
+        assert_eq!(edit.carets().len(), 4);
+        assert_eq!(edit.carets()[0], Caret::selection(16, 18));
+        for caret in edit.carets() { assert!(edit.text.is_char_boundary(caret.anchor) && edit.text.is_char_boundary(caret.focus)); }
+        run(&mut editor, &mut edit, "\u{1b}"); assert!(!edit.has_extra_carets()); assert_eq!(edit.selected_all(), "");
+    }
+    #[test] fn block_edit_native_cut_and_replace_labels_use_the_actual_engine_mode() {
+        let mut edit = TextEdit::new("abcd\nefgh\nijkl"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        block(&mut editor, &mut edit); run(&mut editor, &mut edit, "ljj");
+        assert_eq!(edit.selected_all(), "ab\nef\nij");
+        run(&mut editor, &mut edit, "d"); assert_eq!(edit.text, "cd\ngh\nkl"); assert!(!edit.has_extra_carets());
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "abcd\nefgh\nijkl");
+        run(&mut editor, &mut edit, "gg0"); block(&mut editor, &mut edit); run(&mut editor, &mut edit, "ljj");
+        edit.insert(""); // Rune's native rectangular cut edits all selected ranges.
+        run(&mut editor, &mut edit, "\u{1b}"); assert_eq!(edit.text, "cd\ngh\nkl");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "abcd\nefgh\nijkl");
+        run(&mut editor, &mut edit, "gg0R"); assert_eq!(editor.label(), "REPLACE");
+        run(&mut editor, &mut edit, "尾\u{1b}"); assert_eq!(edit.text, "尾bcd\nefgh\nijkl"); assert_eq!(editor.label(), "NORMAL");
+    }
+    #[test] fn block_insert_exports_engine_follower_carets_until_escape() {
+        let mut edit = TextEdit::new("abcd\nefgh\nijkl"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        block(&mut editor, &mut edit); run(&mut editor, &mut edit, "jjI");
+        assert_eq!(editor.label(), "INSERT"); assert_eq!(edit.carets().len(), 3);
+        run(&mut editor, &mut edit, "尾"); assert_eq!(edit.text, "尾abcd\n尾efgh\n尾ijkl"); assert_eq!(edit.carets().len(), 3);
+        run(&mut editor, &mut edit, "\u{1b}"); assert!(!edit.has_extra_carets());
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "abcd\nefgh\nijkl");
     }
 }

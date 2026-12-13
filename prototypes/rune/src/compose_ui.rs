@@ -42,6 +42,15 @@ fn vim_key(s: &mut State, event: &rune::KeyEvent) -> bool {
         s.composer.vim_editor = Some((thread, crate::vim_editor::Editor::new(&draft.text)));
     }
     let editor = &mut s.composer.vim_editor.as_mut().unwrap().1;
+    // Windows reserves Ctrl+V for the real native clipboard in every mode.
+    // Ctrl+Q is the conventional Windows Vim block-selection alias; translate
+    // only this alias into the mature engine's existing Ctrl+V grammar.
+    if (event.mods.ctrl || event.mods.cmd) && !event.mods.shift && !event.mods.alt && !event.mods.logo
+        && (matches!(event.key, rune::Key::Command('q')) || matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("q")))
+        && matches!(editor.mode(), modalkit::env::vim::VimMode::Normal | modalkit::env::vim::VimMode::Visual | modalkit::env::vim::VimMode::Select | modalkit::env::vim::VimMode::OperationPending) {
+        editor.key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL).into(), &mut draft.text);
+        return true;
+    }
     if event.mods.cmd && (matches!(event.key, rune::Key::Command('z')) || matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("z"))) {
         editor.key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE).into(), &mut draft.text);
         editor.key(KeyEvent::new(if event.mods.shift { KeyCode::Char('r') } else { KeyCode::Char('u') }, if event.mods.shift { KeyModifiers::CONTROL } else { KeyModifiers::NONE }).into(), &mut draft.text);

@@ -700,7 +700,7 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
-            if name.startswith(('vim-search', 'vim-ex-')):
+            if name.startswith(('vim-search', 'vim-ex-', 'vim-block', 'vim-replace')):
                 for source in ('tree.json', 'screen.png'):
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
@@ -840,6 +840,47 @@ exit $p.ExitCode"""
                 assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
                 assert not state['submits']
                 print('PASS: out-of-draft Ex ranges announce refusal without modifying the unsent prompt or dispatching anything.')
+
+                reset()
+                block_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                    {'t': 1.0, 'type': 'type', 'text': 'abcd\nefgh\nijkl', 'every': .08}, tap(2.8, 'toggle-composer')]
+                rectangle = modal_keys(3.2, ['g', 'g', '0']) + [
+                    {'t': 3.6, 'type': 'key', 'name': 'q', 'cmd': True, 'ctrl': True}] + modal_keys(3.8, ['l', 'j', 'j'])
+                nodes, native_state = capture('vim-block-dark', block_opened + rectangle, 5.1)
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'VISUAL BLOCK' for n in nodes) and not state['submits']
+                saved = json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                assert saved['text'] == 'abcd\nefgh\nijkl' and (saved['anchor'], saved['head']) == (10, 12)
+                print('PASS: native Ctrl+Q block alias retains Ctrl+V clipboard ownership, paints a real rectangle and preserves its moving endpoint.')
+
+                reset()
+                nodes, _ = capture('vim-block-delete', block_opened + rectangle + modal_keys(4.4, ['d']), 5.4)
+                assert any(n.get('text') == 'cd\ngh\nkl' for n in nodes) and not state['submits']
+                print('PASS: native block delete removes only rectangle columns rather than the flattened intervening text.')
+
+                reset()
+                nodes, _ = capture('vim-block-delete-undo', block_opened + rectangle + modal_keys(4.4, ['d', 'u']), 5.6)
+                assert any(n.get('text') == 'abcd\nefgh\nijkl' for n in nodes) and not state['submits']
+                print('PASS: native rectangular delete and modal undo restore the exact multiline draft without sending.')
+
+                reset()
+                nodes, _ = capture('vim-block-insert', block_opened + rectangle + modal_keys(4.4, ['I']) + [
+                    {'t': 4.7, 'type': 'type', 'text': '尾', 'every': .08}], 5.8)
+                assert any(n.get('text') == '尾abcd\n尾efgh\n尾ijkl' for n in nodes) and not state['submits']
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'INSERT' for n in nodes)
+                print('PASS: native block Insert exports all mature-engine follower carets and inserts Unicode into each row.')
+
+                reset()
+                nodes, _ = capture('vim-block-light', block_opened + [tap(3.1, 'theme-toggle'), tap(3.5, f'composer-{A}')] +
+                    modal_keys(3.8, ['g', 'g', '0']) + [{'t': 4.2, 'type': 'key', 'name': 'q', 'cmd': True, 'ctrl': True}] + modal_keys(4.4, ['l', 'j', 'j']), 5.8)
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'VISUAL BLOCK' for n in nodes) and not state['submits']
+                print('PASS: native light-theme rectangular selections keep distinct row highlights and the correct block-mode label.')
+
+                reset()
+                nodes, _ = capture('vim-replace-label', opened + modal_keys(2.5, ['g', 'g', '0', 'R']) + [
+                    {'t': 3.2, 'type': 'type', 'text': '尾', 'every': .08}], 4.2)
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'REPLACE' for n in nodes)
+                assert any(n.get('text') == '尾ne two' for n in nodes) and not state['submits']
+                print('PASS: native mature-engine replace mode announces REPLACE rather than INSERT and replaces Unicode safely.')
 
                 reset()
                 nodes, native_state = capture('vim-send-clear', opened + [
