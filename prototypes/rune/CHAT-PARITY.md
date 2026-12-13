@@ -251,10 +251,20 @@ offsets, comma and semicolon ranges and bare line-address navigation are support
 All addresses/arguments validate before any selection/text changes; out-of-draft,
 reversed and unsupported ranges fail closed. Shell, files, write/quit, application
 commands and command chains remain refused; Enter/Ctrl+Enter never submit prompts.
-No host dispatcher or external executable is present. Mark/search addresses, Ex
+No host dispatcher or external executable is present. Search addresses, Ex
 register/count arguments, substitution/global/sort, confirmation and Ex repeat are
 not implemented. In particular, upstream modalkit 0.0.32's default substitution
 handlers themselves return unimplemented; this integration does not claim otherwise.
+
+Ex mark addresses now resolve through the same engine cursor store used by normal
+`m`/jump commands, including named buffer/global marks, Visual marks and address
+offsets. They remain editor/draft-local; missing, reversed and out-of-draft marks
+fail before mutation. Marks follow the engine's text adjustments (including its
+behavior when marked text is deleted/undone), not saved native byte offsets. The
+host publishes the engine's sorted Visual endpoints as the conventional `<`/`>`
+marks; `:` from Visual prefills `'<,'>` in the native command line. Character, line
+and block selections all address full lines in Ex. Cancel never applies the range;
+explicit Enter uses the existing allowlist and returns to Normal.
 
 Block Visual editing now exports real per-row native selections instead of one
 flattened highlight through line endings. Unicode columns map to valid UTF-8
@@ -309,7 +319,12 @@ cover Unicode scratch selections, edited recall, history bounds/deduplication,
 cancel/empty/oversize exclusions and fresh-editor isolation. An initial native
 history-restoration check caught TextEdit replacement losing focus; using native
 `replace_text` preserves focus and content revision, and the same check passes.
-The Rust workspace passes 140 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Additional mark-address coverage verifies native named local/global ranges,
+Visual prefill/focus and durable line deletion; unit checks also cover mark offsets,
+missing/reversed marks, adjusted positions after insertion, remembered Visual marks,
+block-to-Ex line ranges and new-editor isolation. Marks on deleted text retain the
+upstream engine's adjustment/undo semantics, not an independent mark-history model.
+The Rust workspace passes 143 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

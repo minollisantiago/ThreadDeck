@@ -878,6 +878,27 @@ exit $p.ExitCode"""
                 print('PASS: out-of-draft Ex ranges announce refusal without modifying the unsent prompt or dispatching anything.')
 
                 reset()
+                nodes, native_state = capture('vim-ex-named-marks', ex_opened + modal_keys(3.2, [
+                    'g', 'g', 'j', 'm', 'a', 'j', 'm', 'B', ':', "'", 'a', ',', "'", 'B', 'd', 'Enter']), 6.4)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one'
+                assert not state['submits']
+                print('PASS: native Ex named local/global mark ranges use mature-engine stored positions and delete only addressed lines.')
+
+                reset()
+                visual_ex = ex_opened + modal_keys(3.2, ['g', 'g', 'j', 'V', 'j', ':'])
+                nodes, _ = capture('vim-ex-visual-range', visual_ex, 5.3)
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == "'<,'>" and n.get('name') == 'Vim Ex command' for n in nodes)
+                assert any(n.get('key') == 'vim-command-line' and n.get('focused') for n in nodes)
+                assert not state['submits']
+                print('PASS: native Visual-to-Ex prefills the actual selection marks in a separately focused local command field.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-visual-delete', visual_ex + modal_keys(4.2, ['d', 'Enter']), 5.5)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one'
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'NORMAL' for n in nodes) and not state['submits']
+                print('PASS: native Visual Ex delete consumes the prefilled line range once and restores NORMAL without dispatching work.')
+
+                reset()
                 block_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
                     {'t': 1.0, 'type': 'type', 'text': 'abcd\nefgh\nijkl', 'every': .08}, tap(2.8, 'toggle-composer')]
                 rectangle = modal_keys(3.2, ['g', 'g', '0']) + [

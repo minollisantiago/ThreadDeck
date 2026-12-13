@@ -52,13 +52,15 @@ fn byte(text: &str, pos: &Cursor) -> usize {
 fn next(text: &str, at: usize) -> usize { at + text[at..].chars().next().map_or(0, char::len_utf8) }
 
 // Address syntax belongs to modalkit's Ex parser. Resolve its typed local line
-// addresses here; unsupported mark/search addresses fail closed before any edit.
-fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize) -> Result<(usize, usize), String> {
-    fn address(ending: &RangeEnding, current: usize, last: usize) -> Result<usize, String> {
+// addresses here. Marks resolve only through this editor's mature cursor store;
+// unsupported search addresses fail closed before any edit.
+fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize, mark: impl Fn(Mark) -> Result<usize, String>) -> Result<(usize, usize), String> {
+    fn address(ending: &RangeEnding, current: usize, last: usize, mark: &impl Fn(Mark) -> Result<usize, String>) -> Result<usize, String> {
         let mut line = match ending.0 {
             RangeEndingType::Absolute(Count::Exact(count)) if count > 0 => count - 1,
             RangeEndingType::Current | RangeEndingType::Unspecified => current,
             RangeEndingType::Last => last,
+            RangeEndingType::Mark(Specifier::Exact(value)) => mark(value)?,
             _ => return Err("Vim Ex: this line address is not available; no edit was applied.".into()),
         };
         for modifier in &ending.1 {
@@ -74,11 +76,11 @@ fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize) -> Result<(u
     let result = match range {
         None => (current, current),
         Some(RangeSpec::Single(RangeEnding(RangeEndingType::All, offsets))) if offsets.is_empty() => (0, last),
-        Some(RangeSpec::Single(ending)) => { let line = address(ending, current, last)?; (line, line) },
+        Some(RangeSpec::Single(ending)) => { let line = address(ending, current, last, &mark)?; (line, line) },
         Some(RangeSpec::Double(first, end, init)) => {
-            let first = address(first, current, last)?;
+            let first = address(first, current, last, &mark)?;
             let current = if *init == RangeSearchInit::Start { first } else { current };
-            (first, address(end, current, last)?)
+            (first, address(end, current, last, &mark)?)
         },
     };
     if result.0 > result.1 { return Err("Vim Ex: reversed line range; no edit was applied.".into()); }
@@ -173,7 +175,9 @@ impl Editor {
         let text = self.text();
         let last = text.bytes().filter(|byte| *byte == b'\n').count();
         let current = self.buffer.get_leader(self.group).y.min(last);
-        let (first, mut end) = ex_range(command.range.as_ref(), current, last)?;
+        let (first, mut end) = ex_range(command.range.as_ref(), current, last, |mark| {
+            self.store.cursors.get_mark(String::new(), mark).map(|cursor| cursor.y).map_err(|error| format!("Vim Ex: {error}"))
+        })?;
         if matches!(name, "j" | "join") && command.range.is_none() { end = (first + 1).min(last); }
         if let Some(operation) = operation {
             let selection = CursorState::Selection(Cursor::new(end, 0), Cursor::new(first, 0), TargetShape::LineWise);
@@ -237,7 +241,11 @@ impl Editor {
             }
             match action {
                 Action::CommandBar(CommandBarAction::Focus(prompt, kind, action)) => {
-                    self.command = Some(CommandLine { text: TextEdit::new(""), prompt, kind, action: *action, history: None });
+                    // The engine owns the selection endpoints and adjusted marks.
+                    // Ex from Visual mode initially addresses those full lines,
+                    // including a rectangular selection, as in Vim/CodeMirror.
+                    let initial = if kind == CommandType::Command && self.buffer.get_leader_selection(self.group).is_some() { "'<,'>" } else { "" };
+                    self.command = Some(CommandLine { text: TextEdit::new(initial), prompt, kind, action: *action, history: None });
                 }
                 Action::Prompt(prompt) if self.command.is_some() => {
                     let command = self.command.take().unwrap();
@@ -296,6 +304,11 @@ impl Editor {
         let head = self.buffer.get_leader(self.group);
         let focus = byte(&edit.text, &head);
         if let Some((start, end, shape)) = self.buffer.get_leader_selection(self.group) {
+            // modalkit exposes the current selection but leaves the conventional
+            // Visual marks to its host. Store them in its adjusted cursor store,
+            // never as untracked native byte offsets or cross-draft state.
+            self.store.cursors.set_mark(String::new(), Mark::VisualBegin, start.clone());
+            self.store.cursors.set_mark(String::new(), Mark::VisualEnd, end.clone());
             // get_leader_selection returns sorted endpoints, not head/anchor.
             // Preserve the engine's actual moving endpoint in the native field.
             let anchor = if head == start { end } else { start };
@@ -511,6 +524,40 @@ impl Editor {
         editor.command.as_mut().unwrap().text.insert("X"); // Editing starts a new prefix search.
         editor.command_history(true); editor.command_history(false);
         assert_eq!(editor.command.as_ref().unwrap().text.text, "caféX");
+    }
+    #[test] fn ex_mark_addresses_use_engine_marks_offsets_and_pre_mutation_validation() {
+        let mut edit = TextEdit::new("one\ncafé\nthree\nfour"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "jmajjmBgg:'a\n"); assert_eq!(edit.focus, 4);
+        run(&mut editor, &mut edit, ":'a+1,'B-1y\nGp"); assert_eq!(edit.text, "one\ncafé\nthree\nfour\nthree");
+        for command in [":'zdelete\n", ":'B,'adelete\n", ":'a-9delete\n", ":'a,'zdelete\n"] {
+            let before = (edit.text.clone(), edit.carets()); run(&mut editor, &mut edit, command);
+            assert!(editor.status.is_some(), "{command}"); assert_eq!((edit.text.clone(), edit.carets()), before);
+        }
+        run(&mut editor, &mut edit, ":'a,'Bdelete\n");
+        assert_eq!(edit.text, "one\nthree"); assert!(editor.status.is_none());
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one\ncafé\nthree\nfour\nthree");
+        let mut fresh = Editor::new(&edit); run(&mut fresh, &mut edit, ":'adelete\n"); assert!(fresh.status.is_some());
+    }
+    #[test] fn visual_ex_prefills_engine_marks_and_remembers_them_after_escape() {
+        let mut edit = TextEdit::new("one\ncafé\nthree\nfour"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "jVj:");
+        assert_eq!(editor.command.as_ref().unwrap().text.text, "'<,'>");
+        run(&mut editor, &mut edit, "d\n"); assert_eq!(edit.text, "one\nfour"); assert!(editor.status.is_none());
+        assert_eq!(editor.mode(), VimMode::Normal);
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one\ncafé\nthree\nfour");
+        run(&mut editor, &mut edit, "ggVj\u{1b}:'<,'>j\n"); assert_eq!(edit.text, "one café\nthree\nfour");
+    }
+    #[test] fn ex_marks_follow_engine_text_adjustments_and_block_ranges_are_linewise() {
+        let mut edit = TextEdit::new("one\ncafé\nthree"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "jma");
+        run(&mut editor, &mut edit, "ggOnew\u{1b}:'a\n");
+        assert_eq!(&edit.text[edit.focus..], "café\nthree");
+        run(&mut editor, &mut edit, "gg0"); block(&mut editor, &mut edit);
+        run(&mut editor, &mut edit, "jj:d\n");
+        assert_eq!(edit.text, "three"); assert_eq!(editor.mode(), VimMode::Normal);
     }
     #[test] fn command_history_is_bounded_ephemeral_and_never_executes_on_recall() {
         let mut edit = TextEdit::new("one\ntwo"); edit.set_caret(0);
