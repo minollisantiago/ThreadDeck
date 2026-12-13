@@ -149,7 +149,11 @@ pub fn view(s: &State) -> El {
     }
     if let Some(draft) = draft {
         let draft_thread = thread.clone();
+        let (search_matches, search_limited) = if s.composer.expanded && s.preferences.vim_enabled() {
+            s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).map_or((vec![], false), |(_, editor)| editor.search_matches(&draft.text.text))
+        } else { (vec![], false) };
         let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
+            .text_highlights(search_matches.into_iter().enumerate().map(|(index, range)| rune::TextHighlight::new(range, appearance::mix(t.accent, t.surface, 0.22)).pad(0.0).vpad(0.0).radius(2.0).key(format!("vim-match-{index}"))))
             .placeholder("Ask anything, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
             .return_inserts_newline(true)
             .expanded(s.commands.open && s.commands.inline).controls(if s.commands.inline { "command-options" } else { "" })
@@ -172,6 +176,9 @@ pub fn view(s: &State) -> El {
             });
         editor = editor.child(if s.composer.expanded { auto_grow(field, 1, 100_000).key("composer-grow").grow(1.0).min_h(0.0).max_h(f32::MAX) }
             else { auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0) });
+        if search_limited {
+            editor = editor.child(text("Vim search painting is limited to 4096 matches and drafts up to 1 MiB; search navigation is unchanged.").key("vim-search-paint-limit").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
+        }
         if s.composer.expanded && s.preferences.vim_enabled()
             && let Some(command) = s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).and_then(|(_, editor)| editor.command.as_ref()) {
             let label = match command.prompt.as_str() { "/" => "Vim forward search", "?" => "Vim backward search", _ => "Vim Ex command" };
@@ -331,6 +338,30 @@ pub fn outgoing(s: &State) -> El {
             assert!(vim_key(&mut state, &key(rune::Key::Text("i".into()))));
             let shifted = rune::KeyEvent { key: rune::Key::Right, mods: rune::Mods { shift: true, ..Default::default() } };
             assert!(!vim_key(&mut state, &shifted));
+        }
+    }
+    #[test] fn committed_search_paints_real_input_glyphs_in_both_themes() {
+        use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        for dark in [false, true] {
+            let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
+            state.composer = composer::Composer::new(true); state.composer.expanded = true;
+            state.preferences.vim = Some(true); state.preferences.mode = if dark { appearance::Mode::Dark } else { appearance::Mode::Light };
+            state.thread = Some("1580548865910898688".into());
+            let thread = state.thread.clone().unwrap();
+            let mut edit = TextEdit::new("café first\ncafé last"); edit.set_caret(0);
+            let mut editor = crate::vim_editor::Editor::new(&edit);
+            editor.key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE).into(), &mut edit);
+            editor.command.as_mut().unwrap().text.insert("caf.");
+            editor.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE).into(), &mut edit);
+            let carets = edit.carets();
+            state.composer.drafts.insert(thread.clone(), composer::Draft { text: edit, files: vec![] });
+            state.composer.vim_editor = Some((thread.clone(), editor));
+            let mut rt = Runtime::new(state, |s, _| col().w_full().h_full().child(view(s)), (1000.0, 800.0), Env::new(dark, 1.0));
+            rt.set_system_reduced_motion(true); rt.frame(0.0);
+            let matches: Vec<_> = rt.elements().into_iter().filter(|element| element.key.as_deref().is_some_and(|key| key.starts_with("vim-match-"))).collect();
+            assert_eq!(matches.len(), 2);
+            assert!(matches.iter().all(|element| element.rect[2] > 0.0 && element.rect[3] > 0.0));
+            assert_eq!(rt.state.composer.drafts[&thread].text.carets(), carets);
         }
     }
     fn height(prompt: &str) -> f32 {

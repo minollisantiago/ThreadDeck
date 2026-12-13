@@ -9,6 +9,15 @@ use modalkit::{
     prelude::*,
 };
 use rune::{Caret, TextEdit};
+use std::{cell::RefCell, ops::Range};
+
+#[derive(Default)]
+struct SearchPaint {
+    pattern: String,
+    text: String,
+    ranges: Vec<Range<usize>>,
+    limited: bool,
+}
 
 pub struct Editor {
     keys: VimMachine<TerminalKey>,
@@ -22,6 +31,8 @@ pub struct Editor {
     pub status: Option<String>,
     search_history: Vec<String>,
     ex_history: Vec<String>,
+    search_visible: bool,
+    search_paint: RefCell<SearchPaint>,
 }
 
 /// Window-local ephemeral input, never serialized as a prompt or draft.
@@ -123,7 +134,29 @@ impl Editor {
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
         Self { keys: default_vim_keys(), buffer, group, store: Store::default(),
             exported: (edit.text.clone(), edit.carets()), command: None, status: None,
-            search_history: vec![], ex_history: vec![] }
+            search_history: vec![], ex_history: vec![], search_visible: true,
+            search_paint: RefCell::new(SearchPaint::default()) }
+    }
+    /// Paint-only committed search matches, never selections or draft edits.
+    /// Cache by exact native text too, so paste/IME cannot leave stale byte ranges.
+    pub fn search_matches(&self, text: &str) -> (Vec<Range<usize>>, bool) {
+        if !self.search_visible { return (vec![], false); }
+        let pattern = self.store.registers.get_last_search().to_string();
+        if pattern.is_empty() { return (vec![], false); }
+        if text.len() > 1024 * 1024 { return (vec![], true); }
+        let mut paint = self.search_paint.borrow_mut();
+        if paint.pattern != pattern || paint.text != text {
+            let mut ranges = vec![];
+            let mut limited = false;
+            if let Ok(regex) = regex::Regex::new(&pattern) {
+                for (index, hit) in regex.find_iter(text).take(4097).enumerate() {
+                    if index == 4096 { limited = true; break; }
+                    if !hit.is_empty() { ranges.push(hit.range()); }
+                }
+            }
+            *paint = SearchPaint { pattern, text: text.into(), ranges, limited };
+        }
+        (paint.ranges.clone(), paint.limited)
     }
     /// Native command-line history only; recalling never executes an engine action.
     /// Up/Down filter by the unsubmitted text, restoring that text and selection
@@ -189,6 +222,13 @@ impl Editor {
         }
         let command: CommandDescription = input.parse().map_err(|error| format!("Vim Ex: {error}"))?;
         let name = command.command.as_str();
+        if matches!(name, "noh" | "nohl" | "nohlsearch") {
+            if command.bang || command.range.is_some() || !command.arg.text.trim().is_empty() {
+                return Err("Vim Ex: nohlsearch accepts no range, bang or arguments.".into());
+            }
+            self.search_visible = false;
+            return Ok(());
+        }
         let history = match name { "u" | "undo" => Some(HistoryAction::Undo(Count::Exact(1))), "red" | "redo" => Some(HistoryAction::Redo(Count::Exact(1))), _ => None };
         let operation = match name {
             "d" | "del" | "delete" => Some(EditAction::Delete(Specifier::Contextual, Specifier::Contextual)),
@@ -329,6 +369,7 @@ impl Editor {
                         if command.text.text.len() > 4096 {
                             self.status = Some("Vim command/search line exceeds the 4 KiB local limit.".into());
                         } else if command.kind == CommandType::Search {
+                            self.search_visible = true;
                             if !command.text.text.is_empty() { self.store.registers.set_last_search(command.text.text.as_str()); }
                             if let Action::Editor(action) = command.action {
                                 // CommandExit restores the engine's saved operator,
@@ -347,6 +388,7 @@ impl Editor {
                 // clipboard. Never apply Command-mode editor actions to the draft.
                 Action::Editor(_) if self.command.is_some() => {},
                 Action::Search(dir, count) => {
+                    self.search_visible = true;
                     if let Err(error) = self.buffer.search(dir, count, &(self.group, &viewport, &context), &mut self.store) {
                         self.status = Some(format!("Vim: {error}"));
                     }
@@ -355,6 +397,7 @@ impl Editor {
                     self.status = Some("File-system completion is not available in the prompt editor.".into());
                 }
                 Action::Editor(action) => {
+                    if matches!(&action, EditorAction::Edit(_, EditTarget::Search(..))) { self.search_visible = true; }
                     if let Err(error) = self.buffer.editor_command(&action, &(self.group, &viewport, &context), &mut self.store) {
                         self.status = Some(format!("Vim: {error}"));
                     }
@@ -663,6 +706,41 @@ impl Editor {
         }
         run(&mut editor, &mut edit, ":2d\n"); assert_eq!(edit.text, "one\nthree");
         run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "one\ncafé\nthree");
+    }
+    #[test] fn search_paint_uses_unicode_byte_ranges_without_changing_native_selection() {
+        let mut edit = TextEdit::new("café 尾\ncafé"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/caf.\n");
+        let before = (edit.text.clone(), edit.carets());
+        assert_eq!(editor.search_matches(&edit.text), (vec![0..5, 10..15], false));
+        assert_eq!((edit.text.clone(), edit.carets()), before);
+        assert_eq!(editor.search_matches("尾 café"), (vec![4..9], false));
+        assert_eq!(editor.search_matches(&edit.text), (vec![0..5, 10..15], false));
+        run(&mut editor, &mut edit, "/[\n"); assert_eq!(editor.search_matches(&edit.text), (vec![], false));
+    }
+    #[test] fn nohlsearch_is_local_inert_and_resumes_on_mature_repeat_or_word_search() {
+        let mut edit = TextEdit::new("one two one"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/one\n:noh\n");
+        assert_eq!(editor.search_matches(&edit.text), (vec![], false));
+        assert_eq!(editor.store.registers.get_last_search().to_string(), "one");
+        let before = (edit.text.clone(), edit.carets());
+        for command in [":1noh\n", ":nohlsearch!\n", ":nohlsearch extra\n"] {
+            run(&mut editor, &mut edit, command); assert!(editor.status.is_some());
+            assert_eq!((edit.text.clone(), edit.carets()), before);
+        }
+        run(&mut editor, &mut edit, "n"); assert_eq!(editor.search_matches(&edit.text).0, vec![0..3, 8..11]);
+        run(&mut editor, &mut edit, ":nohl\n/\n"); assert_eq!(editor.search_matches(&edit.text).0.len(), 2);
+        run(&mut editor, &mut edit, ":nohlsearch\ngg0*"); assert_eq!(editor.search_matches(&edit.text).0.len(), 2);
+        assert!(Editor::new(&edit).search_matches(&edit.text).0.is_empty());
+    }
+    #[test] fn search_paint_is_bounded_and_never_invents_zero_width_selections() {
+        let mut edit = TextEdit::new("a".repeat(5000)); edit.set_caret(0);
+        let mut editor = Editor::new(&edit); run(&mut editor, &mut edit, "/a\n");
+        let (ranges, limited) = editor.search_matches(&edit.text);
+        assert_eq!(ranges.len(), 4096); assert!(limited);
+        assert_eq!(editor.search_matches(&"a".repeat(1024 * 1024 + 1)), (vec![], true));
+        run(&mut editor, &mut edit, "/^\n"); assert_eq!(editor.search_matches(&edit.text), (vec![], false));
     }
     #[test] fn ex_repeated_search_addresses_share_regex_and_wrap_at_line_boundaries() {
         let mut edit = TextEdit::new("café first café\nmiddle\ncafé last\ntail"); edit.set_caret(0);

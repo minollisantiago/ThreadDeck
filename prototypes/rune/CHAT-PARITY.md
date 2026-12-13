@@ -300,7 +300,7 @@ not persisted and is dropped with the modal editor on navigation/reset/toggle.
 
 This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
 actions and application commands are refused. Native clipboard behavior in every modal shape, measured
-wrapped-screen motions, advanced Ex/search highlighting/macro integration and broader IME/human
+wrapped-screen motions, advanced Ex/incremental search/macro integration and broader IME/human
 acceptance still need completion. The overall Vim backlog stays open. Repeat/count
 and local text expansion have explicit bounds; ordinary editing remains available
 by turning Vim off. There is no external Vim/Neovim executable or webview editor.
@@ -375,7 +375,25 @@ editing/undo. Native Windows checks confirm announced refusal without a crash,
 durable draft preservation and subsequent local editing. The guard bounds numeric
 runs in the current closed local Ex grammar, which has no accepted numeric string
 literals; it does not catch panics or mutate the dependency checkout.
-The Rust workspace passes 154 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Committed search regexes now paint native input glyph matches in both themes, using
+Rune's paint-only text highlights rather than changing selections or splitting text.
+Patterns come from the same engine last-search register. An exact-text/pattern cache
+invalidates after native paste/IME edits too; ranges are UTF-8 byte ranges over the
+actual draft, never the sentinel newline. Invalid/empty patterns and zero-width
+matches do not invent highlighted characters. Painting inspects at most 4096 matches
+and skips drafts over 1 MiB, with an explicit status note; navigation is unchanged.
+Local `:noh`, `:nohl` and `:nohlsearch` clear painting without clearing the regex or
+changing text/carets. New submitted searches, `n`/`N` and word-search actions resume
+it. Unsupported ranges/bangs/arguments fail closed. Highlight state is draft/window
+local and not persisted. This is committed-search painting, not incremental search.
+Unit/render tests cover Unicode offsets, actual input glyph geometry in both themes,
+native-text cache invalidation, invalid/zero-width/dense/oversized matches, inert clear,
+repeat/word-search resumption and fresh-editor isolation. Native dark/light captures
+verify two painted Unicode matches and clear/resume. Two initial full attempts failed
+at unchanged recorder/player readiness checks; each companion suite passed separately,
+no orphan verification processes remained, and a subsequent unchanged complete run
+passed. Those failed attempts are not passing evidence; no timing/assertion was relaxed.
+The Rust workspace passes 158 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

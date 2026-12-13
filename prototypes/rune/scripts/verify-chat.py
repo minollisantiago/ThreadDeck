@@ -851,6 +851,31 @@ exit $p.ExitCode"""
                 assert not state['submits']
                 print('PASS: command-line Ctrl+Enter cannot send a prompt or execute a shell command; strict refusal remains announced.')
 
+                paint_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                    {'t': 1.0, 'type': 'type', 'text': 'café one\ncafé two', 'every': .08}, tap(2.8, 'toggle-composer')]
+                paint_search = modal_keys(3.2, ['/', 'c', 'a', 'f', '.', 'Enter'])
+                for light in [False, True]:
+                    reset()
+                    events = paint_opened + paint_search
+                    if light:
+                        events += [tap(4.2, 'theme-toggle')]
+                    nodes, native_state = capture('vim-search-paint-light' if light else 'vim-search-paint-dark', events, 5.2)
+                    assert len([n for n in nodes if n.get('key', '').startswith('vim-match-')]) == 2
+                    assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'café one\ncafé two'
+                    assert not state['submits']
+                print('PASS: committed Unicode regex searches paint real native input glyph matches in dark/light without changing draft text.')
+
+                reset()
+                nohl = paint_opened + paint_search + modal_keys(4.2, [':', 'n', 'o', 'h', 'Enter'])
+                nodes, _ = capture('vim-search-paint-hidden', nohl, 5.6)
+                assert not any(n.get('key', '').startswith('vim-match-') for n in nodes)
+                assert not state['submits']
+                reset()
+                nodes, _ = capture('vim-search-paint-resumed', nohl + modal_keys(5.1, ['n']), 6.2)
+                assert len([n for n in nodes if n.get('key', '').startswith('vim-match-')]) == 2
+                assert not state['submits']
+                print('PASS: native nohlsearch clears only search painting; mature n repeat restores painting using the retained regex.')
+
                 reset()
                 ex_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
                     {'t': 1.0, 'type': 'type', 'text': 'one\ncafé\nthree', 'every': .08}, tap(2.8, 'toggle-composer')]
