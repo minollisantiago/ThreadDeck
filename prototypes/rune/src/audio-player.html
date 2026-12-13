@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ThreadDeck audio playback</title>
+<style>
+:root{color-scheme:dark;--bg:#17181c;--text:#ededee;--muted:#b6b6be;--line:#52525c;--accent:#d0bcff}html.light{color-scheme:light;--bg:#fafafa;--text:#242429;--muted:#565660;--line:#8b8b94;--accent:#61409a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px system-ui;padding:24px}h1{font-size:18px;margin:0 0 12px}p{color:var(--muted);line-height:1.5}button,select{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:36px}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:hover{border-color:var(--accent)}.controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}input{accent-color:var(--accent)}#seek{width:100%}#wave{display:block;width:100%;height:32px;fill:var(--muted);margin:12px 0}#error{color:var(--text)}#volume{width:90px}output{font-variant-numeric:tabular-nums}label{display:inline-flex;align-items:center;gap:6px}
+</style>
+<h1>Audio playback</h1><p>Local attachment bytes only. No microphone access. Playing does not transcribe or send.</p>
+<audio id="audio" preload="none"></audio><svg id="wave" aria-hidden="true" viewBox="0 0 256 24" preserveAspectRatio="none"></svg>
+<input id="seek" type="range" aria-label="Seek recording" min="0" max="1" value="0" step="0.1" disabled>
+<div class="controls"><button id="play" type="button">Play recording</button><output id="time" aria-label="Playback time">0:00 / 0:00</output>
+<label>Speed <select id="speed"><option value="1">1×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
+<button id="mute" type="button">Mute</button><label>Volume <input id="volume" type="range" min="0" max="1" step="0.05" value="1"></label></div>
+<p id="status" role="status">Ready. Press Play to load the recording.</p><p id="error" role="alert" hidden></p>
+<script nonce="threaddeck-audio">
+'use strict';
+const configuration=/*CONFIGURATION*/null;
+document.documentElement.classList.toggle('light',configuration.light);
+const audio=document.getElementById('audio'),play=document.getElementById('play'),seek=document.getElementById('seek'),status=document.getElementById('status'),error=document.getElementById('error'),time=document.getElementById('time'),speed=document.getElementById('speed'),volume=document.getElementById('volume'),mute=document.getElementById('mute'),wave=document.getElementById('wave');
+let loaded=false,lastVolume=1,peaks=[];
+try{peaks=Array.from(atob(configuration.waveform||'')).slice(0,256).map(c=>c.charCodeAt(0)/255)}catch{}
+if(!peaks.length)peaks=Array(64).fill(0);
+peaks.forEach((peak,i)=>{const bar=document.createElementNS('http://www.w3.org/2000/svg','rect'),height=Math.max(2,peak*21);bar.setAttribute('x',i*256/peaks.length);bar.setAttribute('y',(24-height)/2);bar.setAttribute('width',Math.max(.5,256/peaks.length*.45));bar.setAttribute('height',height);wave.append(bar)});
+function clock(n){n=Number.isFinite(n)&&n>0?Math.floor(n):0;return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
+function update(){const duration=Number.isFinite(audio.duration)?audio.duration:0;seek.disabled=!loaded||!duration;seek.max=duration||1;seek.value=Math.min(audio.currentTime,duration||1);seek.setAttribute('aria-valuetext',clock(audio.currentTime)+' of '+clock(duration));time.value=clock(audio.currentTime)+' / '+clock(duration);Array.from(wave.children).forEach((bar,i)=>bar.style.fill=duration&&i/peaks.length<audio.currentTime/duration?'var(--accent)':'')}
+function fail(){loaded=false;status.textContent='Playback failed';play.textContent='Retry recording';error.hidden=false;error.textContent='Audio unavailable or unsupported. Retry, or close this window and download the attachment.'}
+play.onclick=async()=>{if(!audio.paused){audio.pause();return}error.hidden=true;status.textContent='Loading audio…';if(!loaded){audio.src='http://threaddeck-audio.localhost/audio';loaded=true}audio.playbackRate=Number(speed.value);try{await audio.play()}catch{fail()}};
+audio.onplay=()=>{play.textContent='Pause recording';status.textContent='Playing'};audio.onplaying=()=>status.textContent='Playing';audio.onwaiting=()=>status.textContent='Buffering…';audio.onpause=()=>{if(!error.hidden)return;play.textContent='Play recording';status.textContent='Paused'};audio.onended=()=>{play.textContent='Play recording';status.textContent='Finished'};audio.onerror=fail;audio.ontimeupdate=update;audio.ondurationchange=update;
+seek.oninput=()=>{audio.currentTime=Number(seek.value);update()};speed.onchange=()=>audio.playbackRate=Number(speed.value);
+function setVolume(value){audio.volume=value;volume.value=value;if(value>0)lastVolume=value;mute.textContent=value?'Mute':'Unmute';volume.setAttribute('aria-valuetext',Math.round(value*100)+'%')}
+volume.oninput=()=>setVolume(Number(volume.value));mute.onclick=()=>setVolume(audio.volume?0:lastVolume);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')location.href='http://threaddeck-audio.localhost/close'});
+play.focus();
+</script></html>

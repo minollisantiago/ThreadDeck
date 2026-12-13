@@ -1,7 +1,21 @@
 //! Narrow safe adapter for a WebView2 request firewall. Never linked by Rune UI.
 #[cfg(windows)]
 pub fn deny_network(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
-                    environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment) -> Result<(), String> {
+                     environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment) -> Result<(), String> {
+    firewall(webview, environment, &["http://threaddeck-preview.localhost/document"])
+}
+
+/// Separate trusted audio host: never extends the untrusted HTML allowlist.
+#[cfg(windows)]
+pub fn deny_audio_network(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+                     environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment) -> Result<(), String> {
+    firewall(webview, environment, &["http://threaddeck-audio.localhost/player", "http://threaddeck-audio.localhost/audio"])
+}
+
+#[cfg(windows)]
+fn firewall(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+            environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+            allowed_urls: &'static [&'static str]) -> Result<(), String> {
     use webview2_com::{WebResourceRequestedEventHandler, take_pwstr, Microsoft::Web::WebView2::Win32::*};
     use windows::{core::{PWSTR, w}, Win32::System::Com::IStream};
     // Both COM interfaces are valid, owned handles supplied by Wry on this STA.
@@ -16,7 +30,7 @@ pub fn deny_network(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICo
             let allowed = (|| -> windows::core::Result<bool> {
                 let request = args.Request()?;
                 let mut uri = PWSTR::null(); request.Uri(&mut uri)?;
-                Ok(take_pwstr(uri) == "http://threaddeck-preview.localhost/document")
+                Ok(allowed_urls.contains(&take_pwstr(uri).as_str()))
             })().unwrap_or(false);
             if !allowed { args.SetResponse(&blocked)?; }
             Ok(())

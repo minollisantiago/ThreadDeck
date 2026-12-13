@@ -5,6 +5,7 @@ Build with ../build-windows.sh, then run this script with Python 3 from any cwd.
 Uses a temporary state directory, a loopback fixture server and a separate exe.
 """
 import base64
+import io
 import http.server
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ import threading
 import time
 import urllib.parse
 import sys
+import wave
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -38,7 +40,8 @@ def message(i):
     return {'id': mid(i), 'timestamp': f'2026-12-10T00:{i // 60:02}:{i % 60:02}Z',
             'author': {'username': 'Fixture', 'bot': True},
             'content': 'The quiet lagoon is the matching historical message.' if i == 15 else f'Fixture message {i}',
-            'attachments': [{'id': FILE, 'filename': 'report.HTML' if state.get('mode', '').startswith('html-') else 'notes.txt', 'size': 11 * 1024 * 1024 if state.get('mode') == 'html-oversize' else 25},
+            'attachments': [{'id': FILE, 'filename': 'voice.wav' if state.get('mode', '').startswith('playback-') else 'report.HTML' if state.get('mode', '').startswith('html-') else 'notes.txt', 'size': 51 * 1024 * 1024 if state.get('mode') == 'playback-oversize' else 11 * 1024 * 1024 if state.get('mode') == 'html-oversize' else 25,
+                             'content_type': 'text/html' if state.get('mode') == 'playback-disallowed' else None, 'waveform': 'AAhAgP8='},
                              {'id': IMAGE, 'filename': 'pixel.png', 'size': 70}] if i == 99 else []}
 
 
@@ -297,6 +300,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif '/attachments/' in path.path:
             state['previews'] += 1
             state['preview_files'].append(path.path.rsplit('/', 1)[-1])
+            if state['mode'].startswith('playback-') and path.path.endswith(FILE):
+                if state['mode'] == 'playback-error':
+                    self.respond({'error': 'Synthetic audio outage'}, 503)
+                else:
+                    if state['mode'] == 'playback-late':
+                        time.sleep(1.5)
+                    data = io.BytesIO()
+                    with wave.open(data, 'wb') as audio:
+                        audio.setnchannels(1)
+                        audio.setsampwidth(2)
+                        audio.setframerate(16000)
+                        audio.writeframes(b'\0' * 32000)
+                    self.respond(data.getvalue(), binary=True)
+                return
             if state['mode'].startswith('html-') and path.path.endswith(FILE):
                 if state['mode'] == 'html-error':
                     self.respond({'error': 'Synthetic attachment outage'}, 503)
@@ -617,7 +634,7 @@ def main():
         root = Path(temp)
         build = ROOT / 'target/x86_64-pc-windows-gnu/preview'
         exe = root / 'ThreadDeck-Rune-Verify.exe'
-        for source, target in [('threaddeck-rune-prototype.exe', exe.name), ('threaddeck-html-preview.exe', 'threaddeck-html-preview.exe'), ('WebView2Loader.dll', 'WebView2Loader.dll')]:
+        for source, target in [('threaddeck-rune-prototype.exe', exe.name), ('threaddeck-html-preview.exe', 'threaddeck-html-preview.exe'), ('threaddeck-audio-player.exe', 'threaddeck-audio-player.exe'), ('WebView2Loader.dll', 'WebView2Loader.dll')]:
             shutil.copy2(build / source, root / target)
         shutil.copy2(directory / 'libunwind.dll', root)
         win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
@@ -647,6 +664,41 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--playback-only' in sys.argv or not any(flag in sys.argv for flag in ('--audio-only', '--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
+                reset('playback-ready')
+                nodes, _ = capture('playback-lazy', [tap(.6, 'thread-0')], 2.5)
+                assert FILE not in state['preview_files'] and not state['submits']
+                nodes, _ = capture('playback-ready', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}')], 3)
+                assert any(n.get('key') == 'play-audio-preview' for n in nodes)
+                assert not any(n.get('key') == 'preview-source-scroll' for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                nodes, _ = capture('playback-open', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'play-audio-preview')], 5.5)
+                assert any('Audio player ready in a separate window' in n.get('text', '') for n in nodes), 'Actual audio host load acknowledgement required'
+                nodes, _ = capture('playback-close', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'play-audio-preview'), tap(4.3, 'close-preview')], 5.5)
+                assert not any(n.get('key') == 'attachment-preview-dialog' for n in nodes)
+                nodes, _ = capture('playback-light', [tap(.3, 'theme-toggle'), tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}')], 3, scale=1.25)
+                assert any(n.get('key') == 'play-audio-preview' for n in nodes)
+                helper = root / 'threaddeck-audio-player.exe'
+                helper.rename(root / 'unavailable-audio.exe')
+                try:
+                    nodes, _ = capture('playback-missing', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'play-audio-preview')], 3.5)
+                    assert any('Could not start audio companion' in n.get('text', '') for n in nodes)
+                    assert any(n.get('key') == 'play-audio-preview' for n in nodes)
+                finally:
+                    (root / 'unavailable-audio.exe').rename(helper)
+                for mode in ('playback-error', 'playback-oversize', 'playback-disallowed'):
+                    reset(mode)
+                    nodes, _ = capture(mode, [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}')], 3)
+                    assert not any(n.get('key') == 'play-audio-preview' for n in nodes)
+                    if mode != 'playback-error':
+                        assert FILE not in state['preview_files']
+                reset('playback-late')
+                nodes, _ = capture('playback-late-escape', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), {'t': 1.6, 'type': 'key', 'name': 'Escape'}], 4)
+                assert not any(n.get('key') == 'attachment-preview-dialog' for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: audio preview is explicit/lazy, bounded/MIME-gated, separate renderer-ready acknowledgement and missing/error/late-close fallbacks never upload, transcribe or send.')
+                if '--playback-only' in sys.argv:
+                    return
             if '--audio-only' in sys.argv or not any(flag in sys.argv for flag in ('--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
                 audio = root / 'voice.OGG'; audio.write_text('Synthetic audio intent fixture. Never transcribe real input.')
                 audio_win = subprocess.check_output(['wslpath', '-w', str(audio)], text=True).strip()

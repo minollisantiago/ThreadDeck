@@ -10,11 +10,12 @@ pub struct Preview {
     pub opener: String,
     pub lines: Vec<String>, pub copy_status: Option<String>, pub copying: bool,
     pub html: Option<String>, pub renderer: Option<crate::html_preview::Renderer>, html_type: bool,
+    pub audio: Option<Vec<u8>>, pub player: Option<crate::audio_playback::Player>, audio_mime: Option<&'static str>, waveform: Option<String>,
 }
 impl Preview {
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
-        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(), lines: vec![], copy_status: None, copying: false, html: None, renderer: None, html_type: false } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; }
+        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(), lines: vec![], copy_status: None, copying: false, html: None, renderer: None, html_type: false, audio: None, player: None, audio_mime: None, waveform: None } }
+    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None; }
     fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
         if self.open && self.revision == revision {
             self.copying = false; self.copy_status = Some(match result { Ok(()) => "Preview copied".into(), Err(error) => format!("Could not copy preview: {error}. Try again.") });
@@ -22,6 +23,14 @@ impl Preview {
     }
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        if let Some(result) = self.player.as_mut().and_then(|player| player.poll()) {
+            changed = true;
+            self.status = match result {
+                crate::audio_playback::Event::Ready => "Audio player ready in a separate window · press Play there · closing this preview stops playback".into(),
+                crate::audio_playback::Event::Closed => { self.player = None; "Audio player closed · reopen to play again".into() },
+                crate::audio_playback::Event::Failed(error) => { self.player = None; error },
+            };
+        }
         if let Some(result) = self.renderer.as_mut().and_then(|renderer| renderer.poll()) {
             changed = true;
             self.status = match result {
@@ -33,6 +42,7 @@ impl Preview {
         let Some((revision, result)) = self.worker.take() else { return changed; };
         if revision != self.revision || !self.open { return false; }
         match result {
+            Ok(bytes) if self.audio_mime.is_some() => { self.audio = Some(bytes); self.status = "Audio ready · open the player, then explicitly press Play · playback never transcribes or sends".into(); }
             Ok(bytes) if self.image_type => {
                 if let Some(cache) = &self.cache { self.image = Some(cache.load_scaled(bytes, 800.0, 1.0)); }
                 self.status = "Image preview · open attachment for full size".into();
@@ -70,6 +80,15 @@ pub fn render_html(s: &mut State, _: &mut Tx) {
     }
 }
 
+pub fn play_audio(s: &mut State, _: &mut Tx) {
+    if s.preview.player.is_some() { return; }
+    let (Some(bytes), Some(mime)) = (s.preview.audio.clone(), s.preview.audio_mime) else { return; };
+    match crate::audio_playback::launch(bytes, mime, s.preferences.mode == crate::appearance::Mode::Light, s.preview.waveform.clone()) {
+        Ok(player) => { s.preview.player = Some(player); s.preview.status = "Opening audio player · no microphone, transcription or sending · close this preview to stop".into(); }
+        Err(error) => s.preview.status = error,
+    }
+}
+
 pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
     let Some(thread) = s.thread.clone() else { return; };
     if s.demo || ![thread.as_str(), message, attachment.id.as_str()].iter().all(|id|
@@ -79,9 +98,11 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
     let extension = attachment.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
     s.preview.image_type = is_image(attachment);
     s.preview.html_type = crate::html_preview::is_html(&attachment.filename);
+    s.preview.audio_mime = crate::audio_playback::mime(&attachment.filename, attachment.content_type.as_deref());
+    s.preview.waveform = attachment.waveform.clone();
     let text = s.preview.html_type || ["txt", "md", "json", "rs", "ts", "tsx", "js", "css", "csv", "log", "yaml", "yml", "toml", "py", "sh"].contains(&extension.as_str());
-    let limit = if s.preview.image_type || s.preview.html_type { crate::html_preview::LIMIT } else { 128 * 1024 };
-    if (!text && !s.preview.image_type) || attachment.size > limit as u64 {
+    let limit = if s.preview.audio_mime.is_some() { crate::audio_playback::LIMIT } else if s.preview.image_type || s.preview.html_type { crate::html_preview::LIMIT } else { 128 * 1024 };
+    if (!text && !s.preview.image_type && s.preview.audio_mime.is_none()) || attachment.size > limit as u64 {
         s.preview.status = "Preview unavailable for this type/size. Use Open attachment to download.".into(); return;
     }
     s.preview.status = "Loading attachment…".into();
@@ -242,7 +263,7 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
     let mut actions = row().w_full().gap(12.0);
     if !image {
         let id = message.to_owned(); let attachment = file.clone();
-        actions = actions.child(link_button(s, format!("preview-{}", file.id), "Preview file", move |s, _| open(s, &id, &attachment)));
+        actions = actions.child(link_button(s, format!("preview-{}", file.id), if crate::audio_playback::mime(&file.filename, file.content_type.as_deref()).is_some() { "Preview audio" } else { "Preview file" }, move |s, _| open(s, &id, &attachment)));
     }
     if let Some(thread) = &s.thread {
         if [thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) {

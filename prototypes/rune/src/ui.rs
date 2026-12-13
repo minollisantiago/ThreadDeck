@@ -196,6 +196,10 @@ fn preview_view(s: &State) -> El {
         preview = preview.child(el().key("preview-image").role("image").label(s.preview.title.clone()).w_full().h(440.0).pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
         if let Some(error) = image.error() { preview = preview.child(text(error.to_string()).role("alert").font(font(10.0)).color(t.danger)); }
     }
+    if s.preview.audio.is_some() {
+        preview = preview.child(button(t, "play-audio-preview", "Open audio player", false, crate::attachments::play_audio).disabled(s.preview.player.is_some()))
+            .child(text("Play, pause, seek, speed and volume in a separate local-only player. No microphone permission. Unsupported formats retain the Download fallback.").font(font(10.0)).color(t.muted).w_full().wrap());
+    }
     if s.preview.text.is_some() {
         if s.preview.html.is_some() {
             preview = preview.child(button(t, "render-html-preview", "Open isolated static HTML window", false, crate::attachments::render_html).disabled(s.preview.renderer.is_some()))

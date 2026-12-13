@@ -81,8 +81,16 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
       cross-window revision conflicts with explicit Reload / Keep controls.
 - [x] Native drag/drop files and clipboard-image paste, bounded uploads and
       ordinary text-paste preservation.
-- [ ] Audio recording/playback/prompt controls.
-- [ ] Safe rendered HTML preview, pinning, detached windows and Vim mode.
+- [x] Capability-gated durable uploaded-audio prompt selection, explicit Send/Queue
+      transcription intent and uncertain-delivery protection.
+- [x] Explicit published-audio playback in a separate trusted local-only companion;
+      lazy media load, pause, seek, 1/1.5/1.75/2×, volume/mute, published waveform,
+      duration, retry/download errors. Opening another player closes the prior host
+      across windows in this process; closing the native preview or Escape releases
+      the owned host. No microphone permission or app/backend IPC in the player.
+- [ ] Microphone recording/finalization/preview/upload and published-audio forwarding.
+- [x] Safe rendered HTML preview, pinning and detached windows.
+- [ ] Optional expanded-composer Vim mode.
 
 ## 8. Verification
 
@@ -98,3 +106,30 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 Current source/native differences: timestamp locale (24-hour native versus source
 browser locale), minor header/vertical spacing, platform font rasterization,
 native explicit Queue action, and the missing workflows/content marked above.
+
+## 9. Published-audio boundary and verification
+
+The new `threaddeck-audio-player.exe` serves only a fixed trusted player document
+and bounded media bytes received over stdin. It never renders attachment HTML,
+accepts arbitrary URLs, exposes native IPC, or receives backend ports, local file
+paths, draft state or upload IDs. This is distinct from the untrusted static HTML
+companion: its JavaScript prohibition and exact one-document firewall are unchanged.
+Audio uses its own exact two-resource firewall installed before navigation, denies
+permissions/popups/downloads, and uses a fresh temporary InPrivate profile.
+The renderer does not fetch media before an explicit Play. The parent fetches only
+after Preview audio, using the existing validated published-attachment route, no
+redirects and a 50 MiB byte cap. Unsupported codecs keep retry/download fallback.
+The allowlist matches `shared/audio.ts`, including explicit MIME precedence.
+Byte-range/Content-Length responses are necessary: the actual Windows test caught
+duration decoding working while seeking silently reset to zero without them.
+
+`scripts/verify-playback.py` exercises real Windows WebView2 WAV and WebM/Opus
+decoding with silent generated audio, real keyboard play/seek, pause/speed/volume,
+waveform, light/dark rendering, malformed/hostile input, speculative network denial,
+Escape and input-EOF shutdown. It never opens a microphone. Other allowlisted
+codecs are runtime-dependent and are not claimed independently decoded by this test.
+`scripts/verify-chat.py --playback-only` verifies the real Rune fetch/acknowledgement,
+missing-companion and bounded/MIME/error/late-close paths using temporary state and
+synthetic loopback attachment bytes. Neither suite transcribes, uploads or submits.
+Separate-window player placement intentionally differs from Electron's inline UI;
+this is functional progress, not full audio or visual replacement acceptance.
