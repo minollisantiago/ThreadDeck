@@ -9,12 +9,18 @@ await mkdir(target, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 64, height: 64 }, deviceScaleFactor: 1 })
 const requested = process.argv.slice(2)
+const sidebarIcons = ['Plus', 'FolderPlus', 'ChevronsDownUp', 'ChevronsUpDown', 'CheckCheck', 'Group', 'CircleAlert']
 for (const name of requested.length ? requested : ['PanelLeft', 'MessagesSquare', 'Search', 'SearchCode', 'Sun', 'Moon', 'Settings', 'UserRound', 'RefreshCw', 'ChevronDown', 'ChevronRight', 'Hash', 'Ellipsis', 'X', 'Keyboard', 'ExternalLink', 'Link', 'Check', 'Copy', 'Paperclip', 'ArrowUp', 'ListPlus', 'Expand', 'Minimize2', 'Newspaper', 'Pin', 'AppWindow', 'ArrowLeft', 'ArrowRight', 'Folder', 'Pencil', 'Clock3', 'Lightbulb', 'Puzzle', 'Mic', 'Play', 'Trash2']) {
-  const svg = renderToStaticMarkup(React.createElement(lucide[name], { size: 64, color: 'white', strokeWidth: 1.8 }))
+  const svg = renderToStaticMarkup(React.createElement(lucide[name], { size: 64, color: 'white', strokeWidth: sidebarIcons.includes(name) ? 2 : 1.8 }))
   await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg}`)
   await page.screenshot({ path: new URL(`${name}.png`, target).pathname, omitBackground: true })
 }
 if (requested.length) { await browser.close(); process.exit(0) }
+for (const name of sidebarIcons) {
+  const svg = renderToStaticMarkup(React.createElement(lucide[name], { size: 64, color: 'white', strokeWidth: 2 }))
+  await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg}`)
+  await page.screenshot({ path: new URL(`${name}.png`, target).pathname, omitBackground: true })
+}
 const brand = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>'
 await page.setContent(`<style>html,body{margin:0;background:transparent}</style>${brand}`)
 await page.screenshot({ path: new URL('Brand.png', target).pathname, omitBackground: true })

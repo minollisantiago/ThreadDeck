@@ -30,7 +30,11 @@ pub fn sync(s: &mut crate::State) {
     match read(&crate::appearance::state_directory().join("pins.json")) { Ok(ids) => { s.pins.ids = ids; s.pins.error = None; }, Err(error) => s.pins.error = Some(format!("Pinned threads unavailable: {error}")) }
 }
 pub fn toggle(s: &mut crate::State) {
-    let Some(id) = s.thread.clone() else { return; }; let pinned = !s.pins.ids.contains(&id);
+    let Some(id) = s.thread.clone() else { return; }; toggle_for(s, &id);
+}
+pub fn toggle_for(s: &mut crate::State, id: &str) {
+    if !crate::identity::valid_id(id) { return; }
+    let id = id.to_owned(); let pinned = !s.pins.ids.contains(&id);
     if s.demo { if pinned { s.pins.ids.insert(id); } else { s.pins.ids.remove(&id); } return; }
     match set(&crate::appearance::state_directory().join("pins.json"), &id, pinned) {
         Ok(ids) => { s.pins.ids = ids; s.pins.error = None; }, Err(error) => s.pins.error = Some(format!("Could not save pinned thread: {error}"))

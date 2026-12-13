@@ -1849,7 +1849,7 @@ exit $p.ExitCode"""
             print('PASS: keyboard project context action clears manual unread and persists all project receipts without agent work.')
             reset()
             events = [dict(tap(.6, 'collapse-Fixture'), button='secondary'), {'t': .9, 'type': 'menu-pick', 'id': 'project-unread'},
-                tap(1.2, 'filter-Working'), tap(1.5, 'thread-options'), tap(1.8, 'mark-all-read')]
+                tap(1.2, 'filter-Working'), tap(1.8, 'mark-all-read-toolbar')]
             nodes, marks_root = capture('manual-all-read-hidden', events, 2.5)
             assert json.loads((marks_root / 'ThreadDeckRunePrototype/manual-unread.json').read_text()) == [] and not state['submits']
             receipts = json.loads((marks_root / 'ThreadDeckRunePrototype/review-seen.json').read_text())['read']

@@ -30,6 +30,7 @@ impl Shell {
         icon!("Lightbulb");
         icon!("Puzzle");
         icon!("Mic"); icon!("Play"); icon!("Trash2");
+        icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert");
         self.cache = Some(cache);
     }
 }
@@ -55,7 +56,7 @@ fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
 }
 fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
     s.shell.popup = (s.shell.popup != Some(popup)).then_some(popup);
-    if s.shell.popup.is_some() { tx.focus("popup-close", true); }
+    if s.shell.popup.is_some() { tx.focus(if popup == Popup::Threads { "group-project" } else { "popup-close" }, true); }
 }
 pub fn close(s: &mut State, tx: &mut Tx) {
     let trigger = match s.shell.popup { Some(Popup::Profile) => "profile-trigger", Some(Popup::Threads) => "thread-options", _ => "settings-trigger" };
@@ -65,6 +66,15 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
     if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() { return false; }
     if s.schedules.visible || s.proposals.visible || s.plugins.visible { return false; }
+    if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && !event.mods.alt && !event.mods.shift {
+        match &event.key {
+            rune::Key::Text(value) if value.eq_ignore_ascii_case("n") => { crate::project_create::choose(s, tx); return true; }
+            rune::Key::Text(value) if value.eq_ignore_ascii_case("j") => { crate::project_browser::open(s, tx); return true; }
+            rune::Key::Command('n') => { crate::project_create::choose(s, tx); return true; }
+            rune::Key::Command('j') => { crate::project_browser::open(s, tx); return true; }
+            _ => {}
+        }
+    }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && event.mods.shift && !event.mods.alt
         && (matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("n")) || matches!(event.key, rune::Key::Command('n'))) {
         crate::project_create::current(s, tx); return true;
@@ -113,7 +123,6 @@ pub fn rail(s: &State) -> El {
                 history_search::activate(s, tx);
             }))
             .child(crate::catch_up::trigger(s))
-            .child(icon_button(s, "discover-projects", "Discover and register projects", "Folder", false, crate::project_browser::open))
             .child(icon_button(s, "rail-schedules", "Schedules", "Clock3", s.schedules.visible, crate::schedules::open))
             .child(icon_button(s, "rail-proposals", "Proposals", "Lightbulb", s.proposals.visible, crate::proposals::open))
             .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible, crate::plugins::open)))
@@ -136,10 +145,46 @@ fn status(s: &State, label: &str, state: &str) -> El {
     if state != "unread" { pill = pill.child(el().size(4.0, 4.0).radius(2.0).fill(ink)); }
     pill.child(text(label).font(TextStyle::new(10.0, if state == "unread" { 600.0 } else { 500.0 }).lh(15.5)).color(ink))
 }
-fn overview(t: Theme, count: usize, name: &str, color: rune::Color) -> El {
-    row().min_h(30.0).gap(4.0).px(7.0).center_y().radius(9.0).fill(appearance::mix(color, t.surface, 0.1))
-        .child(text(count.to_string()).font(TextStyle::new(13.0, 600.0)).color(t.text))
-        .child(text(name).font(font(10.0)).color(color))
+fn overview(s: &State, count: usize, name: &str, state: &str) -> El {
+    let t = s.preferences.theme();
+    let (ink, fill) = if s.preferences.mode == Mode::Light { s.preferences.badge(state) } else {
+        let ink = match state { "working" => t.working, "input" => t.warning, _ => t.accent };
+        (ink, appearance::mix(ink, t.surface, 0.09))
+    };
+    // Chromium's measured 11px mono advance is 7px. Reserve those same boxes
+    // without changing Rune's fractional glyph shaping or inflating the type.
+    row().key(format!("overview-{name}")).min_w((count.to_string().len() + name.len()) as f32 * 7.0 + 19.0).h(29.05).gap(5.0).px(7.0).center_y().radius(10.0).fill(fill)
+        .child(text(count.to_string()).key(format!("overview-{name}-count")).font(TextStyle::new(11.0, 600.0).lh(17.05)).color(ink))
+        .child(text(name).font(font(11.0)).color(ink))
+}
+// Sidebar tools use the same 30px boxes / 16px Lucide strokes as Electron.
+fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, outlined: bool,
+    callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let t = s.preferences.theme();
+    el().key(key).role("button").label(label).help(label).focusable(true).size(30.0, 30.0).center().radius(if outlined { 8.0 } else { 7.0 })
+        .border(if outlined { 1.0 } else { 0.0 }, t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        .child(icon(s, name, 16.0, if outlined { t.text } else { t.muted })).on_press(callback)
+}
+fn toggle_groups(s: &mut State) {
+    let names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| visible(s, session))).map(|p| p.name.clone()).collect();
+    let expand = !names.is_empty() && names.iter().all(|name| s.preferences.collapsed.contains(name));
+    for name in names { if expand { s.preferences.collapsed.remove(&name); } else { s.preferences.collapsed.insert(name); } }
+    s.save_preferences();
+}
+fn project_activity(s: &State, count: usize, project: &str) -> El {
+    let (ink, fill) = s.preferences.badge("working");
+    let slot = el().size(48.0, 26.0).center();
+    if count == 0 { return slot.a11y_hidden(); }
+    let mut matrix = col().size(12.0, 12.0).gap(1.5);
+    const WAVE: &[rune::Beat] = &[rune::Beat::new(0.0).opacity(0.3).scale(0.65), rune::Beat::new(0.585), rune::Beat::new(1.3).opacity(0.3).scale(0.65)];
+    for y in 0..3 {
+        let mut dots = row().gap(1.5);
+        for x in 0..3 { dots = dots.child(el().key(format!("activity-{project}-{x}-{y}")).size(3.0, 3.0).radius(0.7).fill(ink).opacity(0.8)
+            .sequence(rune::Sequence::new(WAVE).delay(f64::from(x + y) * 0.1).repeating())); }
+        matrix = matrix.child(dots);
+    }
+    slot.child(row().role("img").label(format!("{count} working {}", if count == 1 { "session" } else { "sessions" })).size(48.0, 22.0).center().gap(4.0).radius(10.0).fill(fill)
+        .child(matrix.a11y_hidden()).child(text(if count > 99 { "99+".into() } else { count.to_string() }).font(TextStyle::new(10.0, 500.0).lh(18.0)).color(ink)))
 }
 fn filter_tab(s: &State, filter: Filter, label: &str) -> El {
     let t = s.preferences.theme(); let selected = s.preferences.filter == filter;
@@ -155,6 +200,21 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
     let selected = s.thread == session.thread_id; let is_unread = unread(s, session);
     let label = match session.status.as_str() { "working" => "Working", "input" => "Input requested", "permission" => "Permission needed", "error" => "Error", _ => "Idle" };
     let session = session.clone();
+    let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
+    let pin_id = session.thread_id.clone();
+    let mut actions = row().gap(4.0).center_y().child(el().key(format!("thread-pin-{flat}")).role("button")
+        .label(format!("{} {}", if pinned { "Unpin" } else { "Pin" }, session.title)).checked(pinned).help(if pinned { "Unpin from Active" } else { "Keep this thread in Active" })
+        .focusable(true).size(22.0, 24.0).center().radius(5.0).hover_fill(t.row).focus_ring(2.0, 1.0, t.ink)
+        .group_opacity(if pinned { 1.0 } else { 0.0 }, 1.0).child(icon(s, "Pin", 13.0, if pinned { t.ink } else { t.subtle }))
+        .on_press(move |s: &mut State| { if let Some(id) = &pin_id { crate::pins::toggle_for(s, id); } }));
+    if let (Some(guild), Some(thread)) = (&session.guild_id, &session.thread_id) {
+        if crate::identity::valid_id(guild) && crate::identity::valid_id(thread) {
+            let url = format!("https://discord.com/channels/{guild}/{thread}");
+            actions = actions.child(el().key(format!("thread-discord-{flat}")).role("button").label(format!("Open {} in Discord", session.title)).help("Open in Discord")
+                .focusable(true).size(24.0, 30.0).center().radius(5.0).hover_fill(t.row).focus_ring(2.0, 1.0, t.ink).child(icon(s, "ExternalLink", 13.0, t.subtle))
+                .on_press(move |s: &mut State, tx: &mut Tx| { if let Err(error) = tx.open_url_redacted(&url) { s.shell.error = Some(error.to_string()); } }));
+        }
+    }
     let menu_session = session.clone(); let menu_anchor = format!("thread-{flat}");
     let attention = is_unread || ["input", "permission", "error"].contains(&session.status.as_str());
     let marker = el().absolute(0.0, 11.0).size(3.0, 20.0).radius(2.0).fill(if selected { t.accent } else { t.surface.alpha(0.0) });
@@ -162,30 +222,31 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
     if is_unread { flags = flags.child(status(s, "Unread", "unread")); }
     if session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)) { flags = flags.child(status(s, "Later", "idle")); }
     if !is_unread || session.status != "idle" { flags = flags.child(status(s, label, &session.status)); }
-    let body = row().w_full().h(42.0).gap(6.0).center_y().px(6.0)
+    let body = row().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
+        .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(42.0).gap(6.0).center_y()
         .child(col().grow(1.0).min_w(0.0).pl(6.0).pr(58.0)
             .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(12.0, if attention { 600.0 } else { 400.0 }).lh(19.8))
                 .color(if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
                 .group_color(t.text).w_full().truncate()))
-        .child(flags).child(el().w(22.0));
+        .child(flags)
+        .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
+        .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
     let connector = t.subtle.alpha(0.4);
-    let mut branch = el().w(20.0).h(42.0).child(el().absolute(-2.0, 0.0).size(22.0, 21.0)
+    let mut branch = el().key(format!("thread-branch-{flat}")).w(20.0).h(42.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
+        .child(el().key(format!("thread-elbow-{flat}")).absolute(-2.0, 0.0).size(22.0, 21.0).transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
         .border_sides([0.0, 0.0, 2.0, 2.0], connector).corners([0.0, 0.0, 0.0, 5.0]));
-    if !last { branch = branch.child(el().absolute(-2.0, 21.0).size(2.0, 21.0).fill(connector)); }
-    row().w_full().min_h(42.0)
+    if !last { branch = branch.child(el().key(format!("thread-stem-{flat}")).absolute(-2.0, 21.0).size(2.0, 21.0).frame_motion(rune::Anim::INSTANT).fill(connector)); }
+    row().key(format!("thread-row-{flat}")).w_full().min_h(42.0)
         .child(branch)
-        .child(el().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
-            .focusable(true).focus_ring(2.0, 3.0, t.ink).hover_group().grow(1.0).min_w(0.0).radius(7.0)
-            .fill(if selected { t.row } else { t.surface }).child(body).child(marker)
-            .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
-            .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; }))
+        .child(row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(42.0).gap(6.0).px(6.0).center_y().radius(7.0)
+            .fill(if selected { t.row } else { t.surface }).child(body).child(actions).child(marker))
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();
-    let working = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| x.status == "working").count();
+    let working = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| x.agent_count > 0).count();
     let attention = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| ["input", "permission", "error"].contains(&x.status.as_str()) || unread(s, x)).count();
     let active_projects = s.projects.iter().filter(|p| p.sessions.iter().any(|x| x.status != "idle" || unread(s, x) || x.thread_id == s.thread || x.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)))).count();
-    let mut list = col().w_full(); let mut flat = 0; let mut shown = 0; let mut group_count = 0;
+    let mut list = col().key("thread-projects").w_full().gap(12.0).pb(16.0); let mut flat = 0; let mut shown = 0; let mut group_count = 0;
     if s.finder.active {
         list = finder_results(s);
     } else {
@@ -210,20 +271,47 @@ pub fn browser(s: &State) -> El {
             if rows.is_empty() { continue; } shown += rows.len(); group_count += 1;
             let collapsed = s.preferences.collapsed.contains(&name); let key = name.clone();
             let project_index = rows[0].0; let project_anchor = format!("collapse-{name}");
-            let mut group = col().key(format!("group-{name}")).w_full().px(1.0).pb(16.0).radius(15.0)
-                .border(if s.preferences.mode == Mode::Light || s.preferences.dark != Dark::Original { 1.0 } else { 0.0 }, t.rule)
-                .child(row().key(format!("collapse-{name}")).role("button").label(format!("{} {name}", if collapsed { "Expand" } else { "Collapse" }))
-                    .expanded(!collapsed).controls(format!("rows-{name}")).focusable(true).focus_ring(2.0, 1.0, t.ink).w_full().min_h(54.0).gap(7.0).px(14.0).center_y().radius(7.0)
+            let project = &s.projects[project_index];
+            let total = if s.preferences.state_groups { rows.len() } else { project.sessions.len() };
+            let working = project.sessions.iter().filter(|session| session.agent_count > 0).count();
+            let attention = project.sessions.iter().filter(|session| ["input", "permission", "error"].contains(&session.status.as_str())).count();
+            let unread_count = project.sessions.iter().filter(|session| unread(s, session)).count();
+            let mut pills = row().gap(6.0).center_y();
+            if !s.preferences.state_groups { pills = pills.child(project_activity(s, working, &name)); }
+            let total_label = format!("{total} {}", if total == 1 { "session" } else { "sessions" });
+            pills = pills.child(el().min_w(total_label.len() as f32 * 7.0 + 14.0).center().px(7.0).py(2.0).radius(10.0).fill(s.preferences.badge("idle").1)
+                .child(text(total_label).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(if s.preferences.mode == Mode::Light { t.muted } else { t.subtle })));
+            if !s.preferences.state_groups && attention > 0 {
+                let (ink, fill) = s.preferences.badge("input");
+                pills = pills.child(row().gap(5.0).px(9.0).py(2.0).center_y().radius(10.0).fill(fill)
+                    .child(icon(s, "CircleAlert", 12.0, ink)).child(text(attention.to_string()).font(font(11.0)).color(ink)));
+            }
+            let heading = row().key(format!("collapse-{name}")).role("button").label(format!("{} {name}", if collapsed { "Expand" } else { "Collapse" }))
+                    .expanded(!collapsed).controls(format!("rows-{name}")).focusable(true).focus_ring(2.0, 1.0, t.ink).grow(1.0).min_w(0.0).min_h(54.0).py(14.0).gap(7.0).center_y().radius(7.0)
                     .child(icon(s, if collapsed { "ChevronRight" } else { "ChevronDown" }, 14.0, t.subtle))
                     .child(icon(s, "Hash", 18.0, t.subtle))
-                    .child(text(name.clone()).font(TextStyle::new(13.0, 600.0).lh(20.15)).color(t.text).grow(1.0).min_w(0.0).truncate())
-                    .child(el().px(7.0).py(2.0).radius(10.0).fill(s.preferences.badge("idle").1)
-                        .child(text(format!("{} {}", rows.len(), if rows.len() == 1 { "session" } else { "sessions" })).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(if s.preferences.mode == Mode::Light { t.muted } else { t.subtle })))
-                    .child(if !collapsed { el().absolute(42.0, 39.0).size(2.0, 15.0).fill(t.subtle.alpha(0.4)) } else { el() })
+                    .child(text(name.clone()).key(format!("project-name-{name}")).font(TextStyle::new(14.0, 600.0).lh(21.7)).color(t.text).grow(1.0).min_w(0.0).self_start().truncate())
+                    .child(pills)
                     .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| { if !s.preferences.state_groups { crate::read_actions::project_menu(s, project_index, project_anchor.clone(), tx); } }))
-                    .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); }));
+                    .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); });
+            let mut header = row().key(format!("project-heading-{name}")).w_full().px(14.0).gap(6.0).center_y().child(heading);
+            if !s.preferences.state_groups && unread_count > 0 {
+                let (ink, fill) = s.preferences.badge("unread"); let sessions = project.sessions.clone();
+                header = header.child(el().key(format!("project-unread-{name}")).role("button").label(format!("{unread_count} unread responses in {name}; mark project read"))
+                    .help("Mark all project responses as read").focusable(true).h(24.0).px(7.0).center().radius(10.0).fill(fill).hover_fill(appearance::mix(ink, t.surface, 0.2))
+                    .focus_ring(2.0, 2.0, t.ink).child(text(unread_count.to_string()).font(font(11.0)).color(ink))
+                    .on_press(move |s: &mut State| crate::read_actions::many(s, sessions.clone(), false)));
+            }
+            if !s.preferences.state_groups {
+                let id = project.id.clone();
+                header = header.child(sidebar_tool(s, &format!("project-create-{name}"), &format!("New session in {name}"), "Plus", false,
+                    move |s, tx| crate::project_create::open(s, &id, tx)).size(26.0, 26.0).disabled(s.demo || !crate::identity::valid_id(&project.id)));
+            }
+            if !collapsed { header = header.child(el().key(format!("project-stem-{name}")).absolute(42.0, 39.0).size(2.0, 15.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(t.subtle.alpha(0.4))); }
+            let mut group = col().key(format!("group-{name}")).w_full().radius(15.0)
+                .border(if s.preferences.mode == Mode::Light { 1.0 } else { 0.0 }, t.rule).child(header);
             if !collapsed {
-                let mut children = col().key(format!("rows-{name}")).w_full().pl(44.0).pr(14.0);
+                let mut children = col().key(format!("rows-{name}")).w_full().pl(44.0).pr(14.0).pb(16.0);
                 let count = rows.len();
                 for (n, (p, i, f)) in rows.into_iter().enumerate() { children = children.child(thread_row(s, p, i, f, n + 1 == count)); }
                 group = group.child(children);
@@ -239,7 +327,7 @@ pub fn browser(s: &State) -> El {
         } else { String::new() })
         .placeholder(if s.finder.mode == finder::Mode::History { "Search published messages…" } else { "Search projects or sessions…" }, t.muted)
         .color(t.text).w_full().h(40.0).py(8.0).pl(38.0).pr(35.0).radius(8.0).fill(t.surface)
-        .border(1.0, if s.preferences.dark == Dark::Original && s.preferences.mode == Mode::Dark { appearance::mix(t.muted, t.surface, 0.25) } else { t.rule }).focus_ring(2.0, 1.0, t.ink)
+        .border(1.0, if s.preferences.dark == Dark::Original && s.preferences.mode == Mode::Dark { appearance::hex("#ffffff26") } else { t.rule }).focus_ring(2.0, 1.0, t.ink)
         .on_edit(|s: &mut State| &mut s.finder.query)
         .on_input_change(|s: &mut State, _: &mut Tx| { s.finder.active = true; s.finder.selected = 0; if s.finder.mode == finder::Mode::History { s.search.invalidate(); } else { s.finder.rank(); } })
         .on_input_key(finder::input_key).on_submit(|s: &mut State, tx: &mut Tx| { if s.finder.active { finder::open(s, s.finder.selected, tx); } });
@@ -252,23 +340,31 @@ pub fn browser(s: &State) -> El {
         tabs = tabs.child(filter_tab(s, filter, label));
     }
     let caption = if s.finder.active { if s.finder.mode == finder::Mode::History { "HISTORY" } else { "SEARCH RESULTS" } } else if s.preferences.state_groups { "STATES" } else { "PROJECTS" };
+    let project_names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| visible(s, session))).map(|p| &p.name).collect();
+    let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
+    let has_unread = s.projects.iter().flat_map(|p| &p.sessions).any(|session| unread(s, session));
     col().key("thread-sidebar").role("navigation").label("Conversations").w(430.0).h_full().px(17.0).pt(23.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0)).color(t.text))
+        .child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text))
         .child(el().h(24.0))
         .child(row().w_full().h(30.0).gap(6.0).center_y()
-            .child(overview(t, working, "working", t.working)).child(overview(t, attention, "attention", t.warning)).child(overview(t, active_projects, "active", t.ink))
-            .child(el().grow(1.0)).child(icon_button(s, "search-titles", "Find thread · Ctrl+K", "Search", false, finder::activate).size(30.0, 30.0))
-            .child(icon_button(s, "search-history", "Search history · Ctrl+Shift+K", "SearchCode", false, history_search::activate).size(30.0, 30.0)))
+            .child(overview(s, working, "working", "working")).child(overview(s, attention, "attention", "input")).child(overview(s, active_projects, "active", "unread"))
+            .child(el().grow(1.0)).child(row().gap(4.0)
+                .child(sidebar_tool(s, "search-titles", "Advanced search · Ctrl+K", "SearchCode", true, finder::activate))
+                .child(sidebar_tool(s, "new-conversation", "New thread / OpenCode session", "Plus", true, crate::project_create::choose).disabled(s.demo || s.projects.iter().all(|p| !crate::identity::valid_id(&p.id))))
+                .child(sidebar_tool(s, "discover-projects", "New channel / discover projects", "FolderPlus", true, crate::project_browser::open))))
         .child(el().h(16.0)).child(search).child(el().h(8.0)).child(tabs.h(40.0)).child(el().h(18.0))
-        .child(row().w_full().h(30.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(10.0)).color(t.subtle).grow(1.0))
-            .child(icon_button(s, "new-conversation", "New conversation · choose project · Ctrl+Shift+N uses current project", "Plus", false, crate::project_create::choose).size(30.0, 30.0).disabled(s.demo || s.projects.iter().all(|p| !crate::identity::valid_id(&p.id))))
-            .child(icon_button(s, "thread-options", "Thread list options", "Ellipsis", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).size(30.0, 30.0)))
+        .child(row().w_full().h(30.0).px(2.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(11.0).tracking(1.4)).color(t.subtle).grow(1.0))
+            .child(row().gap(3.0)
+                .child(if !s.preferences.state_groups { sidebar_tool(s, "toggle-projects", if all_collapsed { "Expand all projects" } else { "Collapse all projects" }, if all_collapsed { "ChevronsUpDown" } else { "ChevronsDownUp" }, false, |s, _| toggle_groups(s)).expanded(!all_collapsed && !project_names.is_empty()).controls("thread-projects").disabled(project_names.is_empty() || s.finder.active) } else { el() })
+                .child(sidebar_tool(s, "mark-all-read-toolbar", "Mark all as read", "CheckCheck", false, |s, _| crate::read_actions::all(s)).disabled(!has_unread))
+                .child(sidebar_tool(s, "thread-options", "Group threads", "Group", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).expanded(s.shell.popup == Some(Popup::Threads)).controls("dock-popup"))))
         .child(el().h(10.0))
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(if let Some(error) = &s.manual_unread.borrow().error { text(error).key("manual-unread-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
-        .child(row().w_full().min_h(52.0).center_y()
-            .child(action(s, "bottom-finder", "Find conversation  Ctrl+K", false, finder::activate)))
+        .child(row().w_full().min_h(64.0).center_y()
+            .child(el().key("bottom-finder").role("button").label("Find conversation · Ctrl+K").focusable(true).h(40.0).px(12.0).radius(8.0).border(1.0, t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+                .child(row().gap(10.0).center_y().child(icon(s, "Search", 14.0, t.muted)).child(text("Find conversation  Ctrl K").font(font(11.0)).color(t.muted))).on_press(finder::activate)))
 }
 fn visible(s: &State, session: &crate::client::Session) -> bool {
     session.thread_id.is_some() && match s.preferences.filter {
@@ -317,6 +413,16 @@ fn avatar(s: &State, size: f32) -> El {
 
 pub fn popup(s: &State) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
+    if popup == Popup::Threads {
+        let mut menu = col().key("dock-popup").role("dialog").label("Group threads").w(160.0).padding(5.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
+            .anchored_fit("thread-options", Side::Bottom, Align::End, 4.0).focus_return("thread-options").modal_tx(true, close);
+        for (key, label, state_groups) in [("group-project", "By project", false), ("group-state", "By state", true)] {
+            menu = menu.child(row().key(key).role("button").label(label).checked(s.preferences.state_groups == state_groups).focusable(true).w_full().h(36.0).gap(10.0).px(7.0).center_y().radius(6.0).hover_fill(t.row).focus_ring(2.0, 0.0, t.ink)
+                .child(if s.preferences.state_groups == state_groups { icon(s, "Check", 12.0, t.ink) } else { el().size(12.0, 12.0) })
+                .child(text(label).font(font(12.0)).color(t.text)).on_press(move |s: &mut State, tx: &mut Tx| { s.preferences.state_groups = state_groups; s.save_preferences(); close(s, tx); }));
+        }
+        return menu;
+    }
     let (title, trigger) = match popup { Popup::Interface => ("Interface & preferences", "settings-trigger"), Popup::Profile => ("Profile and preferences", "profile-trigger"), Popup::Threads => ("Thread list options", "thread-options"), Popup::Shortcuts => ("Keyboard shortcuts", "settings-trigger"), Popup::Desktop => ("Desktop notifications", "settings-trigger"), Popup::Storage => ("Upload storage", "settings-trigger") };
     let mut body = col().w_full().gap(12.0).padding(18.0);
     match popup {
@@ -380,14 +486,7 @@ pub fn popup(s: &State) -> El {
             if let Some(error) = &s.identity.error { body = body.child(text(error.clone()).key("identity-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
             body = body.child(label(t, "BACKEND")).child(text(if s.demo { "Offline fixture · no network requests" } else { "Local backend · connection status, not Discord presence" }).font(font(10.0)).color(t.muted).w_full().wrap());
         }
-        Popup::Threads => {
-            body = body.child(label(t, "GROUP BY"))
-                .child(action(s, "group-project", "Project", !s.preferences.state_groups, |s, _| { s.preferences.state_groups = false; s.save_preferences(); }))
-                .child(action(s, "group-state", "State", s.preferences.state_groups, |s, _| { s.preferences.state_groups = true; s.save_preferences(); }))
-                .child(action(s, "collapse-all", "Collapse all projects", false, |s, _| { s.preferences.collapsed.extend(s.projects.iter().map(|p| p.name.clone())); s.preferences.collapsed.extend(["Working".into(), "Attention".into(), "Idle".into()]); s.save_preferences(); }))
-                .child(action(s, "expand-all", "Expand all projects", false, |s, _| { s.preferences.collapsed.clear(); s.save_preferences(); }))
-                .child(action(s, "mark-all-read", "Mark all responses read", false, |s, _| crate::read_actions::all(s)));
-        }
+        Popup::Threads => unreachable!("grouping uses its compact anchored menu"),
         Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
         Popup::Storage => { body = body.child(crate::upload_storage::view(s)); }
         Popup::Shortcuts => {
@@ -406,6 +505,88 @@ pub fn popup(s: &State) -> El {
         .child(body.min_h(0.0).scroll(ScrollSpec::default()))
 }
 fn label(t: Theme, value: &str) -> El { text(value).font(font(10.0)).color(t.subtle).w_full().wrap() }
+
+#[cfg(test)]
+mod thread_sidebar_tests {
+    use super::*;
+    use rune::{Env, Runtime};
+    fn runtime(mode: Mode) -> Runtime<State> {
+        let mut s = crate::initial(); s.demo = true; s.replay_mode = false;
+        s.preferences = appearance::Preferences { mode, dark: Dark::Charcoal, ..Default::default() };
+        s.projects = vec![crate::client::Project { id: "100000000000000010".into(), name: "ThreadDeck".into(), sessions: ["working", "input", "idle"].into_iter().enumerate().map(|(i, status)| crate::client::Session {
+            id: format!("session-{i}"), title: format!("Thread {i}"), thread_id: Some(format!("10000000000000000{}", i + 1)), guild_id: None,
+            status: status.into(), updated_at: 1, response_at: None, agent_count: if status == "working" { 1 } else { 0 },
+        }).collect() }];
+        let mut rt = Runtime::new(s, |s, _| el().w_full().h_full().child(browser(s)).child(popup(s)), (430.0, 916.0), Env::new(true, 1.0));
+        rt.frame(0.0); rt
+    }
+    fn click(rt: &mut Runtime<State>, key: &str) {
+        let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}")); rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(1.0 / 60.0);
+    }
+    #[test] fn summary_counts_inherit_electron_pill_ink_and_type_in_both_modes() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let rt = runtime(mode); let elements = rt.elements();
+            for (name, state) in [("working", "working"), ("attention", "input"), ("active", "unread")] {
+                let count = elements.iter().find(|e| e.key.as_deref() == Some(&format!("overview-{name}-count"))).unwrap();
+                let t = rt.state.preferences.theme();
+                let ink = if mode == Mode::Light { rt.state.preferences.badge(state).0 } else { match state { "working" => t.working, "input" => t.warning, _ => t.accent } };
+                assert_eq!(count.text_color, Some(ink));
+                let style = count.text_style.as_ref().unwrap();
+                assert_eq!((style.size, style.weight, style.line_height), (11.0, 600.0, 17.05));
+            }
+        }
+    }
+    #[test] fn toolbar_actions_are_in_the_reference_rows_and_have_real_hit_boxes() {
+        let rt = runtime(Mode::Dark);
+        let rect = |key| rt.presented(key).unwrap().0;
+        assert_eq!(rect("new-conversation")[1], rect("search-titles")[1]);
+        assert_eq!(rect("discover-projects")[1], rect("search-titles")[1]);
+        assert_eq!(rect("toggle-projects")[1], rect("thread-options")[1]);
+        for key in ["search-titles", "new-conversation", "discover-projects", "toggle-projects", "mark-all-read-toolbar", "thread-options"] {
+            let r = rect(key); assert_eq!([r[2], r[3]], [30.0, 30.0]); assert!(r[0] >= 17.0 && r[0] + r[2] <= 413.0, "{key}: {r:?}");
+        }
+        assert_eq!(rect("thread-search")[1], 118.0);
+        assert_eq!(rect("group-ThreadDeck")[1], 264.0);
+    }
+    #[test] fn collapse_reopen_keeps_connectors_at_the_project_not_an_unrelated_old_position() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let mut rt = runtime(mode);
+            let initial = rt.presented("thread-elbow-0").unwrap().0;
+            for _ in 0..3 {
+                click(&mut rt, "toggle-projects"); assert!(rt.state.preferences.collapsed.contains("ThreadDeck"));
+                click(&mut rt, "toggle-projects"); assert!(!rt.state.preferences.collapsed.contains("ThreadDeck"));
+                assert_eq!(rt.presented("thread-elbow-0").unwrap().0, initial);
+                // `moving` includes inherited colour tracks; assert the actual
+                // presented geometry on every intermediate frame instead.
+                for _ in 0..20 {
+                    for element in rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("thread-elbow-") || k.starts_with("project-stem-"))) {
+                        assert_eq!(element.rect, element.target, "{:?}", element.key);
+                    }
+                    assert_eq!(rt.presented("thread-elbow-0").unwrap().0, initial);
+                    rt.frame(1.0 / 60.0);
+                }
+            }
+        }
+    }
+    #[test] fn grouping_is_a_compact_menu_and_closes_after_selection() {
+        let mut rt = runtime(Mode::Dark); click(&mut rt, "thread-options");
+        assert!(rt.state.shell.popup == Some(Popup::Threads));
+        assert_eq!(rt.presented("dock-popup").unwrap().0[2], 160.0);
+        click(&mut rt, "group-state"); assert!(rt.state.preferences.state_groups); assert!(rt.state.shell.popup.is_none());
+        assert!(rt.find("group-Working").is_some());
+        click(&mut rt, "thread-options"); click(&mut rt, "group-project");
+        assert!(!rt.state.preferences.state_groups); assert!(rt.state.shell.popup.is_none());
+    }
+    #[test] fn pin_action_does_not_open_or_change_the_selected_conversation() {
+        let mut rt = runtime(Mode::Dark);
+        assert!(rt.state.thread.is_none());
+        click(&mut rt, "thread-pin-0");
+        assert!(rt.state.pins.ids.contains("100000000000000001"));
+        assert!(rt.state.thread.is_none());
+        click(&mut rt, "thread-pin-0");
+        assert!(rt.state.pins.ids.is_empty()); assert!(rt.state.thread.is_none());
+    }
+}
 
 fn background(s: &State, name: &str, preview: Theme, selected: bool, change: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();

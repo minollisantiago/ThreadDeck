@@ -70,7 +70,8 @@ impl Preferences {
     pub fn theme(&self) -> Theme {
         let values = match self.mode {
             Mode::Dark => match self.dark {
-                Dark::Original => ["#101014", "#17171e", "#24232b", "#2c2b35", "#eeeeef", "#a4a2b2", "#797786", "#ffffff0d"],
+                // src/dark-card-contrast.css lifts Original's shared rule to 15%.
+                Dark::Original => ["#101014", "#17171e", "#24232b", "#2c2b35", "#eeeeef", "#a4a2b2", "#797786", "#ffffff26"],
                 Dark::Charcoal => ["#131114", "#1e1a20", "#2a242e", "#352d39", "#f1ebf2", "#b6aaba", "#998c9f", "#ffffff19"],
                 Dark::Midnight => ["#0b101b", "#121c2b", "#1c2a3d", "#26374f", "#ecf1fa", "#a8b7ca", "#8393aa", "#91acd224"],
                 Dark::Graphite => ["#19191e", "#222229", "#2d2d36", "#373742", "#f4f4f6", "#c1becd", "#a39fad", "#ffffff28"],
