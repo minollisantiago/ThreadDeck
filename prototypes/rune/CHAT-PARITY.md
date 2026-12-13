@@ -251,8 +251,8 @@ offsets, comma and semicolon ranges and bare line-address navigation are support
 All addresses/arguments validate before any selection/text changes; out-of-draft,
 reversed and unsupported ranges fail closed. Shell, files, write/quit, application
 commands and command chains remain refused; Enter/Ctrl+Enter never submit prompts.
-No host dispatcher or external executable is present. Search addresses, Ex
-register/count arguments, substitution/global/sort, confirmation and Ex repeat are
+No host dispatcher or external executable is present. Search addresses,
+substitution/global/sort, confirmation and Ex repeat are
 not implemented. In particular, upstream modalkit 0.0.32's default substitution
 handlers themselves return unimplemented; this integration does not claim otherwise.
 
@@ -265,6 +265,16 @@ host publishes the engine's sorted Visual endpoints as the conventional `<`/`>`
 marks; `:` from Visual prefills `'<,'>` in the native command line. Character, line
 and block selections all address full lines in Ex. Cancel never applies the range;
 explicit Enter uses the existing allowlist and returns to Normal.
+
+Local Ex delete/yank accept an optional whitespace-separated named (`a`–`z`),
+append (`A`–`Z`), unnamed (`"`) or blackhole (`_`) register followed by an optional
+positive line count. A leading quote on a named register is accepted too. Join
+accepts only a count. These use the existing engine register/update context and
+line-edit actions, not a second clipboard or text model. A count starts at the final
+address of a supplied range, as in Vim, and is limited to 1–10000 and the remaining
+draft lines. Full argument/range validation precedes selection/text/register changes.
+Numbered-register arguments, compact `a2` syntax, clipboard/expression/file registers,
+trailing commands, and counts/arguments on undo/redo are refused, not approximated.
 
 Block Visual editing now exports real per-row native selections instead of one
 flattened highlight through line endings. Unicode columns map to valid UTF-8
@@ -324,7 +334,11 @@ Visual prefill/focus and durable line deletion; unit checks also cover mark offs
 missing/reversed marks, adjusted positions after insertion, remembered Visual marks,
 block-to-Ex line ranges and new-editor isolation. Marks on deleted text retain the
 upstream engine's adjustment/undo semantics, not an independent mark-history model.
-The Rust workspace passes 143 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Register/count verification covers native Unicode named-register yank/paste, count
+origin at the final range address and pre-mutation out-of-draft refusal. Unit checks
+also cover uppercase append, blackhole, quoted register, counted joins with/without
+space, shared undo and unchanged registers on invalid/overflowing/unsafe arguments.
+The Rust workspace passes 145 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

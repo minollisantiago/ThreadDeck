@@ -899,6 +899,28 @@ exit $p.ExitCode"""
                 print('PASS: native Visual Ex delete consumes the prefilled line range once and restores NORMAL without dispatching work.')
 
                 reset()
+                nodes, native_state = capture('vim-ex-register-count', ex_opened + modal_keys(3.2, [
+                    ':', '1', 'y', ' ', 'a', ' ', '2', 'Enter', 'G', '"', 'a', 'p']), 5.8)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree\none\ncafé'
+                assert not state['submits']
+                print('PASS: native Ex trailing count yanks Unicode lines into the same named register used by ordinary Vim paste.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-count-last-address', ex_opened + modal_keys(3.2, [
+                    ':', '1', ',', '2', 'd', ' ', '2', 'Enter']), 5.2)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one'
+                assert not state['submits']
+                print('PASS: native Ex count begins at the final range address and never broadens to the first address.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-count-refusal', ex_opened + modal_keys(3.2, [
+                    ':', '2', 'd', ' ', 'a', ' ', '3', 'Enter']), 5.2)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
+                assert any(n.get('key') == 'vim-status' and 'outside the draft' in n.get('text', '') for n in nodes)
+                assert not state['submits']
+                print('PASS: native out-of-draft counted Ex refuses before changing text or a named register.')
+
+                reset()
                 block_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
                     {'t': 1.0, 'type': 'type', 'text': 'abcd\nefgh\nijkl', 'every': .08}, tap(2.8, 'toggle-composer')]
                 rectangle = modal_keys(3.2, ['g', 'g', '0']) + [

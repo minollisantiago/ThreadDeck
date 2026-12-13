@@ -87,6 +87,33 @@ fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize, mark: impl F
     Ok(result)
 }
 
+// Local Ex arguments only. Do not use filename/string expansion or the host
+// command dispatcher. Numeric tokens are counts, not numbered-register writes.
+fn ex_arguments(input: &str, register_allowed: bool) -> Result<(Option<Register>, RegisterUpdateStyle, Option<usize>), String> {
+    let mut words = input.split_whitespace();
+    let mut register = None;
+    let mut style = RegisterUpdateStyle::Replace;
+    let mut token = words.next();
+    if register_allowed && let Some(word) = token && !word.bytes().all(|byte| byte.is_ascii_digit()) {
+        let value = word.strip_prefix('"').filter(|rest| !rest.is_empty()).unwrap_or(word);
+        if value.chars().count() != 1 { return Err("Vim Ex: expected a local register and optional positive line count.".into()); }
+        register = Some(match value.chars().next().unwrap() {
+            ch @ 'a'..='z' => Register::Named(ch),
+            ch @ 'A'..='Z' => { style = RegisterUpdateStyle::Append; Register::Named(ch.to_ascii_lowercase()) },
+            '_' => Register::Blackhole,
+            '"' => Register::Unnamed,
+            _ => return Err("Vim Ex: only named, unnamed and blackhole local registers are available.".into()),
+        });
+        token = words.next();
+    }
+    let count = if let Some(word) = token {
+        let count = if word.bytes().all(|byte| byte.is_ascii_digit()) { word.parse::<usize>().ok() } else { None };
+        Some(count.filter(|count| (1..=10_000).contains(count)).ok_or_else(|| "Vim Ex: line count must be between 1 and 10000.".to_string())?)
+    } else { None };
+    if words.next().is_some() { return Err("Vim Ex: unexpected trailing arguments; no edit was applied.".into()); }
+    Ok((register, style, count))
+}
+
 impl Editor {
     pub fn new(edit: &TextEdit) -> Self {
         // One sentinel newline belongs to the engine, never to the draft.
@@ -164,10 +191,11 @@ impl Editor {
         if history.is_none() && operation.is_none() && !name.is_empty() {
             return Err("This Ex command is not available in the prompt editor; it never sends or executes anything.".into());
         }
-        if !command.arg.text.trim().is_empty() || command.bang && !matches!(name, "j" | "join") || history.is_some() && command.range.is_some() {
+        if command.bang && !matches!(name, "j" | "join") || history.is_some() && (command.range.is_some() || !command.arg.text.trim().is_empty()) || name.is_empty() && !command.arg.text.trim().is_empty() {
             return Err("Vim Ex: unsupported arguments, range or bang; no local edit was applied.".into());
         }
-        let context = EditContextBuilder::default().target_shape(Some(TargetShape::LineWise)).build();
+        let (register, update, count) = ex_arguments(&command.arg.text, matches!(name, "d" | "del" | "delete" | "y" | "yank"))?;
+        let context = EditContextBuilder::default().target_shape(Some(TargetShape::LineWise)).register(register).register_update(update).build();
         if let Some(history) = history {
             return self.buffer.editor_command(&EditorAction::History(history), &(self.group, viewport, &context), &mut self.store).map(|_| ()).map_err(|error| format!("Vim: {error}"));
         }
@@ -175,10 +203,15 @@ impl Editor {
         let text = self.text();
         let last = text.bytes().filter(|byte| *byte == b'\n').count();
         let current = self.buffer.get_leader(self.group).y.min(last);
-        let (first, mut end) = ex_range(command.range.as_ref(), current, last, |mark| {
+        let (mut first, mut end) = ex_range(command.range.as_ref(), current, last, |mark| {
             self.store.cursors.get_mark(String::new(), mark).map(|cursor| cursor.y).map_err(|error| format!("Vim Ex: {error}"))
         })?;
-        if matches!(name, "j" | "join") && command.range.is_none() { end = (first + 1).min(last); }
+        if let Some(count) = count {
+            // Vim's trailing count starts at the final addressed line, not the
+            // beginning of an explicit range. Validate the entire span first.
+            first = end;
+            end = first.checked_add(count - 1).filter(|end| *end <= last).ok_or_else(|| "Vim Ex: counted range is outside the draft.".to_string())?;
+        } else if matches!(name, "j" | "join") && command.range.is_none() { end = (first + 1).min(last); }
         if let Some(operation) = operation {
             let selection = CursorState::Selection(Cursor::new(end, 0), Cursor::new(first, 0), TargetShape::LineWise);
             self.buffer.set_group(self.group, CursorGroup::new(selection, vec![]));
@@ -558,6 +591,32 @@ impl Editor {
         run(&mut editor, &mut edit, "gg0"); block(&mut editor, &mut edit);
         run(&mut editor, &mut edit, "jj:d\n");
         assert_eq!(edit.text, "three"); assert_eq!(editor.mode(), VimMode::Normal);
+    }
+    #[test] fn ex_registers_and_counts_share_engine_registers_without_shadow_edits() {
+        let mut edit = TextEdit::new("one\ncafé\nthree\nfour\nfive"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":1y a 2\n:3y A\nG\"ap");
+        assert_eq!(edit.text, "one\ncafé\nthree\nfour\nfive\none\ncafé\nthree"); assert!(editor.status.is_none());
+        run(&mut editor, &mut edit, ":1,2d b 2\n");
+        assert_eq!(edit.text, "one\nfour\nfive\none\ncafé\nthree");
+        run(&mut editor, &mut edit, "G\"bp");
+        assert_eq!(edit.text, "one\nfour\nfive\none\ncafé\nthree\ncafé\nthree");
+        run(&mut editor, &mut edit, ":1d _\n:1j 3\n");
+        assert_eq!(edit.text, "four five one\ncafé\nthree\ncafé\nthree");
+        run(&mut editor, &mut edit, ":u\n"); assert_eq!(edit.text, "four\nfive\none\ncafé\nthree\ncafé\nthree");
+        run(&mut editor, &mut edit, ":1j! 2\n"); assert!(edit.text.starts_with("fourfive\n"));
+    }
+    #[test] fn ex_argument_refusals_leave_text_selection_and_registers_unchanged() {
+        let mut edit = TextEdit::new("one\ncafé\nthree"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":1y a\n");
+        for command in [":d a 0\n", ":d a 999999999999999999999999999\n", ":d a 10001\n", ":2d a 3\n", ":y a 2 extra\n", ":y +\n", ":y *\n", ":y %\n", ":y /\n", ":y abc\n", ":j a\n", ":undo 2\n", ":d a 2 | quit\n", ":y -1\n"] {
+            let before = (edit.text.clone(), edit.carets());
+            run(&mut editor, &mut edit, command);
+            assert!(editor.status.is_some(), "{command}"); assert_eq!((edit.text.clone(), edit.carets()), before, "{command}");
+            assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "one\n");
+        }
+        run(&mut editor, &mut edit, ":2y \"b\nG\"bp"); assert!(edit.text.ends_with("three\ncafé"));
     }
     #[test] fn command_history_is_bounded_ephemeral_and_never_executes_on_recall() {
         let mut edit = TextEdit::new("one\ntwo"); edit.set_caret(0);
