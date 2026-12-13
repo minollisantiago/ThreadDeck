@@ -803,6 +803,42 @@ exit $p.ExitCode"""
                 print('PASS: native light-theme backward command/search field is distinctly named and visible without delivery.')
 
                 reset()
+                history_keys = ['g', 'g', '0', '/', 't', 'w', 'o', 'Enter', '?', 'o', 'n', 'e', 'Enter', '/', 't', 'Up']
+                nodes, native_state = capture('vim-search-history-recall', opened + modal_keys(2.5, history_keys), 5.8)
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == 'two' and n.get('name') == 'Vim forward search' for n in nodes)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one two'
+                assert not state['submits']
+                print('PASS: native Up recalls prefix-matching search history shared by both directions without editing or submitting the draft.')
+
+                reset()
+                nodes, _ = capture('vim-search-history-scratch', opened + [tap(2.5, 'theme-toggle'), tap(2.9, f'composer-{A}')] +
+                    modal_keys(3.2, history_keys + ['Down']), 6.5)
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == 't' and n.get('name') == 'Vim forward search' for n in nodes)
+                assert any(n.get('key') == 'vim-command-line' and n.get('focused') for n in nodes)
+                assert not state['submits']
+                print('PASS: light-theme native Down restores the unfinished search line and retains command-field focus.')
+
+                reset()
+                nodes, _ = capture('vim-ex-history-inert', opened + modal_keys(2.5, [':', 'd', 'Enter', 'u', ':', 'Up']), 4.8)
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == 'd' and n.get('name') == 'Vim Ex command' for n in nodes)
+                assert any(n.get('text') == 'one two' for n in nodes) and not state['submits']
+                print('PASS: native Ex history is separate from search; recalling a destructive local command never executes it.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-history-apply', opened + modal_keys(2.5, [':', 'd', 'Enter', 'u', ':', 'Up', 'Enter']), 4.8)
+                saved = json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                assert saved['text'] == '' and not state['submits']
+                assert not any(n.get('key') == 'vim-command-line' for n in nodes)
+                print('PASS: only explicit Enter applies the recalled Ex command through the existing local-edit allowlist, never delivery.')
+
+                reset()
+                nodes, _ = capture('vim-search-history-navigation', opened + modal_keys(2.5, ['/', 't', 'w', 'o', 'Enter']) + [
+                    tap(3.5, 'thread-1'), tap(3.9, f'composer-{B}'), tap(4.2, 'toggle-composer')] + modal_keys(4.6, ['/', 'Up']), 5.8)
+                assert any(n.get('key') == 'vim-command-line' and n.get('value') == '' and n.get('name') == 'Vim forward search' for n in nodes)
+                assert not state['submits']
+                print('PASS: search history never crosses native draft navigation; the new conversation starts with an empty local history.')
+
+                reset()
                 nodes, _ = capture('vim-command-refusal', opened + modal_keys(2.5, [':', 'w', 'q', 'Enter', 'Escape', 'A', '!', 'Escape']), 4.8)
                 assert any(n.get('text') == 'one two!' for n in nodes) and not state['submits']
                 print('PASS: unsafe Ex quit/write commands remain refused without mutating/submitting the prompt; editing resumes.')

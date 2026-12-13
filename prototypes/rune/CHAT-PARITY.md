@@ -267,9 +267,19 @@ is not claimed. Windows Ctrl+V remains native paste; **Ctrl+Q** is the conventio
 Windows Vim alias translated into the engine's block-selection grammar in editing
 modes. Mode labels now distinguish VISUAL BLOCK/LINE, SELECT BLOCK/LINE and REPLACE.
 
+The native command/search field now has bounded window/draft-local history: plain
+Up/Down recalls submitted lines matching the unfinished line's text. `/` and `?`
+share search history; Ex history is separate. Down after the newest match restores
+the unfinished text and selection. Recall retains native field focus and never
+executes a command or changes the draft. Editing a recalled line starts a new prefix
+search. Cancelled, empty and over-limit lines are not added; adjacent duplicates are
+collapsed, with at most 100 entries of at most 4 KiB per history. Refused Ex commands
+can be recalled but must pass the same allowlist again on explicit Enter. History is
+not persisted and is dropped with the modal editor on navigation/reset/toggle.
+
 This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
 actions and application commands are refused. Native clipboard behavior in every modal shape, measured
-wrapped-screen motions, advanced Ex/search history/highlighting/macro integration and broader IME/human
+wrapped-screen motions, advanced Ex/search highlighting/macro integration and broader IME/human
 acceptance still need completion. The overall Vim backlog stays open. Repeat/count
 and local text expansion have explicit bounds; ordinary editing remains available
 by turning Vim off. There is no external Vim/Neovim executable or webview editor.
@@ -292,7 +302,14 @@ line edits/history/registers, pre-mutation argument/range validation, unsafe Ex 
 Unicode/short-row rectangles, exact native multi-selection cut/import/undo, block
 Insert follower cleanup and replace labels. No real
 agent prompts or actual app installation.
-The Rust workspace passes 138 client + 2 recorder + 2 player + 2 HTML + 1 adapter
-tests; Windows cross-build and the complete native D3D12 regression pass (184 lines).
+Command-history verification additionally covers native prefix recall, direction
+sharing, unfinished-line restoration with focus in light theme, separate inert Ex
+recall, explicit local replay and history isolation on draft navigation. Unit tests
+cover Unicode scratch selections, edited recall, history bounds/deduplication,
+cancel/empty/oversize exclusions and fresh-editor isolation. An initial native
+history-restoration check caught TextEdit replacement losing focus; using native
+`replace_text` preserves focus and content revision, and the same check passes.
+The Rust workspace passes 140 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

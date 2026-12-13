@@ -20,6 +20,8 @@ pub struct Editor {
     exported: (String, Vec<Caret>),
     pub command: Option<CommandLine>,
     pub status: Option<String>,
+    search_history: Vec<String>,
+    ex_history: Vec<String>,
 }
 
 /// Window-local ephemeral input, never serialized as a prompt or draft.
@@ -28,6 +30,13 @@ pub struct CommandLine {
     pub prompt: String,
     kind: CommandType,
     action: Action<EmptyInfo>,
+    history: Option<HistoryBrowse>,
+}
+
+struct HistoryBrowse {
+    scratch: (String, Vec<Caret>),
+    index: usize,
+    recalled: String,
 }
 
 fn cursor(text: &str, byte: usize) -> Cursor {
@@ -83,7 +92,40 @@ impl Editor {
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
         Self { keys: default_vim_keys(), buffer, group, store: Store::default(),
-            exported: (edit.text.clone(), edit.carets()), command: None, status: None }
+            exported: (edit.text.clone(), edit.carets()), command: None, status: None,
+            search_history: vec![], ex_history: vec![] }
+    }
+    /// Native command-line history only; recalling never executes an engine action.
+    /// Up/Down filter by the unsubmitted text, restoring that text and selection
+    /// after the newest match. Search directions share history; Ex stays separate.
+    pub fn command_history(&mut self, previous: bool) {
+        let Some(command) = self.command.as_mut() else { return; };
+        if command.text.is_composing() { return; }
+        let history = if command.kind == CommandType::Search { &self.search_history } else { &self.ex_history };
+        if command.history.as_ref().is_some_and(|browse| browse.recalled != command.text.text) { command.history = None; }
+        if command.history.is_none() {
+            if !previous { return; }
+            command.history = Some(HistoryBrowse { scratch: (command.text.text.clone(), command.text.carets()), index: history.len(), recalled: command.text.text.clone() });
+        }
+        let browse = command.history.as_mut().unwrap();
+        let prefix = &browse.scratch.0;
+        let index = if previous {
+            (0..browse.index).rev().find(|index| history[*index].starts_with(prefix))
+        } else {
+            (browse.index + 1..history.len()).find(|index| history[*index].starts_with(prefix))
+        };
+        if let Some(index) = index {
+            browse.index = index;
+            browse.recalled = history[index].clone();
+            // Preserve the native field's focus and identity/content revision.
+            // Replacing TextEdit itself loses focus after the first recalled line.
+            command.text.replace_text(&browse.recalled);
+            command.text.set_caret(browse.recalled.len());
+        } else if !previous {
+            command.text.replace_text(&browse.scratch.0);
+            command.text.set_carets(browse.scratch.1[0], browse.scratch.1[1..].to_vec());
+            command.history = None;
+        }
     }
     pub fn mode(&self) -> VimMode { self.keys.mode() }
     pub fn label(&self) -> &'static str {
@@ -195,11 +237,21 @@ impl Editor {
             }
             match action {
                 Action::CommandBar(CommandBarAction::Focus(prompt, kind, action)) => {
-                    self.command = Some(CommandLine { text: TextEdit::new(""), prompt, kind, action: *action });
+                    self.command = Some(CommandLine { text: TextEdit::new(""), prompt, kind, action: *action, history: None });
                 }
                 Action::Prompt(prompt) if self.command.is_some() => {
                     let command = self.command.take().unwrap();
                     if prompt == PromptAction::Submit {
+                        // Window/draft-local, bounded, and never persisted. Even a
+                        // refused Ex line is inert on recall and must pass the same
+                        // closed allowlist again on explicit Enter.
+                        if !command.text.text.is_empty() && command.text.text.len() <= 4096 {
+                            let history = if command.kind == CommandType::Search { &mut self.search_history } else { &mut self.ex_history };
+                            if history.last() != Some(&command.text.text) {
+                                if history.len() == 100 { history.remove(0); }
+                                history.push(command.text.text.clone());
+                            }
+                        }
                         if command.text.text.len() > 4096 {
                             self.status = Some("Vim command/search line exceeds the 4 KiB local limit.".into());
                         } else if command.kind == CommandType::Search {
@@ -438,5 +490,43 @@ impl Editor {
         run(&mut editor, &mut edit, "尾"); assert_eq!(edit.text, "尾abcd\n尾efgh\n尾ijkl"); assert_eq!(edit.carets().len(), 3);
         run(&mut editor, &mut edit, "\u{1b}"); assert!(!edit.has_extra_carets());
         run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, "abcd\nefgh\nijkl");
+    }
+    #[test] fn command_history_is_prefix_filtered_direction_shared_and_restores_scratch_selection() {
+        let mut edit = TextEdit::new("one café two café"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/one\n/café\n?two\n/caf");
+        editor.command.as_mut().unwrap().text.set_selection(1, 3);
+        let before = (edit.text.clone(), edit.carets());
+        editor.command_history(true);
+        assert_eq!(editor.command.as_ref().unwrap().text.text, "café");
+        editor.command_history(true); // Oldest prefix match stays selected.
+        assert_eq!(editor.command.as_ref().unwrap().text.text, "café");
+        editor.command_history(false);
+        let command = editor.command.as_ref().unwrap();
+        assert_eq!(command.text.text, "caf"); assert_eq!(command.text.carets(), vec![Caret::selection(1, 3)]);
+        assert_eq!((edit.text.clone(), edit.carets()), before);
+        run(&mut editor, &mut edit, "\u{1b}?"); editor.command_history(true);
+        assert_eq!(editor.command.as_ref().unwrap().text.text, "two");
+        editor.command_history(true); assert_eq!(editor.command.as_ref().unwrap().text.text, "café");
+        editor.command.as_mut().unwrap().text.insert("X"); // Editing starts a new prefix search.
+        editor.command_history(true); editor.command_history(false);
+        assert_eq!(editor.command.as_ref().unwrap().text.text, "caféX");
+    }
+    #[test] fn command_history_is_bounded_ephemeral_and_never_executes_on_recall() {
+        let mut edit = TextEdit::new("one\ntwo"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":!never-execute\n");
+        for i in 0..105 { run(&mut editor, &mut edit, &format!("/missing{i}\n")); }
+        assert_eq!(editor.search_history.len(), 100); assert_eq!(editor.search_history[0], "missing5");
+        run(&mut editor, &mut edit, "/missing104\n/\n/cancelled\u{1b}/");
+        editor.command.as_mut().unwrap().text.insert(&"x".repeat(4097));
+        run(&mut editor, &mut edit, "\n:"); editor.command_history(true);
+        assert_eq!(editor.command.as_ref().unwrap().text.text, "!never-execute");
+        assert_eq!(edit.text, "one\ntwo"); assert!(editor.status.is_none());
+        run(&mut editor, &mut edit, "\n"); assert!(editor.status.is_some()); assert_eq!(edit.text, "one\ntwo");
+        assert_eq!(editor.ex_history.len(), 1); assert_eq!(editor.search_history.len(), 100);
+        let mut replacement = Editor::new(&edit);
+        run(&mut replacement, &mut edit, "/"); replacement.command_history(true);
+        assert_eq!(replacement.command.as_ref().unwrap().text.text, "");
     }
 }

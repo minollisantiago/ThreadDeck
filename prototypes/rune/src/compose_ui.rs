@@ -168,12 +168,16 @@ pub fn view(s: &State) -> El {
             editor = editor.child(row().key("vim-command-bar").w_full().px(19.0).gap(8.0).center_y().border(1.0, t.rule)
                 .child(text(&command.prompt).font(font(13.0)).color(t.ink))
                 .child(text_input(&command.text, font(13.0)).key("vim-command-line").label(label)
-                    .placeholder("Enter applies locally · Escape cancels", t.subtle).color(t.text).grow(1.0).min_w(0.0).min_h(36.0).focus_ring(1.0, 0.0, t.ink)
+                    .placeholder("Enter applies · Escape cancels · ↑/↓ history", t.subtle).help("Up/Down recalls local history matching this line's text; Down restores your unfinished line. Recall never executes or sends.").color(t.text).grow(1.0).min_w(0.0).min_h(36.0).focus_ring(1.0, 0.0, t.ink)
                     .on_edit(|s: &mut State| &mut s.composer.vim_editor.as_mut().unwrap().1.command.as_mut().unwrap().text)
                     .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
                         use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
                         if s.composer.vim_editor.as_ref().and_then(|(_, editor)| editor.command.as_ref()).is_some_and(|command| command.text.is_composing()) { return false; }
-                        if input_key(s, event, tx) { return true; }
+                         if input_key(s, event, tx) { return true; }
+                         if !event.mods.cmd && !event.mods.ctrl && !event.mods.alt && !event.mods.shift && !event.mods.logo && matches!(event.key, rune::Key::Up | rune::Key::Down) {
+                             if let Some((_, editor)) = s.composer.vim_editor.as_mut() { editor.command_history(event.key == rune::Key::Up); }
+                             return true;
+                         }
                         let code = match event.key { rune::Key::Enter => KeyCode::Enter, rune::Key::Escape => KeyCode::Esc, _ => return false };
                         let Some(thread) = s.draft_key().cloned() else { return true; };
                         if let Some((key, editor)) = s.composer.vim_editor.as_mut().filter(|(key, _)| key == &thread)
