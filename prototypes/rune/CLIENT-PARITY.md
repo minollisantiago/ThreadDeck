@@ -36,7 +36,8 @@ drafts/windows as part of a rename.
       companion: lazy load, pause/seek/speed/volume, waveform and error fallback.
 - [x] Explicit published-audio forwarding into a newly protected single-audio draft
       upload; separate Send/Queue, durable transcription intent and capability gates.
-- [ ] Microphone recording, finalization, retained failed-upload retry and preview.
+- [x] Explicit trusted microphone companion, pause/resume/finalization/preview,
+      protected upload acknowledgement and retained failed-upload retry; separate Send/Queue.
 - [x] Virtualized line-numbered text/file previews with acknowledged Copy preview.
 - [ ] Optional Vim editing in the expanded composer.
 - [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.

@@ -127,6 +127,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 }
 pub fn reload(s: &mut State) { if let Some(thread) = s.draft_key().cloned() { if s.draft_store.busy.is_none() { let draft = s.draft_store.load(&thread); s.composer.drafts.insert(thread, draft); } } }
 pub fn flush(s: &mut State) -> bool {
+    if s.composer.recording.pending() {
+        s.composer.error = Some("Recording is still local or uploading. Finish attaching or explicitly discard it in the composer before closing or cleaning storage.".into()); return false;
+    }
     if s.draft_store.disabled { return true; } let mut safe = true;
     for (thread, draft) in &s.composer.drafts {
         let Some(entry) = s.draft_store.entries.get_mut(thread) else { continue; }; let data = Data::capture(draft);

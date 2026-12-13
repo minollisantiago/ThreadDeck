@@ -73,7 +73,7 @@ async function main() {
   console.log('PASS: denied microphone announces an error and returns to explicit retry, never attaches or sends.')
   const cancelled = await host(false, async (page, child, exited) => {
     await keyboard(page, 'Start recording'); await page.waitForFunction(() => document.querySelector('#meter').value > .1)
-    await page.keyboard.press('Escape'); await exited
+    await page.keyboard.press('Escape').catch(error => { if (!/has been closed/.test(error.message)) throw error }); await exited
   }); assert.equal(cancelled.length, 0)
   await host(false, async page => {
     await keyboard(page, 'Start recording'); await page.waitForFunction(() => document.querySelector('#meter').value > .1)

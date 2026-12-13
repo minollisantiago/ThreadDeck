@@ -91,7 +91,7 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
 - [x] Published-audio Use as prompt: capability-gated, explicit bounded download and
       newly protected upload; never reuse Discord attachment IDs as upload IDs,
       never transcribe/send until separate Send/Queue, preserve draft intent.
-- [ ] Microphone recording/finalization/preview/upload and failed-upload retry.
+- [x] Microphone recording/finalization/preview/protected upload and failed-upload retry.
 - [x] Safe rendered HTML preview, pinning and detached windows.
 - [ ] Optional expanded-composer Vim mode.
 
@@ -168,8 +168,7 @@ seconds excluding pauses, a 10 MiB bound, track/context release and cancellation
 generation guards. Finish releases capture and offers a local blob preview.
 Separate Attach transfers one bounded recording using strict sequenced IPC into
 the helper and length-prefixed metadata/bytes on stdout, then exits. It has no
-submission/upload capability. Rune integration and retained upload retry are a
-separate step; the microphone backlog is not yet checked by this helper alone.
+submission/upload capability of its own. Rune integration below owns uploads.
 
 `scripts/verify-recorder.py` uses only a temporary `ThreadDeck-Rune-Verify.exe`
 and generated WebAudio streams substituted before any Start click. Actual native
@@ -179,3 +178,33 @@ denial errors, the production active-time limit, Escape/EOF and zero speculative
 network sink requests. No actual microphone permission, hardware capture, upload,
 transcription or agent prompt is exercised. OS permission-dialog behavior and
 screen-reader speech remain human/platform acceptance work.
+
+The composer now opens this host only with fresh files/audio-prompt capability,
+no pending delivery/upload, valid draft storage, room among ten files and no
+existing audio prompt. Opening the host alone never captures audio. Capture
+cancels on draft/workspace navigation or connection/capability loss. Only an
+explicit Attach produces a bounded validated recording in the parent. It uploads
+through the existing transactional reference guard and strict uploader, then
+checks UUID/name/availability acknowledgement before adding explicit
+`audioPrompt:true` to the original draft. Capability loss during upload never
+downgrades that intent. Cross-window draft CAS and one-shot Send/Queue journals
+remain unchanged. There is no automatic transcription or submit-on-stop.
+
+Failed/unacknowledged uploads retain the original bounded bytes in memory for
+local-only player preview, explicit new protected upload retry, or discard.
+Retry never repeats a prompt; an earlier uncertain upload's conservative owner
+guard remains retained. Pending/retained capture blocks Send/Queue for its draft;
+in-flight uploads block submission until acknowledged. Graceful close/quit and
+storage cleanup refuse to discard a pending recording; Discard is disabled while
+uploading. Completed recording bytes are not persisted to disk: a process crash
+loses unattached bytes, but restart never recaptures/reuploads/resends. A saved
+acknowledged file restores with the existing reattachment requirement.
+
+`verify-chat.py --recording-only` drives the real Rune helper with generated silent
+WebM bytes (no hardware/OS permission request), then verifies protected upload,
+strict durable-before-POST Send/Queue, failed-byte preview/retry controls, identical
+retry bytes/new owner, no send before upload ACK, original-target completion after
+navigation, unsupported restart, denied/cancelled capture, missing helper and
+invalid/lost ACK. Workspace unit tests, Windows cross-build and the complete
+native synthetic regression pass. This is a separate-window functional recording
+workflow, not Electron's inline waveform/visual parity or human mic acceptance.

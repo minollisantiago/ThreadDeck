@@ -132,7 +132,9 @@ async function main() {
     })
   } finally { await new Promise(resolve => sink.close(resolve)) }
   await host(wav(), { mime: 'audio/wav', light: false, waveform: null }, async (page, child, exited) => {
-    await page.keyboard.press('Escape')
+    // Escape can destroy the target before CDP acknowledges the key. The exact
+    // owned process must still exit successfully below; no other error is ignored.
+    await page.keyboard.press('Escape').catch(error => { if (!/has been closed/.test(error.message)) throw error })
     await Promise.race([exited, delay(10000).then(() => { throw Error('Escape must exit audio host without EOF') })])
     assert.equal(child.exitCode, 0)
   })

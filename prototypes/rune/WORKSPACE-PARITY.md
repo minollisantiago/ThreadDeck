@@ -315,8 +315,10 @@ Evidence: `src/components/appearance-settings.tsx`,
   Native pause, completion/attention alerts, sounds and close-to-tray now use
   Rust-owned settings; see `DESKTOP-PARITY.md` for verification and OS limitations.
   Electron's settings are never altered to simulate parity.
-- Composer controls still need optional expanded-editor Vim and actual native
-  recording/playback. Native uploaded-audio transcription intent now requires both
+- Composer controls still need optional expanded-editor Vim and inline visual
+  comparisons. Separate trusted native recording/playback companions now work;
+  see `CHAT-PARITY.md` for their boundaries and verification. Uploaded-audio
+  transcription intent requires both
   published `audio-prompt` capability and the strict uploaded-file `audioPrompt:true`
   wire field. Like Electron, the first supported audio upload is selected only when
   capable; a labeled keyboard-operable checkbox can choose a different single audio
@@ -331,8 +333,9 @@ Evidence: `src/components/appearance-settings.tsx`,
   metadata, so another window cannot silently overwrite it. Restored payloads remain
   unavailable until reattached, and uncertain audio delivery only checks receipts,
   never resends or re-transcribes automatically. Local `available` never enters the
-  strict backend file payload. Recording and playback are still separate work; this
-  implements actual transcription-request semantics, not microphone/playback parity.
+  strict backend file payload. Recording/playback use distinct fixed trusted hosts,
+  never the untrusted HTML preview; their separate-window placement still differs
+  from Electron's inline recording/player UI.
 - Verified: Rust tests for capability/intent/slash/type/count gates, legacy and wire
   serialization and cross-revision audio metadata; Windows cross-build and native
   D3D12 fixtures for default selection, single-file switching, opt-out, exact Send and

@@ -48,6 +48,7 @@ struct Receipt {
     #[serde(rename = "sessionId")] session_id: Option<String>,
 }
 pub struct Composer {
+    pub recording: crate::audio_recording::Recorder,
     pub focused: bool,
     pub expanded: bool, pub editor_anchor: Option<(String, f32)>, pub editor_away: bool,
     pub editor_prefix: Option<std::time::Instant>,
@@ -90,13 +91,14 @@ impl Composer {
             }
         }
         let journal_error = error.is_some();
-        Self { focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
+        Self { recording: Default::default(), focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
             drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
             uploading: false, dragging: false, busy: false, next_check: 0.0, next_operation: 0, journal }
     }
     pub fn blocked(&self, thread: &str) -> bool {
-        self.journal_error || self.busy || self.uploading || self.outgoing.iter().any(|o| o.thread == thread && !o.terminal())
+        self.journal_error || self.busy || self.uploading || self.recording.blocks(thread) || self.recording.uploading || self.outgoing.iter().any(|o| o.thread == thread && !o.terminal())
     }
+    pub fn upload_journal_blocked(&self) -> bool { self.journal_error || self.busy }
     fn record(&self, item: &Outgoing) -> Result<(), String> {
         std::fs::create_dir_all(&self.journal).map_err(|e| e.to_string())?;
         #[cfg(unix)] {
@@ -263,7 +265,7 @@ pub fn attach(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn can_attach(s: &State) -> bool {
-    !s.demo && !s.replay_mode && s.controls.supports("files") && !s.composer_stale() && !s.composer.uploading && !s.composer.journal_error
+    !s.demo && !s.replay_mode && !s.composer.recording.pending() && s.controls.supports("files") && !s.composer_stale() && !s.composer.uploading && !s.composer.journal_error
         && s.draft_key().is_some_and(|thread| s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
 }
 pub fn can_forward_audio(s: &State, message: &str, file: &client::Attachment) -> bool {
@@ -285,6 +287,7 @@ pub fn forward_audio(s: &mut State, message: &str, file: &client::Attachment) {
 }
 fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     if uploads.is_empty() { return; }
+    if s.composer.recording.pending() { s.composer.error = Some("Finish attaching or discard the recording before adding other files.".into()); return; }
     if s.composer.uploading { s.composer.error = Some("Files are still uploading. Try again when they finish.".into()); return; }
     if !s.controls.supports("files") || s.composer_stale() || s.draft_store.problem(thread).is_some() || s.composer.journal_error || s.demo || s.replay_mode {
         s.composer.error = Some("Reconnect and resolve draft errors before attaching files.".into()); return;

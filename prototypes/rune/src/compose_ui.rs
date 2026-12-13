@@ -48,6 +48,18 @@ pub fn view(s: &State) -> El {
                 .child(text("Back to chat · Ctrl P, P").font(font(11.0)).color(t.ink)).on_press(toggle));
     }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
+    if let Some(status) = &s.composer.recording.status {
+        panel = panel.child(text(status.clone()).key("recording-status").role("status").font(font(11.0)).color(t.muted).w_full().wrap());
+    }
+    if s.composer.recording.pending() {
+        let mut controls = row().key("recording-controls").gap(8.0).center_y();
+        if s.composer.recording.retained.is_some() {
+            controls = controls.child(icon_button(s, "preview-recording", "Preview retained recording", "Play", false, crate::audio_recording::preview))
+                .child(el().key("retry-recording").role("button").label("Retry recording attachment").focusable(true).min_h(34.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+                    .child(text("Retry attachment").font(font(11.0)).color(t.ink)).disabled(!crate::audio_recording::can_retry(s)).on_press(crate::audio_recording::retry));
+        }
+        panel = panel.child(controls.child(icon_button(s, "discard-recording", "Discard local recording", "Trash2", false, crate::audio_recording::discard).disabled(s.composer.recording.uploading)));
+    }
     panel = panel.child(crate::session_controls::connection(s));
     if let Some(status) = &s.controls.status { panel = panel.child(text(status.clone()).key("session-control-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     if let Some(problem) = problem {
@@ -110,6 +122,9 @@ pub fn view(s: &State) -> El {
     }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
         .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(!composer::can_attach(s)));
+    if s.controls.supports("audio-prompt") {
+        tools = tools.child(icon_button(s, "record-audio", "Record audio prompt", "Mic", false, crate::audio_recording::start).disabled(!crate::audio_recording::can_start(s)));
+    }
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     tools = tools.child(crate::model_picker::toolbar(s));
     tools = tools.child(crate::command_picker::toolbar(s));

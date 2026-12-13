@@ -29,6 +29,7 @@ impl Shell {
         icon!("Clock3");
         icon!("Lightbulb");
         icon!("Puzzle");
+        icon!("Mic"); icon!("Play"); icon!("Trash2");
         self.cache = Some(cache);
     }
 }

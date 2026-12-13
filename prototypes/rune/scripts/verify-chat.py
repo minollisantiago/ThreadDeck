@@ -257,7 +257,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
             else:
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
-                if state['mode'].startswith(('audio-', 'forward-')) and state['mode'] not in ('audio-unsupported', 'forward-unsupported'):
+                if state['mode'].startswith(('audio-', 'forward-', 'recording-')) and state['mode'] not in ('audio-unsupported', 'forward-unsupported', 'recording-unsupported'):
                     capabilities.append('audio-prompt')
                 if state['mode'].startswith('schedules') and state['mode'] != 'schedules-unsupported':
                     capabilities += ['schedules-v1', 'schedule-names-v1']
@@ -578,17 +578,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             owner = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('owner', [None])[0]
             assert owner and owner.startswith('threaddeck-rust-upload:'), 'Native uploads must be protected in the upload transaction'
             state.setdefault('upload_owners', []).append(owner)
-            file_id = UUID if not state['uploads'] or not state['mode'].startswith('audio-') else '33333333-3333-4333-8333-333333333333'
+            file_id = UUID if not state['uploads'] or not state['mode'].startswith(('audio-', 'recording-')) else '33333333-3333-4333-8333-333333333333'
             state.setdefault('reference_owners', {})[owner] = [file_id]
-            state['uploads'].append(body if body.startswith((b'\x89PNG', b'RIFF')) else body.decode())
-            if state['mode'] in ('upload-uncertain', 'forward-upload-uncertain'):
+            state['uploads'].append(body if body.startswith((b'\x89PNG', b'RIFF', b'\x1aE\xdf\xa3')) else body.decode())
+            if state['mode'] == 'recording-upload-slow':
+                time.sleep(3)
+            if state['mode'] in ('upload-uncertain', 'forward-upload-uncertain', 'recording-upload-uncertain') or (state['mode'] == 'recording-upload-retry' and len(state['uploads']) == 1):
                 self.respond({'error': 'Synthetic lost upload acknowledgement'}, 503)
             else:
-                name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('name', ['upload.txt'])[0] if state['mode'].startswith(('audio-', 'forward-')) else 'upload.txt'
-                self.respond({'id': file_id, 'name': name}, 201)
+                name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('name', ['upload.txt'])[0] if state['mode'].startswith(('audio-', 'forward-', 'recording-')) else 'upload.txt'
+                self.respond({'id': file_id, 'name': 'wrong.webm' if state['mode'] == 'recording-upload-invalid' else name}, 201)
         elif self.path == '/api/chat/submit':
             value = json.loads(body)
-            if state['mode'].startswith(('audio-', 'forward-')):
+            if state['mode'].startswith(('audio-', 'forward-', 'recording-')):
                 journal = state['draft_path'].parent.parent / f'operations/{value["requestId"]}.json'
                 saved = json.loads(journal.read_text())
                 assert saved['files'][0].get('audioPrompt') == value['files'][0].get('audioPrompt')
@@ -646,12 +648,12 @@ def main():
         root = Path(temp)
         build = ROOT / 'target/x86_64-pc-windows-gnu/preview'
         exe = root / 'ThreadDeck-Rune-Verify.exe'
-        for source, target in [('threaddeck-rune-prototype.exe', exe.name), ('threaddeck-html-preview.exe', 'threaddeck-html-preview.exe'), ('threaddeck-audio-player.exe', 'threaddeck-audio-player.exe'), ('WebView2Loader.dll', 'WebView2Loader.dll')]:
+        for source, target in [('threaddeck-rune-prototype.exe', exe.name), ('threaddeck-html-preview.exe', 'threaddeck-html-preview.exe'), ('threaddeck-audio-player.exe', 'threaddeck-audio-player.exe'), ('threaddeck-audio-recorder.exe', 'threaddeck-audio-recorder.exe'), ('WebView2Loader.dll', 'WebView2Loader.dll')]:
             shutil.copy2(build / source, root / target)
         shutil.copy2(directory / 'libunwind.dll', root)
         win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
-        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None, extra_args=(), scale=1):
+        def capture(name, events, at=5.5, keep_state=False, state_name=None, window=None, extra_args=(), scale=1, recording=None):
             fixture = root / name
             fixture.mkdir()
             (fixture / 'input.json').write_text(json.dumps({'events': events}))
@@ -663,19 +665,102 @@ def main():
             fwin = win + '\\' + name
             selected_window = f",'--window','{window}'" if window else ''
             selected_window += ''.join("," + "'" + value.replace("'", "''") + "'" for value in extra_args)
+            recorder_env = ''
+            controller = None
+            if recording:
+                port = subprocess.check_output([PS, '-NoProfile', '-NonInteractive', '-Command', "$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0); $l.Start(); $l.LocalEndpoint.Port; $l.Stop()"], text=True).strip()
+                node = subprocess.check_output([PS, '-NoProfile', '-NonInteractive', '-Command', '(Get-Command node.exe).Source'], text=True).strip()
+                node_wsl = subprocess.check_output(['wslpath', '-u', node], text=True).strip()
+                script = subprocess.check_output(['wslpath', '-w', str(ROOT / 'scripts/verify-recording-flow.cjs')], text=True).strip()
+                playwright = subprocess.check_output(['wslpath', '-w', str(ROOT.parent.parent / 'node_modules/playwright-core')], text=True).strip()
+                controller = subprocess.Popen([node_wsl, script, playwright, port, recording], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                recorder_env = f"$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port={port} --disable-background-networking';"
             command = f"""$ErrorActionPreference='Stop';
+{recorder_env}
 $env:LOCALAPPDATA='{state_win}'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
 $env:THREADDECK_RUNE_GPU_REPORT='{fwin}\\gpu.json';
 $null=Invoke-RestMethod -Uri 'http://127.0.0.1:{server.server_port}/api/snapshot' -TimeoutSec 10;
 $p=Start-Process -FilePath '{win}\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{win}' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','{scale}'{selected_window}) -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
 exit $p.ExitCode"""
             result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45)
+            if controller:
+                try:
+                    output, error = controller.communicate(timeout=25)
+                except subprocess.TimeoutExpired:
+                    controller.kill()
+                    output, error = controller.communicate()
+                    raise AssertionError(f'Recorder controller timed out: {output} {error}')
+                if controller.returncode != 0:
+                    for source, suffix in [('tree.json', 'json'), ('screen.png', 'png')]:
+                        if (fixture / source).exists():
+                            shutil.copy2(fixture / source, f'/tmp/opencode/rune-recording-failure.{suffix}')
+                assert controller.returncode == 0, (output, error)
             assert result.returncode == 0, (result.stdout, result.stderr, (fixture / 'stderr.log').read_text())
             gpu = json.loads((fixture / 'gpu.json').read_text())
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
+            if name in ('recording-attached', 'recording-upload-uncertain'):
+                shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--recording-only' in sys.argv or not any(flag in sys.argv for flag in ('--forward-only', '--playback-only', '--audio-only', '--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
+                opened = [tap(.6, 'thread-0'), tap(1.5, 'record-audio')]
+                reset('recording-ready')
+                nodes, _ = capture('recording-idle', [tap(.6, 'thread-0')], 3)
+                assert any(n.get('key') == 'record-audio' for n in nodes) and not state['uploads'] and not state['submits']
+                reset('recording-unsupported')
+                nodes, _ = capture('recording-unsupported', [tap(.6, 'thread-0')], 3)
+                assert not any(n.get('key') == 'record-audio' for n in nodes)
+                reset('recording-ready')
+                nodes, saved = capture('recording-attached', opened, 9, state_name='recording-saved', recording='attach')
+                assert len(state['uploads']) == 1 and state['uploads'][0].startswith(b'\x1aE\xdf\xa3') and not state['submits']
+                draft = json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                assert draft['files'][0]['audioPrompt'] is True and draft['files'][0]['id'] == UUID and draft['files'][0]['name'].endswith('.webm')
+                assert any(n.get('key') == 'audio-prompt-notice' for n in nodes)
+                reset('recording-unsupported')
+                nodes, _ = capture('recording-restored-unsupported', [tap(.6, 'thread-0'), tap(2, 'send-message')], 4, state_name='recording-saved')
+                assert not state['uploads'] and not state['submits']
+                assert json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['files'][0]['audioPrompt'] is True
+                for delivery in ('send', 'queue'):
+                    reset('recording-ready')
+                    nodes, _ = capture(f'recording-{delivery}', opened + [tap(8, f'{delivery}-message')], 10, recording='attach')
+                    assert len(state['submits']) == 1 and state['submits'][0]['delivery'] == delivery
+                    assert state['submits'][0]['files'][0]['audioPrompt'] is True and state.get('audio_journal_verified')
+                    assert len(state['uploads']) == 1 and state['upload_owners']
+                for action in ('denied', 'cancel'):
+                    reset('recording-ready')
+                    nodes, _ = capture(f'recording-{action}', opened, 8, recording=action)
+                    assert not state['uploads'] and not state['submits']
+                for mode in ('recording-upload-uncertain', 'recording-upload-invalid'):
+                    reset(mode)
+                    nodes, _ = capture(mode, opened + [tap(7.5, 'send-message')], 9, state_name=mode, recording='attach')
+                    assert len(state['uploads']) == 1 and not state['submits']
+                    assert any(n.get('key') == 'retry-recording' for n in nodes) and any(n.get('key') == 'preview-recording' for n in nodes)
+                    nodes, _ = capture(f'{mode}-restart', [tap(.6, 'thread-0')], 3.5, state_name=mode)
+                    assert len(state['uploads']) == 1 and not state['submits']
+                reset('recording-upload-retry')
+                nodes, _ = capture('recording-retry', opened + [tap(7, 'retry-recording'), tap(9, 'queue-message')], 11, recording='attach')
+                assert len(state['uploads']) == 2 and state['uploads'][0] == state['uploads'][1]
+                assert len(set(state['upload_owners'])) == 2 and len(state['submits']) == 1 and state['submits'][0]['files'][0]['id'] == '33333333-3333-4333-8333-333333333333'
+                reset('recording-upload-slow')
+                nodes, _ = capture('recording-before-ack', opened + [tap(4.5, 'send-message')], 9, recording='attach')
+                assert len(state['uploads']) == 1 and not state['submits']
+                reset('recording-upload-slow')
+                nodes, saved = capture('recording-original-target', opened + [tap(5, 'thread-1')], 10, recording='attach')
+                assert len(state['uploads']) == 1 and not state['submits']
+                assert json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['files'][0]['audioPrompt'] is True
+                assert not any(n.get('key') == 'audio-prompt-notice' for n in nodes)
+                reset('recording-ready')
+                helper = root / 'threaddeck-audio-recorder.exe'
+                helper.rename(root / 'unavailable-recorder.exe')
+                try:
+                    nodes, _ = capture('recording-missing', opened, 4)
+                    assert not state['uploads'] and not state['submits'] and any('Could not start recording companion' in n.get('text', '') for n in nodes)
+                finally:
+                    (root / 'unavailable-recorder.exe').rename(helper)
+                print('PASS: native Rune captures generated audio through its real companion, protects acknowledged uploads before separate durable Send/Queue, retains failed bytes for preview/explicit retry, blocks sends before ACK, and never recaptures/reuploads/resends on restart; denial/cancel/capability/missing/invalid ACK gates hold.')
+                if '--recording-only' in sys.argv:
+                    return
             if '--forward-only' in sys.argv or not any(flag in sys.argv for flag in ('--playback-only', '--audio-only', '--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
                 reset('forward-ready')
                 nodes, _ = capture('forward-lazy', [tap(.6, 'thread-0')], 2.5)
