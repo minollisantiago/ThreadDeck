@@ -6,6 +6,11 @@ import './session-unread-pill.css'
 
 const freshDuration = 20_000
 
+export function isJustFinished(session: Session, verified: boolean, now: number) {
+  return verified && session.status === 'idle' && session.agentCount === 0 && session.responseAt != null
+    && now >= session.responseAt && now - session.responseAt < freshDuration
+}
+
 function FinishedRunway({ age }: { age: number }) {
   // CSS already advances with real time. Only seek on mount (or a new reply),
   // not on each dashboard clock tick, which would count elapsed time twice.
@@ -19,8 +24,7 @@ export function SessionUnreadPill({ session, verified, now, markRead }: {
   const [expiredResponse, setExpiredResponse] = useState<number | null>(null)
   const responseAt = session.responseAt
   const age = responseAt == null ? freshDuration : now - responseAt
-  const fresh = verified && session.status === 'idle' && session.agentCount === 0
-    && responseAt != null && age >= 0 && age < freshDuration && expiredResponse !== responseAt
+  const fresh = isJustFinished(session, verified, now) && expiredResponse !== responseAt
 
   useEffect(() => {
     if (!fresh || responseAt == null) return

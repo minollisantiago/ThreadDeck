@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Newspaper, Plus, Search, X } from 'lucide-react'
 import { BrandLogo } from '../components/brand-logo'
 import type { Project, Session, Snapshot } from '../../shared/model'
@@ -66,7 +66,8 @@ function ProjectDiscovery({ close, create }: { close: () => void; create: (proje
 }
 export function ChatWorkspace({ snapshot, children, detachedSession, transportError = false }: { snapshot: Snapshot | null; children?: ReactNode; detachedSession?: string; transportError?: boolean }) {
   const pins = usePinned(snapshot?.projects || [])
-  return <PluginsProvider><PinnedSessions.Provider value={pins}><ReferencedSessions.Provider value={snapshot?.projects.flatMap(project => project.sessions) || []}><Workspace snapshot={snapshot} detachedSession={detachedSession} transportError={transportError}>{children}</Workspace></ReferencedSessions.Provider></PinnedSessions.Provider></PluginsProvider>
+  const referenced = useMemo(() => snapshot?.projects.flatMap(project => project.sessions) || [], [snapshot?.projects])
+  return <PluginsProvider><PinnedSessions.Provider value={pins}><ReferencedSessions.Provider value={referenced}><Workspace snapshot={snapshot} detachedSession={detachedSession} transportError={transportError}>{children}</Workspace></ReferencedSessions.Provider></PinnedSessions.Provider></PluginsProvider>
 }
 
 function Workspace({ snapshot, children, detachedSession, transportError }: { snapshot: Snapshot | null; children?: ReactNode; detachedSession?: string; transportError: boolean }) {

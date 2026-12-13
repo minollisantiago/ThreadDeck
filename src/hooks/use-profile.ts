@@ -1,4 +1,4 @@
-import { createContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { discordProfileSchema, discordUserIdSchema, profileResponseSchema } from '../../shared/profile'
 import { ChatRequestError, chatRequest } from '../chat/api'
@@ -15,7 +15,7 @@ export function useProfile() {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const request = useRef<AbortController | null>(null)
-  async function load(selection = saved.selection) {
+  const load = useCallback(async (selection = saved.selection) => {
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
@@ -33,10 +33,10 @@ export function useProfile() {
         : error instanceof z.ZodError ? 'Discord returned an invalid profile. Your previous profile is unchanged.'
           : error instanceof Error ? error.message : 'Could not load Discord profile. Local preferences still work.')
     } finally { if (!controller.signal.aborted) setPending(false) }
-  }
+  }, [saved.selection])
   useEffect(() => { void load(); return () => request.current?.abort() }, [])
   useEffect(() => { try { localStorage.setItem(key, JSON.stringify(saved)) } catch { /* Local preferences are optional. */ } }, [saved])
-  return { profile: saved.profile, selection: saved.selection, pending, error, refresh: () => load(), connect: (userId: string) => load(discordUserIdSchema.parse(userId)), useLocal: () => load('local') }
+  return useMemo(() => ({ profile: saved.profile, selection: saved.selection, pending, error, refresh: () => load(), connect: (userId: string) => load(discordUserIdSchema.parse(userId)), useLocal: () => load('local') }), [saved, pending, error, load])
 }
 
 export const ProfileContext = createContext<ReturnType<typeof useProfile> | null>(null)

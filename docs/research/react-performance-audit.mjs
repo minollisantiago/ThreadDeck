@@ -1,4 +1,4 @@
-// Read-only product audit: instrument temporary bundles, never modify app source.
+// Read-only performance probe: instrument frozen temporary bundles, not app source.
 // Run: node docs/research/react-performance-audit.mjs
 import { build } from 'esbuild'
 import { chromium } from '@playwright/test'
@@ -12,18 +12,18 @@ import assert from 'node:assert/strict'
 const root = process.cwd()
 const temporary = await mkdtemp('/tmp/opencode/threaddeck-react-audit-')
 const commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-// Other sessions are actively editing this checkout. Pin the committed app so
-// both experiment variants see identical source, without touching those edits.
+// Freeze source so edits during a run cannot affect individual samples.
 const source = path.join(temporary, 'source')
 await mkdir(source)
-const working = process.env.AUDIT_SOURCE === 'working'
+const working = process.env.AUDIT_SOURCE !== 'committed'
+const sourceRoot = !process.env.AUDIT_SOURCE || ['working', 'committed'].includes(process.env.AUDIT_SOURCE) ? root : process.env.AUDIT_SOURCE
 if (working) {
-  for (const directory of ['src', 'shared']) await cp(path.join(root, directory), path.join(source, directory), { recursive: true })
+  for (const directory of ['src', 'shared']) await cp(path.join(sourceRoot, directory), path.join(source, directory), { recursive: true })
 } else execFileSync('tar', ['-x', '-C', source], { input: execFileSync('git', ['archive', commit, 'src', 'shared'], { maxBuffer: 64 * 1024 * 1024 }) })
-const variants = process.env.AUDIT_LABEL ? [process.env.AUDIT_LABEL] : ['baseline', 'memo-markdown']
+const variants = [process.env.AUDIT_LABEL || 'current']
 const thread = '100000000000000001'
 const createdAt = new Date().toISOString()
-const sessions = Array.from({ length: 24 }, (_, i) => ({ id: `ses_audit_${i}`, threadId: String(BigInt(thread) + BigInt(i)), projectId: 'audit', guildId: null, title: `Audit session ${i}`, status: 'input', agentCount: 0, updatedAt: Date.now() }))
+const sessions = Array.from({ length: 24 }, (_, i) => ({ id: `ses_audit_${i}`, threadId: String(BigInt(thread) + BigInt(i)), projectId: 'audit', guildId: null, title: `Audit session ${i}`, status: 'input', agentCount: 0, updatedAt: process.env.AUDIT_LABEL?.startsWith('wave2-') ? Date.parse('2026-12-01T13:00:00Z') : Date.now() }))
 const snapshot = () => ({ health: 'connected', checkedAt: Date.now(), lastSuccessAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null, projects: [{ id: 'audit', name: 'Audit fixture', directory: '/fixture', sessions }] })
 const message = i => ({ id: String(BigInt(thread) + 100n + BigInt(i)), channel_id: thread, timestamp: '2026-12-01T13:00:00Z', author: { id: i % 3 === 0 ? 'human' : 'bot', username: i % 3 === 0 ? 'Operator' : 'Kimaki', bot: i % 3 !== 0 }, content: `## Message ${i}\n\nA representative **Markdown** response with [documentation](https://react.dev).\n\n- First observation\n- Second observation\n\n\`\`\`ts\nconst value = ${i}\nconsole.log(value)\n\`\`\`\n\n| Item | Status |\n| --- | --- |\n| Rendering | Pending |`, attachments: [], components: [], embeds: [] })
 let history = [], cursor = 0
@@ -59,9 +59,6 @@ for (const variant of variants) {
           const body = contents.indexOf('{', at)
           contents = contents.slice(0, body + 1) + ` window.__audit.counts.${name} = (window.__audit.counts.${name} || 0) + 1; ` + contents.slice(body + 1)
         }
-        if (variant === 'memo-markdown' && relative === 'src/chat/markdown.tsx') {
-          contents = `import { memo as auditMemo } from 'react';\n` + contents.replace('export function ChatMarkdown(', 'function ChatMarkdown(') + '\nconst MemoChatMarkdown = auditMemo(ChatMarkdown); export { MemoChatMarkdown as ChatMarkdown };'
-        }
         return { contents, loader: 'tsx' }
       })
     } }],
@@ -91,7 +88,7 @@ const browser = await chromium.launch({ headless: true })
 const results = []
 function percentile(values, p) { const sorted = [...values].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] || 0 }
 try {
-  for (const size of [10, 50, 150]) for (const variant of variants) for (let repeat = 0; repeat < 3; repeat++) {
+  for (const size of (process.env.AUDIT_SIZES || '10,50,150').split(',').map(Number)) for (const variant of variants) for (let repeat = 0; repeat < Number(process.env.AUDIT_REPEATS || 3); repeat++) {
     history = Array.from({ length: size }, (_, i) => message(i)); cursor = 0
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } })
     const errors = []; page.on('pageerror', error => errors.push(error.message))
@@ -114,6 +111,13 @@ try {
     await page.getByText('Live edit', { exact: true }).waitFor(); await page.waitForTimeout(100); await capture('edit-one-message')
     await reset(); for (const stream of streams) stream.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`)
     await page.waitForTimeout(200); await capture('equivalent-snapshot')
+    if (process.env.AUDIT_LABEL?.startsWith('wave2-')) {
+      await reset()
+      sessions[1] = { ...sessions[1], title: `Background update ${size}/${variant}/${repeat}`, status: 'permission' }
+      for (const stream of streams) stream.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`)
+      await page.getByRole('button', { name: sessions[1].title, exact: true }).waitFor()
+      await page.waitForTimeout(100); await capture('background-session-update')
+    }
     console.log(`${variant} ${size} messages repeat ${repeat + 1}: complete`)
     await page.close()
   }
@@ -125,15 +129,22 @@ for (const row of results) {
     assert.equal(row.writes, 11, 'Drive every real draft edit')
     assert.equal(row.counts.ChatMarkdown || 0, ['baseline', 'before'].includes(row.variant) ? row.size * 11 : 0, 'Detect full-history typing rerenders and prove the bailout')
   }
-  if (row.variant === 'after' && ['one-idle-clock-tick', 'type-11-characters', 'move-caret-twice'].includes(row.scenario)) assert.equal(row.counts.PublishedMessages || 0, 0, 'Clock and draft changes must not render history')
-  if (row.variant === 'after' && row.scenario === 'move-caret-twice') assert.equal(row.writes, 0, 'Caret movement must not persist every selection event')
+  if ((row.variant.endsWith('after') || row.variant === 'current') && ['one-idle-clock-tick', 'type-11-characters', 'move-caret-twice'].includes(row.scenario)) assert.equal(row.counts.PublishedMessages || 0, 0, 'Clock and draft changes must not render history')
+  if ((row.variant.endsWith('after') || row.variant === 'current') && row.scenario === 'move-caret-twice') assert.equal(row.writes, 0, 'Caret movement must not persist every selection event')
+  if (row.variant === 'wave2-after') {
+    if (['one-idle-clock-tick', 'equivalent-snapshot'].includes(row.scenario)) assert.equal(row.counts.SessionRow || 0, 0, `Unchanged sidebar rows must skip ${row.scenario}: ${JSON.stringify(row.counts)}`)
+    if (['equivalent-snapshot', 'background-session-update'].includes(row.scenario)) assert.equal(row.counts.PublishedMessages || 0, 0, 'Inventory updates must not render the selected transcript')
+    if (row.scenario === 'background-session-update') assert.equal(row.counts.SessionRow || 0, 1, 'Only the changed background row should render')
+  }
 }
 const output = { createdAt, commit, sourceScope: 'Pinned committed HEAD src/shared; pre-existing uncommitted product edits excluded because other sessions are actively editing. No product source changes by audit.', environment: { node: process.version, platform: process.platform, cpu: os.cpus()[0]?.model, chromium: 'Playwright Chromium, headless, 1600x1000, 4x CPU slowdown', react: JSON.parse(await readFile('node_modules/react/package.json', 'utf8')).version }, methodology: 'Actual App/ConversationPane/Markdown with real root TooltipProvider in temporary esbuild production-profiling bundles; existing dist CSS; deterministic synthetic APIs; 24 sidebar sessions; 3 repeats. Root 1000ms interval manually driven once for clock probe and held for other probes. Timings include profiling/counter overhead, not production field INP or FPS. Baseline vs temporary memo(ChatMarkdown) only. All history is initially loaded to isolate scaling (150 messages is an accumulated-history stress case).', checks: 'Browser errors, real profiler commits, exact 11 draft writes, baseline N*11 Markdown renders and memo variant 0: all asserted.', bundleBytes, results }
 if (working) {
   output.sourceScope = 'Frozen src/shared working-tree copy: ' + source
   output.methodology = 'Actual working-tree App/ConversationPane/Markdown with root TooltipProvider in temporary production-profiling bundles; existing dist CSS; deterministic APIs; 24 sidebar sessions; 3 repeats; 4x CPU slowdown. The one-second clock is manually driven once and held during other probes. No experimental memo wrapper for before/after labels. History is preloaded (150 messages models accumulated history). Timing includes profiler/counter overhead; not production INP or FPS.'
-  output.checks = process.env.AUDIT_LABEL === 'after' ? 'No browser errors; real commits except caret-only probe; 11 durable content edits; zero Markdown/transcript renders on typing, clock and caret; zero caret storage writes.' : 'No browser errors; real commits; exact 11 draft writes and N*11 Markdown renders on typing.'
+  output.checks = process.env.AUDIT_LABEL?.startsWith('wave2-')
+    ? 'No browser errors; real non-caret commits; 11 durable content edits and zero Markdown calls during typing. wave2-after additionally asserts zero row renders for metadata/unchanged-time clock probes, one row for a background change, and zero transcript renders for both inventory probes. Row timestamps are fixed to an old day to avoid legitimate displayed-time boundary changes.'
+    : process.env.AUDIT_LABEL !== 'before' ? 'No browser errors; real commits except caret-only probe; 11 durable content edits; zero Markdown/transcript renders on typing, clock and caret; zero caret storage writes.' : 'No browser errors; real commits; exact 11 draft writes and N*11 Markdown renders on typing.'
 }
-const outputPath = process.env.AUDIT_LABEL ? `docs/research/react-performance-${process.env.AUDIT_LABEL}.json` : 'docs/research/react-performance-audit-results.json'
+const outputPath = process.env.AUDIT_OUTPUT || `docs/research/react-performance-${process.env.AUDIT_LABEL || 'current'}.json`
 await writeFile(outputPath, JSON.stringify(output, null, 2) + '\n')
 console.log(`Wrote ${outputPath}`)

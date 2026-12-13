@@ -1,4 +1,4 @@
-import { useCallback, useContext, useRef, useState } from 'react'
+import { memo, useCallback, useContext, useRef, useState } from 'react'
 import { CircleAlert, CirclePause, ExternalLink, LoaderCircle, Pin, ShieldQuestion, Users } from 'lucide-react'
 import { discordLinks, isAttention, type Session } from '../../shared/model'
 import { relativeTime } from '../lib/view'
@@ -11,13 +11,14 @@ import { useSelectedSession, useSessionNavigation } from '../chat/navigation'
 import { PinnedSessions } from '../hooks/use-pinned'
 import { LaterSessions } from '../hooks/use-later'
 import { RenameSessionDialog } from './rename-session-dialog'
-import { SessionUnreadPill } from './session-unread-pill'
+import { isJustFinished, SessionUnreadPill } from './session-unread-pill'
 
 const labels = { working: 'Working', idle: 'Idle', error: 'Error', input: 'Input requested', permission: 'Permission needed' }
 
-export function SessionRow({ session, verified, now, unread, markRead, markUnread, graphical = false, projectName }: {
+type SessionRowProps = {
   session: Session; verified: boolean; now: number; unread: boolean; markRead: (session: Session) => void; markUnread?: (session: Session) => void; graphical?: boolean; projectName?: string
-}) {
+}
+export const SessionRow = memo(function SessionRow({ session, verified, now, unread, markRead, markUnread, graphical = false, projectName }: SessionRowProps) {
   const openSession = useSessionNavigation()
   const selected = useSelectedSession() === session.id
   const pins = useContext(PinnedSessions), pinned = Boolean(pins?.pinned.has(session.id))
@@ -65,4 +66,13 @@ export function SessionRow({ session, verified, now, unread, markRead, markUnrea
     {menu && <SessionContextMenu {...menu} sessionId={session.id} unread={unread} markRead={() => markRead(session)} markUnread={markUnread ? () => markUnread(session) : undefined} close={closeMenu} pinned={pinned} togglePin={pins ? () => pins.togglePin(session) : undefined} rename={session.threadId ? () => setRenaming(true) : undefined} later={later} toggleLater={saved ? () => saved.toggleLater(session) : undefined} />}
     {renaming && <RenameSessionDialog session={session} close={() => { setRenaming(false); row.current?.focus() }} />}
   </div></TooltipHint>
-}
+}, (before, after) => {
+  // A clock tick matters only if visible/tooltip text or freshness changes.
+  // Keep every non-clock prop (including callbacks) in the comparison. Context
+  // updates and the unread pill's own expiry timer still bypass this bailout.
+  return before.session === after.session && before.verified === after.verified && before.unread === after.unread
+    && before.markRead === after.markRead && before.markUnread === after.markUnread
+    && before.graphical === after.graphical && before.projectName === after.projectName
+    && relativeTime(before.session.updatedAt, before.now) === relativeTime(after.session.updatedAt, after.now)
+    && (!after.unread || isJustFinished(before.session, before.verified, before.now) === isJustFinished(after.session, after.verified, after.now))
+})

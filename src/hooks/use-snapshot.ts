@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { snapshotSchema, type Snapshot } from '../../shared/model'
 import { reconciliationIntervalMs } from '../../shared/update-timing'
+import { reconcileSnapshot } from '../lib/reconcile-snapshot'
 
 export function useSnapshot() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
@@ -10,7 +11,7 @@ export function useSnapshot() {
       return window.threaddeckDesktop.onSnapshot(message => {
         if (message.error) { setTransportError(true); return }
         const parsed = snapshotSchema.safeParse(message.snapshot)
-        if (parsed.success) { setSnapshot(parsed.data); setTransportError(false) }
+        if (parsed.success) { setSnapshot(previous => reconcileSnapshot(previous, parsed.data)); setTransportError(false) }
         else setTransportError(true)
       })
     }
@@ -30,7 +31,7 @@ export function useSnapshot() {
         })
         if (!response.ok) throw new Error('Source unavailable')
         const next = snapshotSchema.parse(await response.json())
-        if (!cancelled && !streaming) { setSnapshot(next); setTransportError(false) }
+        if (!cancelled && !streaming) { setSnapshot(previous => reconcileSnapshot(previous, next)); setTransportError(false) }
       } catch { if (!cancelled && !streaming) setTransportError(true) }
       finally {
         running = false
@@ -46,7 +47,7 @@ export function useSnapshot() {
         try {
           const next = snapshotSchema.parse(JSON.parse(event.data))
           streaming = true; clearTimeout(timer); timer = undefined; controller?.abort()
-          setSnapshot(next); setTransportError(false)
+          setSnapshot(previous => reconcileSnapshot(previous, next)); setTransportError(false)
         } catch { setTransportError(true) }
       })
       stream.onerror = () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Project, Session } from '../../shared/model'
 import { readKey, unreadSessions, type ReadResponses } from '../lib/unread'
 
@@ -44,7 +44,7 @@ export function useUnread(projects: Project[]) {
     window.addEventListener('threaddeck:read-receipts', local)
     return () => { window.removeEventListener('storage', storage); window.removeEventListener('threaddeck:read-receipts', local) }
   }, [])
-  function updateManualUnread(keys: string[], unread: boolean) {
+  const updateManualUnread = useCallback((keys: string[], unread: boolean) => {
     const next = { ...loadManualUnread(), ...manualUnread }
     for (const key of keys) {
       if (unread) next[key] = true
@@ -55,18 +55,18 @@ export function useUnread(projects: Project[]) {
       localStorage.setItem(unreadStorageKey, JSON.stringify(next))
       window.dispatchEvent(new Event('threaddeck:read-receipts'))
     } catch { /* Storage may be unavailable. */ }
-  }
-  function markUnread(session: Session) {
+  }, [manualUnread])
+  const markUnread = useCallback((session: Session) => {
     window.dispatchEvent(new CustomEvent('threaddeck:mark-unread', { detail: session.id }))
     updateManualUnread([readKey(session.projectId, session.threadId)], true)
-  }
-  function markRead(session: Session) {
+  }, [updateManualUnread])
+  const markRead = useCallback((session: Session) => {
     const key = readKey(session.projectId, session.threadId)
     if (manualUnread[key]) updateManualUnread([key], false)
     if (session.responseAt == null) return
     const timestamp = session.responseAt
     setRead(previous => (previous[key] ?? 0) >= timestamp ? previous : { ...previous, [key]: timestamp })
-  }
+  }, [manualUnread, updateManualUnread])
   const unread = useMemo(() => {
     const result = unreadSessions(projects, read)
     for (const project of projects) for (const session of project.sessions) {

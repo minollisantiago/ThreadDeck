@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Project, Session } from '../../shared/model'
 
 const storageKey = 'threaddeck:pinned-threads'
@@ -30,9 +30,12 @@ export function usePinned(projects: Project[]) {
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(keys)); window.dispatchEvent(new Event(eventName)) } catch { /* Optional local preference. */ }
   }, [keys])
-  const pinned = useMemo(() => {
+  const candidate = useMemo(() => {
     const stored = new Set(keys)
     return new Set(projects.flatMap(project => project.sessions.filter(session => stored.has(key(session))).map(session => session.id)))
   }, [projects, keys])
-  return { pinned, togglePin }
+  const previous = useRef(candidate)
+  const pinned = previous.current.size === candidate.size && [...candidate].every(id => previous.current.has(id)) ? previous.current : candidate
+  previous.current = pinned
+  return useMemo(() => ({ pinned, togglePin }), [pinned, togglePin])
 }

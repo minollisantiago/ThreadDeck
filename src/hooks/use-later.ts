@@ -33,9 +33,12 @@ export function useLater(projects: Project[]) {
     previousKeys.current = keys
     try { localStorage.setItem(storageKey, JSON.stringify(keys)); window.dispatchEvent(new Event(eventName)) } catch { /* Optional local preference. */ }
   }, [keys, previousKeys])
-  const later = useMemo(() => {
+  const candidate = useMemo(() => {
     const stored = new Set(keys)
     return new Set(projects.flatMap(project => project.sessions.filter(session => stored.has(key(session))).map(session => session.id)))
   }, [projects, keys])
-  return { later, toggleLater }
+  const previous = useRef(candidate)
+  const later = previous.current.size === candidate.size && [...candidate].every(id => previous.current.has(id)) ? previous.current : candidate
+  previous.current = later
+  return useMemo(() => ({ later, toggleLater }), [later, toggleLater])
 }
