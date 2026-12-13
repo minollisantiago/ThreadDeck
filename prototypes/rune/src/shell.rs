@@ -77,7 +77,8 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         }
         return finder::input_key(s, event, tx);
     }
-    if s.schedules.visible || s.proposals.visible || s.plugins.visible { return false; }
+    if s.proposals.visible { return crate::proposals::input_key(s, event, tx); }
+    if s.schedules.visible || s.plugins.visible { return false; }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && !event.mods.alt && !event.mods.shift {
         match &event.key {
             rune::Key::Text(value) if value.eq_ignore_ascii_case("n") => { crate::project_create::choose(s, tx); return true; }
@@ -158,6 +159,9 @@ fn status(s: &State, label: &str, state: &str) -> El {
     pill.child(text(label).font(TextStyle::new(10.0, if state == "unread" { 600.0 } else { 500.0 }).lh(15.5)).color(ink))
 }
 fn overview(s: &State, count: usize, name: &str, state: &str) -> El {
+    summary_pill(s, Some(count), name, state)
+}
+pub(crate) fn summary_pill(s: &State, count: Option<usize>, name: &str, state: &str) -> El {
     let t = s.preferences.theme();
     let (ink, fill) = if s.preferences.mode == Mode::Light { s.preferences.badge(state) } else {
         let ink = match state { "working" => t.working, "input" => t.warning, _ => t.accent };
@@ -165,12 +169,13 @@ fn overview(s: &State, count: usize, name: &str, state: &str) -> El {
     };
     // Chromium's measured 11px mono advance is 7px. Reserve those same boxes
     // without changing Rune's fractional glyph shaping or inflating the type.
-    row().key(format!("overview-{name}")).min_w((count.to_string().len() + name.len()) as f32 * 7.0 + 19.0).h(29.05).gap(5.0).px(7.0).center_y().radius(10.0).fill(fill)
-        .child(text(count.to_string()).key(format!("overview-{name}-count")).font(TextStyle::new(11.0, 600.0).lh(17.05)).color(ink))
+    let count = count.map_or_else(|| "—".into(), |count| count.to_string());
+    row().key(format!("overview-{name}")).min_w((count.chars().count() + name.len()) as f32 * 7.0 + 19.0).h(29.05).gap(5.0).px(7.0).center_y().radius(10.0).fill(fill)
+        .child(text(count).key(format!("overview-{name}-count")).font(TextStyle::new(11.0, 600.0).lh(17.05)).color(ink))
         .child(text(name).font(font(11.0)).color(ink))
 }
 // Sidebar tools use the same 30px boxes / 16px Lucide strokes as Electron.
-fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, outlined: bool,
+pub(crate) fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, outlined: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
     el().key(key).role("button").label(label).help(label).focusable(true).size(30.0, 30.0).center().radius(if outlined { 8.0 } else { 7.0 })
