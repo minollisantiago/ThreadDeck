@@ -921,6 +921,22 @@ exit $p.ExitCode"""
                 print('PASS: native out-of-draft counted Ex refuses before changing text or a named register.')
 
                 reset()
+                nodes, native_state = capture('vim-ex-repeat-search', ex_opened + modal_keys(3.2, [
+                    '/', 'c', 'a', 'f', '.', 'Enter', 'g', 'g', ':', '\\', '/', 'd', 'Enter']), 6.0)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\nthree'
+                assert any(n.get('key') == 'vim-mode' and n.get('text') == 'NORMAL' for n in nodes)
+                assert not state['submits']
+                print('PASS: native Ex repeated-search address reuses the mature Unicode regex register and deletes only the matched line.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-repeat-search-refusal', ex_opened + modal_keys(3.2, [
+                    ':', '\\', '/', 'd', 'Enter']), 5.2)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
+                assert any(n.get('key') == 'vim-status' and 'no previous search' in n.get('text', '') for n in nodes)
+                assert not state['submits']
+                print('PASS: native Ex repeated-search address without a prior pattern refuses without draft mutation or dispatch.')
+
+                reset()
                 block_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
                     {'t': 1.0, 'type': 'type', 'text': 'abcd\nefgh\nijkl', 'every': .08}, tap(2.8, 'toggle-composer')]
                 rectangle = modal_keys(3.2, ['g', 'g', '0']) + [

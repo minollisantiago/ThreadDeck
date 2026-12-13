@@ -53,14 +53,15 @@ fn next(text: &str, at: usize) -> usize { at + text[at..].chars().next().map_or(
 
 // Address syntax belongs to modalkit's Ex parser. Resolve its typed local line
 // addresses here. Marks resolve only through this editor's mature cursor store;
-// unsupported search addresses fail closed before any edit.
-fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize, mark: impl Fn(Mark) -> Result<usize, String>) -> Result<(usize, usize), String> {
-    fn address(ending: &RangeEnding, current: usize, last: usize, mark: &impl Fn(Mark) -> Result<usize, String>) -> Result<usize, String> {
+// repeated search addresses use the same regex register and rope search as Vim.
+fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize, mark: impl Fn(Mark) -> Result<usize, String>, search: impl Fn(usize, MoveDir1D) -> Result<usize, String>) -> Result<(usize, usize), String> {
+    fn address(ending: &RangeEnding, current: usize, last: usize, mark: &impl Fn(Mark) -> Result<usize, String>, search: &impl Fn(usize, MoveDir1D) -> Result<usize, String>) -> Result<usize, String> {
         let mut line = match ending.0 {
             RangeEndingType::Absolute(Count::Exact(count)) if count > 0 => count - 1,
             RangeEndingType::Current | RangeEndingType::Unspecified => current,
             RangeEndingType::Last => last,
             RangeEndingType::Mark(Specifier::Exact(value)) => mark(value)?,
+            RangeEndingType::Search(direction) => search(current, direction)?,
             _ => return Err("Vim Ex: this line address is not available; no edit was applied.".into()),
         };
         for modifier in &ending.1 {
@@ -76,11 +77,11 @@ fn ex_range(range: Option<&RangeSpec>, current: usize, last: usize, mark: impl F
     let result = match range {
         None => (current, current),
         Some(RangeSpec::Single(RangeEnding(RangeEndingType::All, offsets))) if offsets.is_empty() => (0, last),
-        Some(RangeSpec::Single(ending)) => { let line = address(ending, current, last, &mark)?; (line, line) },
+        Some(RangeSpec::Single(ending)) => { let line = address(ending, current, last, &mark, &search)?; (line, line) },
         Some(RangeSpec::Double(first, end, init)) => {
-            let first = address(first, current, last, &mark)?;
+            let first = address(first, current, last, &mark, &search)?;
             let current = if *init == RangeSearchInit::Start { first } else { current };
-            (first, address(end, current, last, &mark)?)
+            (first, address(end, current, last, &mark, &search)?)
         },
     };
     if result.0 > result.1 { return Err("Vim Ex: reversed line range; no edit was applied.".into()); }
@@ -205,6 +206,18 @@ impl Editor {
         let current = self.buffer.get_leader(self.group).y.min(last);
         let (mut first, mut end) = ex_range(command.range.as_ref(), current, last, |mark| {
             self.store.cursors.get_mark(String::new(), mark).map(|cursor| cursor.y).map_err(|error| format!("Vim Ex: {error}"))
+        }, |line, direction| {
+            let pattern = self.store.registers.get_last_search().to_string();
+            if pattern.is_empty() { return Err("Vim Ex: no previous search pattern; no edit was applied.".into()); }
+            let regex = regex::Regex::new(&pattern).map_err(|error| format!("Vim Ex: {error}"))?;
+            // Ex addresses start after/before the current LINE, not the draft
+            // caret column. Search the mature rope without moving any cursors,
+            // touching registers or publishing marks until ALL addresses validate.
+            let column = if direction == MoveDir1D::Next { text.split('\n').nth(line).unwrap_or("").chars().count() } else { 0 };
+            self.buffer.get().find_regex(&Cursor::new(line, column), direction, &regex, 1)
+                .map(|range| range.start.y)
+                .filter(|line| *line <= last)
+                .ok_or_else(|| "Vim Ex: search pattern not found; no edit was applied.".into())
         })?;
         if let Some(count) = count {
             // Vim's trailing count starts at the final addressed line, not the
@@ -627,6 +640,34 @@ impl Editor {
             assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "one\n");
         }
         run(&mut editor, &mut edit, ":2y \"b\nG\"bp"); assert!(edit.text.ends_with("three\ncafé"));
+    }
+    #[test] fn ex_repeated_search_addresses_share_regex_and_wrap_at_line_boundaries() {
+        let mut edit = TextEdit::new("café first café\nmiddle\ncafé last\ntail"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/caf.\ngg0:\\/\n");
+        assert_eq!(edit.focus, "café first café\nmiddle\n".len()); assert!(editor.status.is_none());
+        run(&mut editor, &mut edit, ":\\/\n"); assert_eq!(edit.focus, 0);
+        run(&mut editor, &mut edit, ":\\?\n"); assert_eq!(edit.focus, "café first café\nmiddle\n".len());
+        run(&mut editor, &mut edit, ":\\/+1y a\nG\"ap");
+        assert!(edit.text.ends_with("tail\nmiddle")); assert!(editor.status.is_none());
+        assert_eq!(editor.store.registers.get_last_search().to_string(), "caf.");
+    }
+    #[test] fn ex_repeated_search_ranges_respect_comma_semicolon_and_refuse_atomically() {
+        let mut edit = TextEdit::new("one\nhit\nthree\nhit\nlast"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "/hit\ngg:3,\\/d\n");
+        assert!(editor.status.is_some()); assert_eq!(edit.text, "one\nhit\nthree\nhit\nlast"); assert_eq!(edit.focus, 0);
+        run(&mut editor, &mut edit, ":3;\\/d\n"); assert_eq!(edit.text, "one\nhit\nlast");
+        run(&mut editor, &mut edit, "u:1y a\n");
+        for pattern in ["missing", "["] {
+            run(&mut editor, &mut edit, &format!("/{pattern}\n"));
+            let before = (edit.text.clone(), edit.carets());
+            run(&mut editor, &mut edit, ":1;\\/d a\n");
+            assert!(editor.status.is_some()); assert_eq!((edit.text.clone(), edit.carets()), before);
+            assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "one\n");
+        }
+        let mut fresh = Editor::new(&edit);
+        run(&mut fresh, &mut edit, ":\\/d\n"); assert!(fresh.status.as_ref().unwrap().contains("no previous"));
     }
     #[test] fn native_multicaret_paste_preserves_insert_followers_for_the_next_engine_key() {
         let mut edit = TextEdit::new("abcd\nefgh\nijkl"); edit.set_caret(0);

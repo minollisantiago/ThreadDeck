@@ -251,7 +251,8 @@ offsets, comma and semicolon ranges and bare line-address navigation are support
 All addresses/arguments validate before any selection/text changes; out-of-draft,
 reversed and unsupported ranges fail closed. Shell, files, write/quit, application
 commands and command chains remain refused; Enter/Ctrl+Enter never submit prompts.
-No host dispatcher or external executable is present. Search addresses,
+No host dispatcher or external executable is present. Explicit `/pattern/` and
+`?pattern?` Ex addresses,
 substitution/global/sort, confirmation and Ex repeat are
 not implemented. In particular, upstream modalkit 0.0.32's default substitution
 handlers themselves return unimplemented; this integration does not claim otherwise.
@@ -347,7 +348,16 @@ Unicode carets, then passed with group synchronization. Native checks exercise t
 real Rune paste path, continued modal typing, exact single undo and pointer-collapse
 typing. This is not a claim of exhaustive native selection/Visual/IME-shape parity;
 noncollapsed external selections and active compositions still require broader audit.
-The Rust workspace passes 148 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Repeated-search Ex addresses (`\/` and `\?`) now resolve through the mature parser,
+shared last-search register and rope regex search. They search after/before the
+current line, wrap, accept offsets, and honor comma versus semicolon search origins.
+Resolution does not move the draft caret or mutate registers/marks; the complete
+range and arguments must validate before editing. Missing, invalid or unmatched
+patterns fail closed. Explicit delimited patterns, substitute-pattern addresses
+and other advanced Ex commands remain unavailable. Unit coverage includes Unicode,
+same-line exclusion, forward/backward wrap, offsets, range origins and atomic
+refusal; native checks cover durable Unicode deletion and missing-pattern refusal.
+The Rust workspace passes 150 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.
