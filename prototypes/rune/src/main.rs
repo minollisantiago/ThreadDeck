@@ -57,6 +57,7 @@ mod route_history;
 mod finder;
 mod gpu;
 mod history_search;
+mod search_workspace;
 mod replay;
 mod ui;
 
@@ -185,9 +186,11 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     read_actions::entering(s);
     if s.thread.as_deref() == Some(id) && !s.replay_mode {
         if s.finder.active { route_history::checkpoint(s); }
+        s.finder.clear();
         catch_up::leave(s, tx); return;
     }
     route_history::checkpoint(s);
+    s.finder.clear();
     reading::leave(s, tx);
     s.project_draft = None;
     if let Some(project) = s.projects.iter().position(|p| p.sessions.iter().any(|item| item.thread_id == session.thread_id)) { s.project = project; }

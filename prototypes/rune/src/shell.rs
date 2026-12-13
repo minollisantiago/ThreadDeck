@@ -65,6 +65,18 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
     if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() { return false; }
+    // The full-width search owns keyboard routing while it covers the document.
+    // Never let Ctrl+Enter reach the hidden conversation composer.
+    if s.finder.active {
+        if event.mods.alt && !event.mods.cmd && !event.mods.shift {
+            match event.key {
+                rune::Key::Left => { crate::route_history::go(s, false, tx); return true; }
+                rune::Key::Right => { crate::route_history::go(s, true, tx); return true; }
+                _ => {}
+            }
+        }
+        return finder::input_key(s, event, tx);
+    }
     if s.schedules.visible || s.proposals.visible || s.plugins.visible { return false; }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && !event.mods.alt && !event.mods.shift {
         match &event.key {
@@ -123,9 +135,9 @@ pub fn rail(s: &State) -> El {
                 history_search::activate(s, tx);
             }))
             .child(crate::catch_up::trigger(s))
-            .child(icon_button(s, "rail-schedules", "Schedules", "Clock3", s.schedules.visible, crate::schedules::open))
-            .child(icon_button(s, "rail-proposals", "Proposals", "Lightbulb", s.proposals.visible, crate::proposals::open))
-            .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible, crate::plugins::open)))
+            .child(icon_button(s, "rail-schedules", "Schedules", "Clock3", s.schedules.visible, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
+            .child(icon_button(s, "rail-proposals", "Proposals", "Lightbulb", s.proposals.visible, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx); }))
+            .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); })))
         .child(el().grow(1.0))
         .child(col().gap(14.0).items_center()
             .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },
@@ -247,9 +259,7 @@ pub fn browser(s: &State) -> El {
     let attention = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| ["input", "permission", "error"].contains(&x.status.as_str()) || unread(s, x)).count();
     let active_projects = s.projects.iter().filter(|p| p.sessions.iter().any(|x| x.status != "idle" || unread(s, x) || x.thread_id == s.thread || x.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)))).count();
     let mut list = col().key("thread-projects").w_full().gap(12.0).pb(16.0); let mut flat = 0; let mut shown = 0; let mut group_count = 0;
-    if s.finder.active {
-        list = finder_results(s);
-    } else {
+    {
         let groups: Vec<(String, Vec<(usize, usize, usize)>)> = if s.preferences.state_groups {
             ["Working", "Attention", "Idle"].into_iter().map(|label| {
                 let rows = s.projects.iter().enumerate().flat_map(|(p, project)| project.sessions.iter().enumerate().map(move |(i, _)| (p, i)))
@@ -320,26 +330,18 @@ pub fn browser(s: &State) -> El {
         }
         if shown == 0 { list = list.child(text("No matching sessions\nChoose All to see idle threads.").font(font(12.0)).color(t.muted).w_full().wrap().padding(24.0)); }
     }
-    let search_input = text_input(&s.finder.query, font(13.0)).key("thread-search").label("Search projects or sessions").role("combobox").single_line()
-        .expanded(s.finder.active).controls(if s.finder.active { "finder-results" } else { "" })
-        .active_descendant(if s.finder.active && (if s.finder.mode == finder::Mode::History { !s.search.hits().is_empty() } else { !s.finder.hits.is_empty() }) {
-            format!("finder-hit-{}", s.finder.selected)
-        } else { String::new() })
-        .placeholder(if s.finder.mode == finder::Mode::History { "Search published messages…" } else { "Search projects or sessions…" }, t.muted)
-        .color(t.text).w_full().h(40.0).py(8.0).pl(38.0).pr(35.0).radius(8.0).fill(t.surface)
+    let search = el().key("sidebar-search").role("button").label("Search projects or sessions").help("Search threads · Ctrl+K").focusable(true)
+        .controls("search-workspace").expanded(s.finder.active).w_full().h(40.0).py(8.0).pl(38.0).pr(35.0).radius(8.0).fill(t.surface)
         .border(1.0, if s.preferences.dark == Dark::Original && s.preferences.mode == Mode::Dark { appearance::hex("#ffffff26") } else { t.rule }).focus_ring(2.0, 1.0, t.ink)
-        .on_edit(|s: &mut State| &mut s.finder.query)
-        .on_input_change(|s: &mut State, _: &mut Tx| { s.finder.active = true; s.finder.selected = 0; if s.finder.mode == finder::Mode::History { s.search.invalidate(); } else { s.finder.rank(); } })
-        .on_input_key(finder::input_key).on_submit(|s: &mut State, tx: &mut Tx| { if s.finder.active { finder::open(s, s.finder.selected, tx); } });
-    let search = el().w_full().h(40.0).child(search_input)
+        .child(text("Search projects or sessions…").font(font(13.0)).color(t.muted).w_full().truncate())
         .child(icon(s, "Search", 15.0, t.subtle).absolute(13.0, 13.0))
         .child(el().absolute(365.0, 10.0).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().a11y_hidden()
-            .child(text("/").font(font(12.0)).color(t.subtle)));
+            .child(text("/").font(font(12.0)).color(t.subtle))).on_press(finder::activate);
     let mut tabs = row().gap(8.0).w_full();
     for (filter, label) in [(Filter::Active, "Active"), (Filter::All, "All"), (Filter::Working, "Working"), (Filter::Attention, "Attention"), (Filter::Recent, "Recent"), (Filter::Later, "Later")] {
         tabs = tabs.child(filter_tab(s, filter, label));
     }
-    let caption = if s.finder.active { if s.finder.mode == finder::Mode::History { "HISTORY" } else { "SEARCH RESULTS" } } else if s.preferences.state_groups { "STATES" } else { "PROJECTS" };
+    let caption = if s.preferences.state_groups { "STATES" } else { "PROJECTS" };
     let project_names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| visible(s, session))).map(|p| &p.name).collect();
     let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
     let has_unread = s.projects.iter().flat_map(|p| &p.sessions).any(|session| unread(s, session));
@@ -355,7 +357,7 @@ pub fn browser(s: &State) -> El {
         .child(el().h(16.0)).child(search).child(el().h(8.0)).child(tabs.h(40.0)).child(el().h(18.0))
         .child(row().w_full().h(30.0).px(2.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(11.0).tracking(1.4)).color(t.subtle).grow(1.0))
             .child(row().gap(3.0)
-                .child(if !s.preferences.state_groups { sidebar_tool(s, "toggle-projects", if all_collapsed { "Expand all projects" } else { "Collapse all projects" }, if all_collapsed { "ChevronsUpDown" } else { "ChevronsDownUp" }, false, |s, _| toggle_groups(s)).expanded(!all_collapsed && !project_names.is_empty()).controls("thread-projects").disabled(project_names.is_empty() || s.finder.active) } else { el() })
+                .child(if !s.preferences.state_groups { sidebar_tool(s, "toggle-projects", if all_collapsed { "Expand all projects" } else { "Collapse all projects" }, if all_collapsed { "ChevronsUpDown" } else { "ChevronsDownUp" }, false, |s, _| toggle_groups(s)).expanded(!all_collapsed && !project_names.is_empty()).controls("thread-projects").disabled(project_names.is_empty()) } else { el() })
                 .child(sidebar_tool(s, "mark-all-read-toolbar", "Mark all as read", "CheckCheck", false, |s, _| crate::read_actions::all(s)).disabled(!has_unread))
                 .child(sidebar_tool(s, "thread-options", "Group threads", "Group", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).expanded(s.shell.popup == Some(Popup::Threads)).controls("dock-popup"))))
         .child(el().h(10.0))
@@ -376,31 +378,6 @@ fn visible(s: &State, session: &crate::client::Session) -> bool {
         Filter::Recent => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok_and(|now|
             now.as_millis().saturating_sub(session.updated_at as u128) < 24 * 60 * 60 * 1000),
     }
-}
-fn finder_results(s: &State) -> El {
-    let t = s.preferences.theme(); let mut list = col().key("finder-results").role("listbox").label("Matching conversations").w_full().gap(6.0);
-    let rows: Vec<(String, String, String)> = if s.finder.mode == finder::Mode::History {
-        s.search.hits().iter().map(|h| (h.title.clone(), h.project.clone(), h.excerpt.clone())).collect()
-    } else {
-        s.finder.hits.iter().filter_map(|h| { let p = s.projects.get(h.project)?; let session = p.sessions.get(h.session)?; Some((session.title.clone(), p.name.clone(), session.status.clone())) }).collect()
-    };
-    for (i, (title, project, excerpt)) in rows.iter().enumerate() {
-        let selected = s.finder.selected == i;
-        let mut option = col().key(format!("finder-hit-{i}")).role("option").label(format!("{title} · {project} · {excerpt}")).a11y_selected(selected)
-            .focusable(true).focus_ring(2.0, 1.0, t.ink).w_full().padding(12.0).gap(7.0).radius(8.0).fill(if selected { t.row } else { t.surface }).hover(t.row)
-            .child(text(title.clone()).font(font(12.0)).color(if selected { t.ink } else { t.text }).w_full().wrap())
-            .child(text(project.clone()).font(font(10.0)).color(t.muted).w_full().wrap());
-        if selected { option = option.child(text(excerpt.clone()).font(font(11.0)).color(t.muted).w_full().wrap()); }
-        list = list.child(option.on_press(move |s: &mut State, tx: &mut Tx| finder::open(s, i, tx)));
-    }
-    let status = if s.finder.mode == finder::Mode::History {
-        if s.search.loading { "Searching history…".into() } else if let Some(e) = &s.search.error { e.clone() }
-        else { format!("{} results · {} indexed{}", rows.len(), s.search.data.as_ref().map_or(0, |d| d.indexed),
-            if s.search.data.as_ref().is_some_and(|d| d.indexing) { " · indexing…" } else { "" }) }
-    } else { format!("{} matches · all projects", s.finder.total) };
-    list = list.child(text(status).key("finder-count").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
-    if rows.is_empty() { list = list.child(text("No matching conversations. Try fewer words.").key("finder-empty").font(font(11.0)).color(t.muted).w_full().wrap()); }
-    list.child(action(s, "finder-clear", "Clear search", false, |s, tx| { s.finder.clear(); tx.focus("thread-search", true); }))
 }
 fn avatar(s: &State, size: f32) -> El {
     let t = s.preferences.theme(); let base = el().size(size, size).radius(size / 2.0).clip_rounded(size / 2.0).fill(appearance::mix(t.accent, t.surface, 0.22)).center();
@@ -545,7 +522,7 @@ mod thread_sidebar_tests {
         for key in ["search-titles", "new-conversation", "discover-projects", "toggle-projects", "mark-all-read-toolbar", "thread-options"] {
             let r = rect(key); assert_eq!([r[2], r[3]], [30.0, 30.0]); assert!(r[0] >= 17.0 && r[0] + r[2] <= 413.0, "{key}: {r:?}");
         }
-        assert_eq!(rect("thread-search")[1], 118.0);
+        assert_eq!(rect("sidebar-search")[1], 118.0);
         assert_eq!(rect("group-ThreadDeck")[1], 264.0);
     }
     #[test] fn collapse_reopen_keeps_connectors_at_the_project_not_an_unrelated_old_position() {

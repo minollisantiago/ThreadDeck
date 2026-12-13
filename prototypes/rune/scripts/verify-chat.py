@@ -2115,7 +2115,7 @@ exit $p.ExitCode"""
             events = [dict(tap(.6, 'thread-0'), window='main'), tap(1.1, 'detach-session'),
                 {'t': 2.1, 'window': f'thread-{A}', 'type': 'key', 'name': 'k', 'cmd': True, 'ctrl': True}]
             nodes, _ = capture('detached-finder', events, 3, window=f'thread-{A}')
-            assert any(n.get('key') == 'detached-finder-dialog' and 'rect' in n for n in nodes) and not state['submits']
+            assert any(n.get('key') == 'search-workspace' and 'rect' in n for n in nodes) and not state['submits']
             print('PASS: detached chat keeps Ctrl+K navigation visible in a focus-managed conversation finder dialog.')
 
             reset('styling')
@@ -2581,7 +2581,7 @@ exit $p.ExitCode"""
             nodes, _ = capture('navigation-search-forward', [tap(.6, 'thread-0'),
                 {'t': .9, 'type': 'key', 'name': 'k', 'cmd': True, 'ctrl': True, 'shift': True},
                 typing(1.1, 'quiet lagoon'), {'t': 1.8, 'type': 'key', 'name': 'Enter'},
-                tap(2.6, 'navigate-back'), tap(3.3, 'navigate-forward')], 4.5)
+                tap(2.6, 'navigate-back'), tap(3.3, 'search-navigate-forward')], 4.5)
             assert any(n.get('key') == 'find-status' and 'Match' in n.get('text', '') for n in nodes)
             assert not any(n.get('key') == 'finder-hit-0' and 'rect' in n and not n.get('exiting') for n in nodes)
             assert not state['submits']

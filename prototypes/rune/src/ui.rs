@@ -120,13 +120,13 @@ fn workspace(s: &State) -> El {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };
-    let finder = if s.detached && s.finder.active {
-        el().key("detached-finder-dialog").role("dialog").label("Find a conversation").absolute(0.0, 0.0).w_full().h_full().padding(32.0).center().fill(crate::appearance::hex("#000000").alpha(0.5))
-            .focus_return(s.thread.as_ref().map_or(String::new(), |id| format!("composer-{id}")))
-            .modal_tx(true, |s: &mut State, _: &mut Tx| s.finder.clear())
-            .child(crate::shell::browser(s).w(600.0).max_w(600.0).h(640.0).max_h(720.0))
-    } else { el() };
-    el().w_full().h_full().child(workspace.child(pane)).child(finder).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s))
+    // Keep the covered document mounted: opening/cancelling search must not
+    // recreate its composer, lose its reading position or expose hidden controls.
+    let search_active = s.finder.active;
+    let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
+        .child(if search_active { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
+        .child(if search_active { crate::search_workspace::view(s).absolute(0.0, 0.0) } else { el() });
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s))
 }
 
 fn conversation_state(s: &State) -> El {
@@ -263,7 +263,7 @@ mod sidebar_motion_tests {
         assert_eq!(rt.presented("workspace-rail").unwrap().0, [12.0, 12.0, 64.0, 916.0]);
         advance(&mut rt, 25);
         assert!(width(&rt).abs() < 0.1);
-        assert!((rt.presented("conversation-pane").unwrap().0[0] - 88.0).abs() < 0.1);
+        assert!((rt.presented("conversation-pane").unwrap().0[0] - 88.0).abs() < 0.1, "{:?}", rt.presented("conversation-pane"));
         toggle(&mut rt); advance(&mut rt, 5);
         assert!(width(&rt) > 0.0 && width(&rt) < 442.0);
         advance(&mut rt, 25);
@@ -292,11 +292,12 @@ mod sidebar_motion_tests {
         assert!(width(&rt).abs() < 0.1);
     }
     #[test]
-    fn opening_search_does_not_wait_for_the_sidebar_animation() {
+    fn opening_main_body_search_does_not_expand_the_sidebar() {
         let mut rt = runtime(true, false);
         let (x, y) = rt.find("rail-search").unwrap();
         rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
-        assert!((width(&rt) - 442.0).abs() < 0.1);
+        assert!(width(&rt).abs() < 0.1);
         assert!(rt.state.finder.active);
+        assert!(rt.find("search-workspace").is_some());
     }
 }

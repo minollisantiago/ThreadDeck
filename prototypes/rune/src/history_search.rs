@@ -106,8 +106,6 @@ fn demo_response(query: &str) -> Response {
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
     if !s.finder.active || s.finder.mode != Mode::History { crate::route_history::checkpoint(s); }
-    if s.preferences.sidebar_hidden { tx.instant(); }
-    s.preferences.sidebar_hidden = false;
     s.finder.mode = Mode::History;
     s.finder.query.clear();
     s.finder.selected = 0;
@@ -134,5 +132,5 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
     s.project = project;
     s.finder.clear();
     s.navigation.start(&query);
-    tx.focus("thread-search", true);
+    crate::finder::focus_conversation(s, tx);
 }

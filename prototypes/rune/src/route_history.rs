@@ -52,7 +52,6 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
     s.finder.active = place.search; s.finder.mode = place.mode;
     s.finder.query = TextEdit::new(place.query); s.finder.rank(); s.finder.selected = place.selected;
     if place.search {
-        s.preferences.sidebar_hidden = false;
         if place.mode == Mode::History { s.search.invalidate(); }
         tx.focus("thread-search", true);
     } else {

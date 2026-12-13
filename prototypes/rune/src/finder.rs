@@ -83,14 +83,23 @@ fn score(query: &str, label: &str) -> f64 {
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
     if !s.finder.active || s.finder.mode != Mode::Titles { crate::route_history::checkpoint(s); }
-    if s.preferences.sidebar_hidden { tx.instant(); }
-    s.preferences.sidebar_hidden = false;
     if s.finder.mode != Mode::Titles { s.finder.query.clear(); }
     s.finder.mode = Mode::Titles;
     s.finder.active = true;
     s.finder.rank();
     tx.focus("thread-search", true);
     if !s.finder.hits.is_empty() { tx.scroll_into_view("finder-hit-0"); }
+}
+
+pub fn close(s: &mut State, tx: &mut Tx) {
+    s.finder.clear();
+    focus_conversation(s, tx);
+}
+pub fn focus_conversation(s: &State, tx: &mut Tx) {
+    if !s.schedules.visible && !s.proposals.visible && !s.plugins.visible && !s.catch_up.visible
+        && let Some(key) = s.draft_key() { tx.focus(format!("composer-{key}"), true); }
+    else if !s.detached && !s.preferences.sidebar_hidden { tx.focus("sidebar-search", true); }
+    else { tx.blur(); }
 }
 
 pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
@@ -101,7 +110,7 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
     open_thread(s, session, tx);
     s.project = project;
     s.finder.clear();
-    tx.focus("thread-search", true);
+    focus_conversation(s, tx);
 }
 
 pub fn input_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -111,15 +120,17 @@ pub fn input_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     if !s.finder.active { return false; }
-    let count = if s.finder.mode == Mode::Titles { s.finder.hits.len() } else { s.search.hits().len() };
+    if event.mods.cmd && event.key == Key::Enter { return true; }
+    let count = if s.finder.mode == Mode::Titles { s.finder.hits.len() } else { s.search.hits().len().min(100) };
     match event.key {
-        Key::Down if count > 0 => {
+        Key::Down if count > 0 && !event.mods.cmd && !event.mods.alt && !event.mods.shift => {
             s.finder.selected = (s.finder.selected + 1).min(count - 1);
         }
-        Key::Up if count > 0 => {
+        Key::Up if count > 0 && !event.mods.cmd && !event.mods.alt && !event.mods.shift => {
             s.finder.selected = s.finder.selected.saturating_sub(1);
         }
-        Key::Escape => { s.finder.clear(); tx.blur(); return true; }
+        Key::Enter if !event.mods.cmd && !event.mods.alt && !event.mods.shift => { open(s, s.finder.selected, tx); return true; }
+        Key::Escape => { close(s, tx); return true; }
         _ => return false,
     }
     tx.scroll_into_view(format!("finder-hit-{}", s.finder.selected));
