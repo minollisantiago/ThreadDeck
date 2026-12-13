@@ -347,7 +347,7 @@ first reproduced lost paste followers, stale pointer followers and ignored added
 Unicode carets, then passed with group synchronization. Native checks exercise the
 real Rune paste path, continued modal typing, exact single undo and pointer-collapse
 typing. This is not a claim of exhaustive native selection/Visual/IME-shape parity;
-noncollapsed external selections and active compositions still require broader audit.
+Normal/Visual pointer selection and active compositions still require broader audit.
 Repeated-search Ex addresses (`\/` and `\?`) now resolve through the mature parser,
 shared last-search register and rope regex search. They search after/before the
 current line, wrap, accept offsets, and honor comma versus semicolon search origins.
@@ -357,7 +357,17 @@ patterns fail closed. Explicit delimited patterns, substitute-pattern addresses
 and other advanced Ex commands remain unavailable. Unit coverage includes Unicode,
 same-line exclusion, forward/backward wrap, offsets, range origins and atomic
 refusal; native checks cover durable Unicode deletion and missing-pattern refusal.
-The Rust workspace passes 150 client + 2 recorder + 2 player + 2 HTML + 1 adapter
+Native noncollapsed Insert/Replace selections now keep ordinary text replacement,
+Backspace/Delete, Enter and selected/Shift navigation in Rune's own field instead
+of applying Vim insertion at only the selection's moving endpoint. The next modal
+key imports the native edit into the same engine undo/register store. Escape imports
+all moving endpoints without deleting selected text or retaining stale block-Insert
+followers. Native select-all replacement reproduced red before this fix, as did a
+unit check through the actual composer key router. Regression checks cover Unicode
+replacement plus exact one-step undo, Shift selection deletion/newlines, light
+Replace focus and unchanged text on Escape. This does not implement arbitrary
+Normal/Visual native selection semantics or claim exhaustive OS IME acceptance.
+The Rust workspace passes 153 client + 2 recorder + 2 player + 2 HTML + 1 adapter
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.

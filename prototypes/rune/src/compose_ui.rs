@@ -59,6 +59,16 @@ fn vim_key(s: &mut State, event: &rune::KeyEvent) -> bool {
     // Keep platform clipboard/select-all operations in the native field. Imported
     // changes retain engine undo/registers; neither clipboard path can submit.
     if event.mods.cmd && (matches!(event.key, rune::Key::Command('a' | 'c' | 'v' | 'x')) || matches!(&event.key, rune::Key::Text(value) if ["a", "c", "v", "x"].iter().any(|key| value.eq_ignore_ascii_case(key)))) { return false; }
+    // Pointer/select-all/Shift navigation produces native half-open selections,
+    // not Vim Visual selections. Let the native field replace/delete those ranges
+    // in Insert/Replace; the next modal key imports its exact text and caret group.
+    // Never delete eagerly on import: Escape/navigation must preserve selected text.
+    if editor.mode() == modalkit::env::vim::VimMode::Insert && !event.mods.cmd && !event.mods.ctrl && !event.mods.alt && !event.mods.logo {
+        let selected = draft.text.carets().iter().any(|caret| caret.anchor != caret.focus);
+        let navigation = matches!(event.key, rune::Key::Left | rune::Key::Right | rune::Key::Up | rune::Key::Down | rune::Key::Home | rune::Key::End);
+        if navigation && (selected || event.mods.shift)
+            || selected && matches!(event.key, rune::Key::Text(_) | rune::Key::Backspace | rune::Key::Delete | rune::Key::Enter) { return false; }
+    }
     if event.mods.alt || event.mods.logo { return false; }
     let code = match &event.key {
         rune::Key::Text(value) if value.chars().count() == 1 => KeyCode::Char(value.chars().next().unwrap()),
@@ -284,6 +294,45 @@ pub fn outgoing(s: &State) -> El {
 #[cfg(test)] mod tests {
     use super::*;
     use rune::{Env, Runtime, TextEdit};
+    #[test] fn insert_native_selection_replacement_stays_in_the_native_field() {
+        let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
+        state.composer = composer::Composer::new(true); state.composer.expanded = true;
+        state.preferences.vim = Some(true); state.thread = Some("1580548865910898688".into());
+        let thread = state.thread.clone().unwrap();
+        state.composer.drafts.insert(thread.clone(), composer::Draft { text: TextEdit::new("one café tail"), files: vec![] });
+        let key = |key| rune::KeyEvent { key, mods: Default::default() };
+        assert!(vim_key(&mut state, &key(rune::Key::Text("i".into()))));
+        state.composer.drafts.get_mut(&thread).unwrap().text.set_selection(4, 9);
+        assert!(!vim_key(&mut state, &key(rune::Key::Text("尾".into()))));
+        state.composer.drafts.get_mut(&thread).unwrap().text.insert("尾");
+        assert!(vim_key(&mut state, &key(rune::Key::Text("!".into()))));
+        assert_eq!(state.composer.drafts[&thread].text.text, "one 尾! tail");
+        assert!(vim_key(&mut state, &key(rune::Key::Escape)));
+        assert!(vim_key(&mut state, &key(rune::Key::Text("u".into()))));
+        assert_eq!(state.composer.drafts[&thread].text.text, "one café tail");
+    }
+    #[test] fn selected_insert_edits_and_shift_navigation_are_native_but_escape_is_modal() {
+        for mode in ["i", "R"] {
+            let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
+            state.composer = composer::Composer::new(true); state.composer.expanded = true;
+            state.preferences.vim = Some(true); state.thread = Some("1580548865910898688".into());
+            let thread = state.thread.clone().unwrap();
+            state.composer.drafts.insert(thread.clone(), composer::Draft { text: TextEdit::new("café\n尾 tail"), files: vec![] });
+            let key = |key| rune::KeyEvent { key, mods: Default::default() };
+            assert!(vim_key(&mut state, &key(rune::Key::Text(mode.into()))));
+            state.composer.drafts.get_mut(&thread).unwrap().text.set_selection(9, 0);
+            for event in [rune::Key::Backspace, rune::Key::Delete, rune::Key::Enter, rune::Key::Left, rune::Key::Right, rune::Key::Home, rune::Key::End] {
+                assert!(!vim_key(&mut state, &key(event)));
+                assert_eq!(state.composer.drafts[&thread].text.text, "café\n尾 tail");
+            }
+            assert!(vim_key(&mut state, &key(rune::Key::Escape)));
+            assert_eq!(state.composer.drafts[&thread].text.text, "café\n尾 tail");
+            assert_eq!(state.composer.drafts[&thread].text.selected_all(), "");
+            assert!(vim_key(&mut state, &key(rune::Key::Text("i".into()))));
+            let shifted = rune::KeyEvent { key: rune::Key::Right, mods: rune::Mods { shift: true, ..Default::default() } };
+            assert!(!vim_key(&mut state, &shifted));
+        }
+    }
     fn height(prompt: &str) -> f32 {
         let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
         state.composer = composer::Composer::new(true); state.thread = Some("1580548865910898688".into());

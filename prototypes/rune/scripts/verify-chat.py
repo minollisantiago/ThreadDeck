@@ -700,7 +700,7 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
-            if name.startswith(('vim-search', 'vim-ex-', 'vim-block', 'vim-replace')):
+            if name.startswith(('vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
                 for source in ('tree.json', 'screen.png'):
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
@@ -935,6 +935,38 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == 'vim-status' and 'no previous search' in n.get('text', '') for n in nodes)
                 assert not state['submits']
                 print('PASS: native Ex repeated-search address without a prior pattern refuses without draft mutation or dispatch.')
+
+                reset()
+                selected_insert = ex_opened + modal_keys(3.2, ['i']) + [
+                    {'t': 3.5, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}]
+                nodes, native_state = capture('vim-native-selected-insert', selected_insert + modal_keys(3.8, ['尾', '!', 'Escape']), 5.2)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == '尾!'
+                assert not state['submits']
+                print('PASS: native select-all in Insert replaces the exact selected draft before continued modal Unicode typing.')
+
+                reset()
+                nodes, native_state = capture('vim-native-selected-undo', selected_insert + modal_keys(3.8, ['尾', '!', 'Escape', 'u']), 5.4)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'one\ncafé\nthree'
+                assert not state['submits']
+                print('PASS: native selected replacement and subsequent modal typing share one exact engine undo checkpoint.')
+
+                reset()
+                light_selected = ex_opened + [tap(3.1, 'theme-toggle'), tap(3.5, f'composer-{A}')] + modal_keys(3.8, ['R']) + [
+                    {'t': 4.1, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}]
+                nodes, native_state = capture('vim-native-selected-replace-light', light_selected + modal_keys(4.4, ['尾', '!', 'Escape']), 5.8)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == '尾!'
+                assert any(n.get('key') == f'composer-{A}' and n.get('focused') for n in nodes)
+                assert not state['submits']
+                print('PASS: native selected replacement also preserves light-theme REPLACE-mode focus and returns to NORMAL.')
+
+                for key, expected in [('Backspace', '\ncafé\nthree'), ('Delete', '\ncafé\nthree'), ('Enter', '\n\ncafé\nthree')]:
+                    reset()
+                    select_first = ex_opened + modal_keys(3.2, ['g', 'g', '0', 'i']) + [
+                        {'t': 3.9, 'type': 'key', 'name': 'End', 'shift': True}] + modal_keys(4.2, [key, 'Escape'])
+                    nodes, native_state = capture(f'vim-native-selected-{key.lower()}', select_first, 5.5)
+                    assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == expected
+                    assert not state['submits']
+                print('PASS: native Shift selection in Insert supports Backspace, Delete and local newline replacement without sending.')
 
                 reset()
                 block_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),

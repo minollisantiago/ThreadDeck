@@ -261,11 +261,14 @@ impl Editor {
             }
         }
         let carets = edit.carets();
-        if self.mode() == VimMode::Insert && carets.iter().all(|caret| caret.anchor == caret.focus) {
+        if self.mode() == VimMode::Insert {
             // Native paste can update all block-Insert carets; native clicking can
             // also collapse or replace that group without changing any text.
             // set_leader alone either loses imported followers after a text diff
             // or leaves stale followers behind after a pointer collapse.
+            // Native selected Insert edits/navigation stay in TextEdit. A modal
+            // transition (notably Escape) imports their moving endpoints only;
+            // it must neither delete selected text nor retain old block followers.
             let location = |caret: &Caret| CursorState::Location(cursor(&edit.text, caret.focus));
             self.buffer.set_group(self.group, CursorGroup::new(location(&carets[0]), carets[1..].iter().map(location).collect()));
         } else {
@@ -692,6 +695,15 @@ impl Editor {
         edit.set_carets(Caret::caret(6), vec![Caret::caret(0), Caret::caret(10)]);
         run(&mut editor, &mut edit, "!");
         assert_eq!(edit.text, "!café\n!尾\n!last"); assert_eq!(edit.carets().len(), 3);
+    }
+    #[test] fn native_selected_insert_escape_never_deletes_or_keeps_stale_block_followers() {
+        let mut edit = TextEdit::new("abcd\nefgh\nijkl"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        block(&mut editor, &mut edit); run(&mut editor, &mut edit, "jjI");
+        edit.set_selection(7, 5);
+        run(&mut editor, &mut edit, "\u{1b}");
+        assert_eq!(edit.text, "abcd\nefgh\nijkl"); assert_eq!(edit.carets().len(), 1);
+        run(&mut editor, &mut edit, "x"); assert_eq!(edit.text, "abcd\nfgh\nijkl");
     }
     #[test] fn command_history_is_bounded_ephemeral_and_never_executes_on_recall() {
         let mut edit = TextEdit::new("one\ntwo"); edit.set_caret(0);
