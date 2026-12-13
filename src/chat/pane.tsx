@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { z } from 'zod'
 import { ArrowDown } from 'lucide-react'
 import { discordLinks, type Project, type Session } from '../../shared/model'
@@ -215,7 +215,10 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
     return () => window.removeEventListener('threaddeck:composer-submit', handler)
   }, [info, bridgeError, pending, draft.conflict, conversation.stale, conversation.error, conversation.loading, preview, catalog, catalogLoading, catalogError, forwarding])
   useEffect(() => {
-    setOutgoing(previous => previous.filter(item => !isPublished(item, conversation.messages)))
+    setOutgoing(previous => {
+      const next = previous.filter(item => !isPublished(item, conversation.messages))
+      return next.length === previous.length ? previous : next
+    })
   }, [conversation.messages, receipt])
   useLayoutEffect(() => {
     const node = transcript.current
@@ -248,6 +251,24 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
     setAboveLatest(!following.current)
     markVisibleRead()
   }
+  function forwardAudio(name: string, url: string) {
+    if (inputBusy.current || pending || draft.current.current.files.some(file => file.audioPrompt) || draft.current.current.files.length >= 10) { setOperationError('Wait for uploads and remove the current audio prompt before forwarding audio.'); return }
+    setForwarding(true)
+    void (async () => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('Could not read this audio attachment')
+      const bytes = await response.blob()
+      const file = await chatRequest(`files?name=${encodeURIComponent(name)}`, chatFileSchema, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })
+      if (draft.current.current.files.some(file => file.audioPrompt) || draft.current.current.files.length >= 10) throw new Error('Your draft changed while forwarding. Remove an attachment before trying again.')
+      draft.save({ files: [...draft.current.current.files, { ...file, audioPrompt: true, available: true }] })
+    })().catch(error => setOperationError(error.message)).finally(() => setForwarding(false))
+  }
+  // Stable event handlers let the transcript skip draft/selection renders while
+  // still consulting the current scroll, delivery guards and attachment state.
+  const transcriptActions = useRef({ remember, forwardAudio })
+  transcriptActions.current = { remember, forwardAudio }
+  const previewAttachment = useCallback((name: string, url: string) => { transcriptActions.current.remember(); setPreview({ name, url }) }, [])
+  const forwardAttachment = useCallback((name: string, url: string) => transcriptActions.current.forwardAudio(name, url), [])
   const block = bridgeError || conversation.error
   const loading = !block && (!info || conversation.loading)
   return <main className="chat-pane" data-chat-ready>
@@ -257,18 +278,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
         {block ? <ChatState title="Can’t connect to this conversation" detail={block}><button onClick={() => setRetry(value => value + 1)}>Reconnect</button>{links && <a href={links.browser} target="_blank" rel="noreferrer">Continue in Discord ↗</a>}</ChatState> : loading ? session ? <ConversationSkeleton /> : <ChatState loading title="Preparing your workspace" detail="Connecting to Kimaki before your next thread." /> : <>
         {conversation.before && <button className="chat-load-earlier" onClick={async () => { const el = transcript.current; if (!el) return; const height = el.scrollHeight; savingPage.current = true; try { await conversation.earlier(); requestAnimationFrame(() => { el.scrollTop += el.scrollHeight - height; savingPage.current = false }) } catch { savingPage.current = false; setOperationError('Could not load earlier messages') } }}>Load earlier messages</button>}
         {!session && <div className="chat-welcome"><h2>Start a conversation</h2><p>Your first prompt creates a linked Kimaki session and Discord thread in {project.name}.</p></div>}
-        {session && <PublishedMessages messages={conversation.messages} threadId={session.threadId} busy={busy} stale={conversation.stale} discordUrl={links?.browser} preview={(name, url) => { remember(); setPreview({ name, url }) }} forwardAudio={info?.capabilities.includes('audio-prompt') && !conversation.stale && !pending && !forwarding ? (name, url) => {
-          if (inputBusy.current || pending || draft.current.current.files.some(file => file.audioPrompt) || draft.current.current.files.length >= 10) { setOperationError('Wait for uploads and remove the current audio prompt before forwarding audio.'); return }
-          setForwarding(true)
-          void (async () => {
-            const response = await fetch(url)
-            if (!response.ok) throw new Error('Could not read this audio attachment')
-            const bytes = await response.blob()
-            const file = await chatRequest(`files?name=${encodeURIComponent(name)}`, chatFileSchema, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes })
-            if (draft.current.current.files.some(file => file.audioPrompt) || draft.current.current.files.length >= 10) throw new Error('Your draft changed while forwarding. Remove an attachment before trying again.')
-            draft.save({ files: [...draft.current.current.files, { ...file, audioPrompt: true, available: true }] })
-          })().catch(error => setOperationError(error.message)).finally(() => setForwarding(false))
-        } : undefined} />}
+        {session && <PublishedMessages messages={conversation.messages} threadId={session.threadId} busy={busy} stale={conversation.stale} discordUrl={links?.browser} preview={previewAttachment} forwardAudio={info?.capabilities.includes('audio-prompt') && !conversation.stale && !pending && !forwarding ? forwardAttachment : undefined} />}
         {outgoing.filter(item => !isPublished(item, conversation.messages)).map(item => <OutgoingMessage key={item.id} text={item.text} files={item.attachments || item.files.map(id => ({ id, name: 'Attached file' }))} state={item.state} queued={item.delivery === 'queue'} canRestore={!draft.conflict && !draft.draft.text && !draft.draft.files.length} restore={() => { if (!draft.conflict && !draft.current.current.text && !draft.current.current.files.length) draft.save({ text: item.text, files: item.attachments || [], anchor: item.text.length, head: item.text.length }) }} />)}
       </> }</div>}
       {!block && conversation.stale && <p className="chat-error">Discord connection is stale. The transcript may be incomplete.</p>}

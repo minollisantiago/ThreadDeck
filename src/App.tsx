@@ -220,10 +220,14 @@ function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Sna
   return <ChatWorkspace snapshot={snapshot} detachedSession={sessionId} transportError={transportError} />
 }
 
-export default function App() {
-  const { snapshot, transportError } = useSnapshot()
+function LiveDashboard({ snapshot, transportError }: { snapshot: Snapshot | null; transportError: boolean }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [])
+  return <Dashboard snapshot={snapshot} transportError={transportError} now={now} />
+}
+
+export default function App() {
+  const { snapshot, transportError } = useSnapshot()
   const detachedSession = window.threaddeckDesktop && new URLSearchParams(window.location.search).get('thread-window')
-  return <ProfileProvider>{detachedSession ? <DetachedThread snapshot={snapshot} sessionId={detachedSession} transportError={transportError} /> : <ChatWorkspace snapshot={snapshot} transportError={transportError}><Dashboard snapshot={snapshot} transportError={transportError} now={now} /></ChatWorkspace>}</ProfileProvider>
+  return <ProfileProvider>{detachedSession ? <DetachedThread snapshot={snapshot} sessionId={detachedSession} transportError={transportError} /> : <ChatWorkspace snapshot={snapshot} transportError={transportError}><LiveDashboard snapshot={snapshot} transportError={transportError} /></ChatWorkspace>}</ProfileProvider>
 }

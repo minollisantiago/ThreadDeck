@@ -24,9 +24,17 @@ export function useDraft(id: string) {
   const [conflict, setConflict] = useState(false), [storageError, setStorageError] = useState(false)
   const current = useRef(draft), revision = useRef(draft.revision)
   const persisted = useRef(true)
-  current.current = draft
+  const selectionDirty = useRef(false)
   function save(patch: Partial<Draft>, force = false) {
     const next = { ...current.current, ...patch }
+    if (!force && Object.entries(patch).every(([field, value]) => current.current[field as keyof Draft] === value)) return
+    if (!force && next.text === current.current.text && next.files === current.current.files) {
+      // The DOM/editor owns the active selection. Keep it available to submit,
+      // expansion and navigation without invalidating React or writing per key.
+      current.current = next; cache.set(key, next); selectionDirty.current = true
+      return
+    }
+    selectionDirty.current = false
     if (current.current.files.length || next.files.length) syncedOwners.add(key)
     if (!force && stored(key).revision !== revision.current) {
       persisted.current = false
@@ -36,7 +44,21 @@ export function useDraft(id: string) {
     try { localStorage.setItem(key, JSON.stringify(next)); persisted.current = true; setStorageError(false) } catch { persisted.current = false; setStorageError(true) }
     revision.current = next.revision; current.current = next; cache.set(key, next); setDraft(next); setConflict(false)
   }
-  function reload() { const next = stored(key); persisted.current = true; revision.current = next.revision; current.current = next; cache.set(key, next); setDraft(next); setConflict(false) }
+  function reload() { const next = stored(key); selectionDirty.current = false; persisted.current = true; revision.current = next.revision; current.current = next; cache.set(key, next); setDraft(next); setConflict(false) }
+  useEffect(() => {
+    const checkpoint = () => {
+      if (!selectionDirty.current || !persisted.current || stored(key).revision !== revision.current) return
+      // Selection-only persistence keeps the content revision: moving the caret
+      // is not a competing content edit in another window.
+      try { localStorage.setItem(key, JSON.stringify(current.current)); selectionDirty.current = false }
+      catch { setStorageError(true) }
+    }
+    const hidden = () => { if (document.hidden) checkpoint() }
+    window.addEventListener('blur', checkpoint, true)
+    window.addEventListener('pagehide', checkpoint)
+    document.addEventListener('visibilitychange', hidden)
+    return () => { checkpoint(); window.removeEventListener('blur', checkpoint, true); window.removeEventListener('pagehide', checkpoint); document.removeEventListener('visibilitychange', hidden) }
+  }, [key])
   useEffect(() => {
     const changed = (event: StorageEvent) => { if (event.key === key || event.key === null) setConflict(stored(key).revision !== revision.current) }
     window.addEventListener('storage', changed); return () => window.removeEventListener('storage', changed)
@@ -50,5 +72,5 @@ export function useDraft(id: string) {
     const timer = setInterval(update, 30_000)
     return () => { active = false; clearInterval(timer) }
   }, [key, draft.files, conflict])
-  return { draft, owner: key, current, save, conflict, storageError, keep: () => save({}, true), reload }
+  return { draft: current.current, owner: key, current, save, conflict, storageError, keep: () => save({}, true), reload }
 }

@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { z } from 'zod'
 import { type PublishedMessage } from '../../shared/chat'
 import { ChatMarkdown } from './markdown'
@@ -26,7 +26,7 @@ function ImageViewer({ src, name, opener, close }: { src: string; name: string; 
   useLayoutEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); if (opener.isConnected) opener.focus() } }, [opener])
   return <dialog className="chat-image-dialog" ref={ref} aria-label={name} onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === ref.current) close() }}><button autoFocus onClick={close}>Close image</button><ImagePreview key={src} src={src} name={name} /></dialog>
 }
-export function PublishedMessages({ messages, threadId, discordUrl, preview, forwardAudio, busy = false, stale = false }: { messages: PublishedMessage[]; threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; busy?: boolean; stale?: boolean }) {
+export const PublishedMessages = memo(function PublishedMessages({ messages, threadId, discordUrl, preview, forwardAudio, busy = false, stale = false }: { messages: PublishedMessage[]; threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; busy?: boolean; stale?: boolean }) {
   const profile = useContext(ProfileContext)?.profile ?? null
   const [image, setImage] = useState<{ src: string; name: string; opener: HTMLElement } | null>(null)
   function imageView(url: string, name: string, key: string, width?: number | null, height?: number | null): ReactNode {
@@ -91,4 +91,4 @@ export function PublishedMessages({ messages, threadId, discordUrl, preview, for
     {message.attachments.some(file => !used.has(file.id)) && <div className="chat-attachments">{message.attachments.filter(file => !used.has(file.id)).map(file => fileView(message, file))}</div>}
     {message.edited_timestamp && <TooltipHint label={new Date(message.edited_timestamp).toLocaleString()}><small className="chat-message-edited">edited</small></TooltipHint>}
   </article></TooltipHint> })}{role === 'assistant' && !(groupIndex === groups.length - 1 && (busy || stale)) && <CopyMessage markdown={publishedMarkdown(group.messages)} />}</div></section> })}{image && <ImageViewer src={image.src} name={image.name} opener={image.opener} close={() => setImage(null)} />}</>
-}
+})

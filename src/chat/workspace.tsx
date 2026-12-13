@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Newspaper, Plus, Search, X } from 'lucide-react'
 import { BrandLogo } from '../components/brand-logo'
 import type { Project, Session, Snapshot } from '../../shared/model'
-import { snapshotStaleAfterMs } from '../../shared/update-timing'
+import { useSnapshotVerified } from '../hooks/use-snapshot-verified'
 import { fuzzyScore } from '../../shared/search'
 import { DesktopTitlebar } from '../components/desktop-titlebar'
 import { ConversationSearch } from '../components/conversation-search'
@@ -243,7 +243,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   }
   const selectTask = useCallback((id: number) => { schedules.select(id); setDrawer(false) }, [schedules.select])
   const selectProposal = useCallback((id: string) => { proposals.select(id); setDrawer(false) }, [proposals.select])
-  const sessionStatusVerified = !transportError && snapshot?.health === 'connected' && snapshot.lastSuccessAt != null && Date.now() - snapshot.lastSuccessAt <= snapshotStaleAfterMs
+  const sessionStatusVerified = useSnapshotVerified(snapshot, transportError)
   const navigateSection = (value: WorkspaceSection) => { setSection(value); if (value === 'plugins') { setDrawer(false); setSidebar(false) } else if (narrow) setDrawer(true); else setSidebar(true) }
   return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={documentSection ? null : active?.id || null}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
     <DesktopTitlebar hideAppPreview />

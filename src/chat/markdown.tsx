@@ -1,6 +1,6 @@
-import Markdown from 'react-markdown'
+import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useState, type ReactNode } from 'react'
 import { CheckCheck, Copy } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { CopyWarning } from './copy-warning'
@@ -23,8 +23,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
   </div>
 }
 
-export function ChatMarkdown({ text }: { text: string }) {
-  return <div className="chat-markdown"><Markdown remarkPlugins={[remarkGfm]} components={{
+const remarkPlugins = [remarkGfm]
+const components: Components = {
     img: ({ alt }) => <span className="chat-muted">{alt || 'External image'} · view the original message in Discord</span>,
     a: ({ href, children }) => {
       let safe = false
@@ -32,5 +32,7 @@ export function ChatMarkdown({ text }: { text: string }) {
       return safe ? <SessionReference href={href!}>{children}</SessionReference> : <span>{children}</span>
     },
     pre: CodeBlock,
-  }}>{text}</Markdown></div>
 }
+export const ChatMarkdown = memo(function ChatMarkdown({ text }: { text: string }) {
+  return <div className="chat-markdown"><Markdown remarkPlugins={remarkPlugins} components={components}>{text}</Markdown></div>
+})
