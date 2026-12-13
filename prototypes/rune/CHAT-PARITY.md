@@ -150,3 +150,32 @@ restart never repeats the fetch, upload or prompt. Native `--forward-only` synth
 checks cover strict acknowledged upload IDs/metadata, one selected audio, separate
 Send/Queue with durable-before-POST journals, unsupported restart, redirects/errors,
 both reported and actual byte limits, empty data and lost-upload-ack restart.
+
+## 10. Trusted recording companion boundary
+
+`threaddeck-audio-recorder.exe` is a distinct fixed trusted document, not a mode
+of the untrusted HTML renderer or microphone-free player. Its exact one-document
+request firewall is installed before navigation. CSP denies network, frames,
+objects and forms; only blob media previews and its fixed nonce script are allowed.
+There is no backend port, draft/upload identity, URL, path or arbitrary HTML input.
+Only a one-byte theme enters stdin; EOF, Escape or window close destroys the host.
+Only explicit Start recording arms a single microphone permission request, using
+WebView2's default permission prompt; all other permission kinds are denied.
+The temporary InPrivate profile is removed on orderly exit.
+
+The fixed UI supports pause/resume, a real disconnected signal analyser, 300 active
+seconds excluding pauses, a 10 MiB bound, track/context release and cancellation
+generation guards. Finish releases capture and offers a local blob preview.
+Separate Attach transfers one bounded recording using strict sequenced IPC into
+the helper and length-prefixed metadata/bytes on stdout, then exits. It has no
+submission/upload capability. Rune integration and retained upload retry are a
+separate step; the microphone backlog is not yet checked by this helper alone.
+
+`scripts/verify-recorder.py` uses only a temporary `ThreadDeck-Rune-Verify.exe`
+and generated WebAudio streams substituted before any Start click. Actual native
+WebView2 tests verify WebM/Opus output, signal, keyboard start/pause/resume/finish,
+paused clock, released tracks, dark/light previews, explicit bounded Attach,
+denial errors, the production active-time limit, Escape/EOF and zero speculative
+network sink requests. No actual microphone permission, hardware capture, upload,
+transcription or agent prompt is exercised. OS permission-dialog behavior and
+screen-reader speech remain human/platform acceptance work.

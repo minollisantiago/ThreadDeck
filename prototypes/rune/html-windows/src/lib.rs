@@ -12,6 +12,13 @@ pub fn deny_audio_network(webview: &webview2_com::Microsoft::Web::WebView2::Win3
     firewall(webview, environment, &["http://threaddeck-audio.localhost/player", "http://threaddeck-audio.localhost/audio"])
 }
 
+/// Distinct trusted recording document, not an extension of either preview host.
+#[cfg(windows)]
+pub fn deny_recorder_network(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+                     environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment) -> Result<(), String> {
+    firewall(webview, environment, &["http://threaddeck-recorder.localhost/recorder"])
+}
+
 #[cfg(windows)]
 fn firewall(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
             environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,

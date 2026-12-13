@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Record audio prompt</title>
+<style>
+:root{color-scheme:dark;--bg:#17191c;--fg:#eeece8;--muted:#aaa8a2;--line:#555963;--button:#292d34}*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}body.light{color-scheme:light;--bg:#faf9f6;--fg:#202329;--muted:#54565b;--line:#777b82;--button:#eeece7}h1{font-size:20px;margin:0 0 12px}p{color:var(--muted);line-height:1.5}button{font:inherit;min-height:40px;padding:8px 14px;border:1px solid var(--line);border-radius:7px;background:var(--button);color:var(--fg)}button:disabled{opacity:.5}button:focus-visible,audio:focus-visible{outline:2px solid #7b9dff;outline-offset:3px}.controls{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}meter{width:100%;height:18px}audio{width:100%;margin-top:12px}[hidden]{display:none!important}#error{color:#ff9f9f}body.light #error{color:#a91d2c}#clock{font-variant-numeric:tabular-nums}
+</style>
+<main><h1>Record audio prompt</h1><p id="notice">Up to 5 active minutes · 10 MiB. Microphone access starts only after Start recording and your permission. Attach does not send or transcribe; return to ThreadDeck for Send or Queue.</p>
+<p id="status" role="status">Microphone off</p><span id="clock" role="timer" aria-label="Recording duration">0:00</span>
+<label for="meter">Microphone signal</label><meter id="meter" min="0" max="1" value="0"></meter>
+<div class="controls"><button id="start">Start recording</button><button id="pause" hidden>Pause recording</button><button id="finish" hidden>Finish recording</button><button id="attach" hidden>Attach recording</button><button id="discard">Discard recording</button></div>
+<audio id="preview" controls preload="none" hidden aria-label="Recording preview"></audio><p id="error" role="alert"></p></main>
+<script nonce="threaddeck-recorder">
+'use strict';
+document.body.classList.toggle('light', /*LIGHT*/false);
+const $ = id => document.getElementById(id), limit=10*1024*1024, maxMs=300000;
+let generation=0, recorder=null, stream=null, graph=null, timer=null, saved=null, url='', elapsed=0, started=0, paused=false, state='idle';
+const post = value => window.ipc.postMessage(JSON.stringify(value));
+function activeMs(){return elapsed+(paused?0:performance.now()-started)}
+function render(){
+  $('start').hidden=state!=='idle'; $('pause').hidden=!['recording','paused'].includes(state); $('finish').hidden=$('pause').hidden;
+  $('pause').textContent=state==='paused'?'Resume recording':'Pause recording'; $('attach').hidden=state!=='ready';
+  $('status').textContent=({idle:'Microphone off',starting:'Waiting for microphone permission…',recording:'Recording',paused:'Recording paused',finalizing:'Finalizing recording…',ready:'Recording ready · microphone off',transferring:'Attaching recording…'})[state];
+}
+function release(){clearInterval(timer);timer=null;if(graph){graph.source.disconnect();void graph.context.close().catch(()=>{});graph=null}if(stream)stream.getTracks().forEach(t=>{t.onended=null;t.stop()});stream=null;$('meter').value=0}
+function clearPreview(){ $('preview').pause();$('preview').removeAttribute('src');$('preview').load();$('preview').hidden=true;if(url)URL.revokeObjectURL(url);url='';saved=null }
+function cancel(){generation++;if(recorder&&recorder.state!=='inactive')recorder.stop();recorder=null;release();clearPreview();state='idle';render()}
+function fail(message){cancel();$('error').textContent=message;$('start').focus()}
+function stop(){if(!recorder||!['recording','paused'].includes(state))return;elapsed=activeMs();paused=true;state='finalizing';render();recorder.stop();release()}
+$('start').onclick=async()=>{
+  if(state!=='idle')return;const token=++generation;state='starting';$('error').textContent='';render();
+  try{
+    post({action:'permission'});
+    const input=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    if(token!==generation){input.getTracks().forEach(t=>t.stop());return}stream=input;
+    const mimeType=['audio/ogg;codecs=opus','audio/webm;codecs=opus','audio/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
+    if(!mimeType)throw Error('No supported recording codec. Attach an audio file instead.');
+    const next=new MediaRecorder(input,{mimeType,audioBitsPerSecond:32000});recorder=next;
+    const chunks=[];let size=0,tooLarge=false;
+    next.ondataavailable=e=>{if(token!==generation)return;size+=e.data.size;if(size>limit){tooLarge=true;if(next.state!=='inactive')stop()}else if(e.data.size)chunks.push(e.data)};
+    next.onerror=()=>{if(token===generation)fail('Recording failed. Check your microphone and try again.')};
+    next.onstop=()=>{if(token!==generation)return;release();recorder=null;if(tooLarge||!size){fail(tooLarge?'Recording exceeds 10 MiB. Record a shorter prompt.':'The recording was empty. Try again.');return}
+      saved=new Blob(chunks,{type:next.mimeType});url=URL.createObjectURL(saved);$('preview').src=url;$('preview').hidden=false;state='ready';render();$('attach').focus()};
+    const context=new AudioContext(),source=context.createMediaStreamSource(input),analyser=context.createAnalyser();analyser.fftSize=512;source.connect(analyser);graph={context,source,analyser,samples:new Float32Array(analyser.fftSize)};void context.resume().catch(()=>{});
+    elapsed=0;started=performance.now();paused=false;next.start(1000);state='recording';render();$('pause').focus();
+    timer=setInterval(()=>{if(paused)return;const ms=activeMs(),seconds=Math.floor(ms/1000);$('clock').textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+      if(graph){graph.analyser.getFloatTimeDomainData(graph.samples);$('meter').value=Math.min(1,Math.sqrt(graph.samples.reduce((sum,x)=>sum+x*x,0)/graph.samples.length)*4)}if(ms>=maxMs)stop()},100);
+    input.getAudioTracks().forEach(track=>track.onended=()=>{if(token===generation)stop()});
+  }catch(error){if(token===generation)fail(`Microphone unavailable: ${error.message}`)}
+};
+$('pause').onclick=()=>{if(!recorder)return;if(state==='recording'){elapsed=activeMs();paused=true;recorder.pause();state='paused'}else if(state==='paused'){started=performance.now();paused=false;recorder.resume();state='recording'}render()};
+$('finish').onclick=stop;
+$('attach').onclick=async()=>{
+  if(state!=='ready'||!saved)return;const token=generation;state='transferring';render();$('preview').pause();
+  try{const bytes=new Uint8Array(await saved.arrayBuffer());if(token!==generation)return;if(!bytes.length||bytes.length>limit)throw Error('Recording must be nonempty and up to 10 MiB');
+    post({action:'begin',mime:saved.type.split(';')[0]});
+    for(let offset=0;offset<bytes.length;offset+=16384){if(token!==generation)return;post({action:'chunk',bytes:Array.from(bytes.subarray(offset,offset+16384))})}post({action:'finish'});
+  }catch(error){if(token===generation){state='ready';render();$('error').textContent=`Recording retained: ${error.message}`}}
+};
+$('discard').onclick=()=>{cancel();post({action:'cancel'})};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();cancel();post({action:'cancel'})}});
+window.addEventListener('pagehide',cancel);render();
+</script></html>
