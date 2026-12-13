@@ -123,9 +123,10 @@ pub fn is_image(file: &Attachment) -> bool {
     ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime.as_str())
         || ["png", "jpg", "jpeg", "webp", "gif"].contains(&file.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str())
 }
-fn download(port: u16, path: &str, limit: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn download(port: u16, path: &str, limit: u64) -> Result<Vec<u8>, String> {
     let config = ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(30))).build();
     let mut response = ureq::Agent::new_with_config(config).get(format!("http://127.0.0.1:{port}{path}")).call().map_err(|e| e.to_string())?;
+    if response.status().as_u16() != 200 { return Err("Attachment download did not return file bytes; redirects and empty responses are not accepted.".into()); }
     response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())
 }
 pub struct Downloads { pub worker: Latest<Result<String, String>>, pub busy: bool, pub status: Option<String>, pub error: Option<String> }
@@ -264,6 +265,12 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
     if !image {
         let id = message.to_owned(); let attachment = file.clone();
         actions = actions.child(link_button(s, format!("preview-{}", file.id), if crate::audio_playback::mime(&file.filename, file.content_type.as_deref()).is_some() { "Preview audio" } else { "Preview file" }, move |s, _| open(s, &id, &attachment)));
+        if s.controls.supports("audio-prompt") && crate::audio_playback::mime(&file.filename, file.content_type.as_deref()).is_some() {
+            let id = message.to_owned(); let attachment = file.clone();
+            actions = actions.child(link_button(s, format!("forward-audio-{}", file.id), "Use as prompt", move |s, _| crate::composer::forward_audio(s, &id, &attachment))
+                .disabled(!crate::composer::can_forward_audio(s, message, file))
+                .help("Uploads this published recording as your draft's one audio prompt (up to 10 MiB). Only explicit Send/Queue transcribes and publishes it."));
+        }
     }
     if let Some(thread) = &s.thread {
         if [thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) {

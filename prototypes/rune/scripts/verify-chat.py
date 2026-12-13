@@ -40,7 +40,7 @@ def message(i):
     return {'id': mid(i), 'timestamp': f'2026-12-10T00:{i // 60:02}:{i % 60:02}Z',
             'author': {'username': 'Fixture', 'bot': True},
             'content': 'The quiet lagoon is the matching historical message.' if i == 15 else f'Fixture message {i}',
-            'attachments': [{'id': FILE, 'filename': 'voice.wav' if state.get('mode', '').startswith('playback-') else 'report.HTML' if state.get('mode', '').startswith('html-') else 'notes.txt', 'size': 51 * 1024 * 1024 if state.get('mode') == 'playback-oversize' else 11 * 1024 * 1024 if state.get('mode') == 'html-oversize' else 25,
+            'attachments': [{'id': FILE, 'filename': 'voice.wav' if state.get('mode', '').startswith(('playback-', 'forward-')) else 'report.HTML' if state.get('mode', '').startswith('html-') else 'notes.txt', 'size': 51 * 1024 * 1024 if state.get('mode') == 'playback-oversize' else 11 * 1024 * 1024 if state.get('mode') in ('html-oversize', 'forward-oversize') else 25,
                              'content_type': 'text/html' if state.get('mode') == 'playback-disallowed' else None, 'waveform': 'AAhAgP8='},
                              {'id': IMAGE, 'filename': 'pixel.png', 'size': 70}] if i == 99 else []}
 
@@ -118,6 +118,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urllib.parse.urlparse(self.path)
+        if path.path == '/must-not-follow':
+            state['redirect_followed'] = True
+            self.respond({'error': 'Unexpected redirected request'}, 500)
+            return
         if path.path == '/api/plugins':
             state['plugin_reads'] = state.get('plugin_reads', 0) + 1
             if state['mode'] == 'plugins-error':
@@ -253,7 +257,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'error': 'Synthetic client bridge unavailable'}, 503)
             else:
                 capabilities = ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort']
-                if state['mode'].startswith('audio-') and state['mode'] != 'audio-unsupported':
+                if state['mode'].startswith(('audio-', 'forward-')) and state['mode'] not in ('audio-unsupported', 'forward-unsupported'):
                     capabilities.append('audio-prompt')
                 if state['mode'].startswith('schedules') and state['mode'] != 'schedules-unsupported':
                     capabilities += ['schedules-v1', 'schedule-names-v1']
@@ -300,9 +304,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif '/attachments/' in path.path:
             state['previews'] += 1
             state['preview_files'].append(path.path.rsplit('/', 1)[-1])
-            if state['mode'].startswith('playback-') and path.path.endswith(FILE):
-                if state['mode'] == 'playback-error':
+            if state['mode'].startswith(('playback-', 'forward-')) and path.path.endswith(FILE):
+                if state['mode'] in ('playback-error', 'forward-error'):
                     self.respond({'error': 'Synthetic audio outage'}, 503)
+                elif state['mode'] == 'forward-redirect':
+                    self.send_response(302)
+                    self.send_header('Location', f'http://127.0.0.1:{self.server.server_port}/must-not-follow')
+                    self.end_headers()
+                elif state['mode'] == 'forward-byte-limit':
+                    self.respond(b'\0' * (10 * 1024 * 1024 + 1), binary=True)
+                elif state['mode'] == 'forward-empty':
+                    self.respond(b'', binary=True)
                 else:
                     if state['mode'] == 'playback-late':
                         time.sleep(1.5)
@@ -568,15 +580,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             state.setdefault('upload_owners', []).append(owner)
             file_id = UUID if not state['uploads'] or not state['mode'].startswith('audio-') else '33333333-3333-4333-8333-333333333333'
             state.setdefault('reference_owners', {})[owner] = [file_id]
-            state['uploads'].append(body if body.startswith(b'\x89PNG') else body.decode())
-            if state['mode'] == 'upload-uncertain':
+            state['uploads'].append(body if body.startswith((b'\x89PNG', b'RIFF')) else body.decode())
+            if state['mode'] in ('upload-uncertain', 'forward-upload-uncertain'):
                 self.respond({'error': 'Synthetic lost upload acknowledgement'}, 503)
             else:
-                name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('name', ['upload.txt'])[0] if state['mode'].startswith('audio-') else 'upload.txt'
+                name = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get('name', ['upload.txt'])[0] if state['mode'].startswith(('audio-', 'forward-')) else 'upload.txt'
                 self.respond({'id': file_id, 'name': name}, 201)
         elif self.path == '/api/chat/submit':
             value = json.loads(body)
-            if state['mode'].startswith('audio-'):
+            if state['mode'].startswith(('audio-', 'forward-')):
                 journal = state['draft_path'].parent.parent / f'operations/{value["requestId"]}.json'
                 saved = json.loads(journal.read_text())
                 assert saved['files'][0].get('audioPrompt') == value['files'][0].get('audioPrompt')
@@ -664,6 +676,49 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--forward-only' in sys.argv or not any(flag in sys.argv for flag in ('--playback-only', '--audio-only', '--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
+                reset('forward-ready')
+                nodes, _ = capture('forward-lazy', [tap(.6, 'thread-0')], 2.5)
+                assert not state['uploads'] and FILE not in state['preview_files']
+                assert any(n.get('key') == f'forward-audio-{FILE}' for n in nodes)
+                forward = [tap(.6, 'thread-0'), tap(1.4, f'forward-audio-{FILE}')]
+                nodes, saved = capture('forward-attach', forward, 3.5, state_name='forward-saved')
+                assert len(state['uploads']) == 1 and state['uploads'][0].startswith(b'RIFF')
+                assert state['preview_files'].count(FILE) == 1 and not state['submits']
+                draft = json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                assert draft['files'][0]['id'] == UUID and draft['files'][0]['id'] != FILE and draft['files'][0]['audioPrompt'] is True
+                assert state['upload_owners'] and any(n.get('key') == 'audio-prompt-notice' for n in nodes)
+                reset('forward-ready')
+                nodes, _ = capture('forward-single', forward + [tap(2.6, f'forward-audio-{FILE}')], 4)
+                assert len(state['uploads']) == 1 and state['preview_files'].count(FILE) == 1 and not state['submits']
+                assert any(n.get('key') == f'forward-audio-{FILE}' and 'disabled' in n.get('states', []) for n in nodes)
+                reset('forward-unsupported')
+                nodes, _ = capture('forward-restored-unsupported', [tap(.6, 'thread-0'), tap(1.5, 'send-message')], 3.5, state_name='forward-saved')
+                assert not state['submits'] and not state['uploads']
+                assert not any(n.get('key') == f'forward-audio-{FILE}' for n in nodes)
+                draft = json.loads((saved / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                assert draft['files'][0]['audioPrompt'] is True
+                for delivery in ('send', 'queue'):
+                    reset('forward-ready')
+                    nodes, _ = capture(f'forward-{delivery}', forward + [tap(2.7, f'{delivery}-message')], 5)
+                    assert len(state['submits']) == 1 and state['submits'][0]['delivery'] == delivery
+                    assert state['submits'][0]['files'] == [{'id': UUID, 'name': 'voice.wav', 'audioPrompt': True}]
+                    assert state.get('audio_journal_verified') and len(state['uploads']) == 1
+                for mode in ('forward-error', 'forward-redirect', 'forward-byte-limit', 'forward-oversize', 'forward-empty'):
+                    reset(mode)
+                    nodes, _ = capture(mode, forward, 4)
+                    assert not state['uploads'] and not state['submits'], (mode, len(state['uploads']))
+                    assert not state.get('redirect_followed')
+                    if mode == 'forward-oversize':
+                        assert FILE not in state['preview_files']
+                reset('forward-upload-uncertain')
+                nodes, saved = capture('forward-upload-lost', forward, 4, state_name='forward-lost')
+                assert len(state['uploads']) == 1 and not state['submits']
+                nodes, _ = capture('forward-upload-lost-restart', [tap(.6, 'thread-0')], 3.5, state_name='forward-lost')
+                assert len(state['uploads']) == 1 and state['preview_files'].count(FILE) == 1 and not state['submits']
+                print('PASS: Use as prompt explicitly fetches a bounded published route and newly protected upload, retains single-audio draft intent, requires separate Send/Queue, and never retries uncertain uploads on restart; capability/size/fetch/redirect failures do not submit.')
+                if '--forward-only' in sys.argv:
+                    return
             if '--playback-only' in sys.argv or not any(flag in sys.argv for flag in ('--audio-only', '--html-only', '--calendar-only', '--schedules-only', '--proposals-only', '--plugins-only')):
                 reset('playback-ready')
                 nodes, _ = capture('playback-lazy', [tap(.6, 'thread-0')], 2.5)

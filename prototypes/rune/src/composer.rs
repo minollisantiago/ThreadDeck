@@ -18,9 +18,14 @@ impl File {
         value
     }
 }
+fn uploaded_audio_intent(file: &mut File, existing: &[File], capable: bool) {
+    // Explicit forward/record intent survives capability loss while bytes upload.
+    // Submission will refuse it, not silently turn it into a plain attachment.
+    file.audio_prompt |= capable && crate::audio_prompt::supported(&file.name) && !existing.iter().any(|file| file.audio_prompt);
+}
 #[derive(Default)]
 pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
-enum Upload { Path(PathBuf), Image(rune::ClipboardImage) }
+enum Upload { Path(PathBuf), Image(rune::ClipboardImage), PublishedAudio { path: String, name: String } }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Outgoing {
     // `thread` is the legacy journal field name: numeric thread ID, or a
@@ -112,7 +117,7 @@ impl Composer {
                 // Uploading alone never transcribes or dispatches. Match Electron's
                 // first-audio default only when the published capability is present.
                 match result { Ok(mut file) => {
-                    file.audio_prompt = audio_capable && crate::audio_prompt::supported(&file.name) && !draft.files.iter().any(|file| file.audio_prompt);
+                    uploaded_audio_intent(&mut file, &draft.files, audio_capable);
                     draft.files.push(file);
                 }, Err(e) => self.error = Some(e) }
             }
@@ -261,6 +266,23 @@ pub fn can_attach(s: &State) -> bool {
     !s.demo && !s.replay_mode && s.controls.supports("files") && !s.composer_stale() && !s.composer.uploading && !s.composer.journal_error
         && s.draft_key().is_some_and(|thread| s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
 }
+pub fn can_forward_audio(s: &State, message: &str, file: &client::Attachment) -> bool {
+    can_attach(s) && s.controls.supports("audio-prompt")
+        && crate::audio_prompt::supported(&file.filename)
+        && crate::audio_playback::mime(&file.filename, file.content_type.as_deref()).is_some()
+        && file.size <= 10 * 1024 * 1024
+        && s.draft_key().is_some_and(|key| s.thread.as_deref() == Some(key.as_str()) && !s.composer.blocked(key)
+            && !s.composer.drafts.get(key).is_some_and(|draft| draft.files.iter().any(|file| file.audio_prompt)))
+        && [s.thread.as_deref().unwrap_or(""), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id))
+}
+/// Forwarding stages a newly acknowledged upload with explicit durable intent;
+/// it never reuses a published Discord ID as an upload ID and never sends.
+pub fn forward_audio(s: &mut State, message: &str, file: &client::Attachment) {
+    if !can_forward_audio(s, message, file) { s.composer.error = Some("Reconnect, resolve draft/delivery errors and remove the existing audio prompt before forwarding. Audio must be a supported file up to 10 MiB.".into()); return; }
+    let Some(thread) = s.thread.clone() else { return; };
+    let path = format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}", file.id);
+    stage(s, &thread, vec![Upload::PublishedAudio { path, name: file.filename.clone() }]);
+}
 fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     if uploads.is_empty() { return; }
     if s.composer.uploading { s.composer.error = Some("Files are still uploading. Try again when they finish.".into()); return; }
@@ -271,8 +293,15 @@ fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     s.composer.uploading = true; s.composer.error = None;
     s.composer.uploads.request((s.port, thread.to_owned(), uploads), |(port, thread, uploads)| {
         let files = uploads.into_iter().map(|upload| {
-            let value = crate::upload_refs::upload(|owner| match upload { Upload::Path(path) => client::upload(port, &path, owner), Upload::Image(image) => client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png(), owner) });
-            value.and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            let explicit_audio = matches!(&upload, Upload::PublishedAudio { .. });
+            let value = match upload {
+                Upload::PublishedAudio { path, name } => crate::attachments::download(port, &path, 10 * 1024 * 1024)
+                    .and_then(|bytes| if bytes.is_empty() { Err("Published audio is empty. Download or choose another recording.".into()) }
+                        else { crate::upload_refs::upload(|owner| client::upload_bytes(port, &name, &bytes, owner)) }),
+                Upload::Path(path) => crate::upload_refs::upload(|owner| client::upload(port, &path, owner)),
+                Upload::Image(image) => crate::upload_refs::upload(|owner| client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png(), owner)),
+            };
+            value.and_then(|v| { let mut file: File = serde_json::from_value(v).map_err(|e| e.to_string())?; file.audio_prompt = explicit_audio; Ok(file) })
         }).collect(); (thread, files)
     });
 }
@@ -296,6 +325,14 @@ pub fn restore(s: &mut State, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn explicit_forward_intent_is_not_downgraded_when_capability_disappears() {
+        let mut forwarded = File { id: uuid::Uuid::new_v4().to_string(), name: "voice.wav".into(), available: true, audio_prompt: true };
+        uploaded_audio_intent(&mut forwarded, &[], false); assert!(forwarded.audio_prompt);
+        assert!(crate::audio_prompt::problem("", &[forwarded.clone()], false).is_some());
+        let mut plain = forwarded.clone(); plain.audio_prompt = false;
+        uploaded_audio_intent(&mut plain, &[forwarded], true); assert!(!plain.audio_prompt);
+        uploaded_audio_intent(&mut plain, &[], false); assert!(!plain.audio_prompt);
+    }
     #[test] fn project_submissions_have_exactly_one_real_target_and_old_journals_remain_readable() {
         let mut body = json!({"kind":"prompt"}); set_target(&mut body, "project:1580548865910898688");
         assert_eq!(body["projectId"], "1580548865910898688"); assert!(body.get("threadId").is_none());

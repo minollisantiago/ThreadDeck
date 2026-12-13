@@ -88,7 +88,10 @@ rendering. Keep Electron intact and never add inert buttons for missing workflow
       duration, retry/download errors. Opening another player closes the prior host
       across windows in this process; closing the native preview or Escape releases
       the owned host. No microphone permission or app/backend IPC in the player.
-- [ ] Microphone recording/finalization/preview/upload and published-audio forwarding.
+- [x] Published-audio Use as prompt: capability-gated, explicit bounded download and
+      newly protected upload; never reuse Discord attachment IDs as upload IDs,
+      never transcribe/send until separate Send/Queue, preserve draft intent.
+- [ ] Microphone recording/finalization/preview/upload and failed-upload retry.
 - [x] Safe rendered HTML preview, pinning and detached windows.
 - [ ] Optional expanded-composer Vim mode.
 
@@ -133,3 +136,17 @@ missing-companion and bounded/MIME/error/late-close paths using temporary state 
 synthetic loopback attachment bytes. Neither suite transcribes, uploads or submits.
 Separate-window player placement intentionally differs from Electron's inline UI;
 this is functional progress, not full audio or visual replacement acceptance.
+
+Forwarding uses only the current validated thread/message/attachment route, ignores
+remote attachment URLs, rejects redirects/non-200/empty/over-10-MiB data before an
+upload, and allocates the existing transactional upload-reference guard for its
+new upload. It does not fetch/upload while rendering a card. Unsupported capability,
+stale data, an existing audio prompt, ten files, unresolved delivery or draft conflict
+block the action. Upload completion belongs to the original draft, not whichever
+conversation is subsequently selected. Explicit audio intent survives capability
+loss while uploading; Send/Queue validation then refuses instead of silently
+submitting an ordinary attachment. Unacknowledged uploads retain conservative guards;
+restart never repeats the fetch, upload or prompt. Native `--forward-only` synthetic
+checks cover strict acknowledged upload IDs/metadata, one selected audio, separate
+Send/Queue with durable-before-POST journals, unsupported restart, redirects/errors,
+both reported and actual byte limits, empty data and lost-upload-ack restart.

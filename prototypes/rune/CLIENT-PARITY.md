@@ -34,8 +34,9 @@ drafts/windows as part of a rename.
       network-denying Windows WebView2 companion; inert source remains available.
 - [x] Explicit published-audio playback in a separate local-only Windows WebView2
       companion: lazy load, pause/seek/speed/volume, waveform and error fallback.
-- [ ] Audio recording and published-audio forwarding (capability-gated uploaded-audio
-      transcription intent and durable single-audio prompt controls are implemented).
+- [x] Explicit published-audio forwarding into a newly protected single-audio draft
+      upload; separate Send/Queue, durable transcription intent and capability gates.
+- [ ] Microphone recording, finalization, retained failed-upload retry and preview.
 - [x] Virtualized line-numbered text/file previews with acknowledged Copy preview.
 - [ ] Optional Vim editing in the expanded composer.
 - [ ] Full dark/light, narrow-window, focus/hover/error and motion comparisons.
