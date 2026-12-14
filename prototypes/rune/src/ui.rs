@@ -126,7 +126,7 @@ fn workspace(s: &State) -> El {
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
         .child(if search_active { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
         .child(if search_active { crate::search_workspace::view(s).absolute(0.0, 0.0) } else { el() });
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s))
 }
 
 fn conversation_state(s: &State) -> El {

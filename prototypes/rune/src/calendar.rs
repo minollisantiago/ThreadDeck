@@ -1,12 +1,13 @@
 //! Narrow first-party Calendar client. `read` and `saved` are HTTP POSTs but
 //! never request collection. No invented listing, deletion or capability API.
-use crate::{State, client, session_controls::button};
+use crate::{State, client};
 use chrono::{Datelike, Duration, NaiveDate, Utc};
 use rune::{El, Latest, ScrollSpec, TextEdit, TextStyle, Tx, col, row, text_input};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 #[path = "calendar_presentation.rs"] mod presentation;
+#[path = "calendar_document.rs"] mod document;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,9 +117,13 @@ pub struct Workspace {
     link: Latest<(String, usize, Result<client::Session, String>)>, linking: bool,
     timeline_restore: bool, timeline_width: f32, scrolls: std::collections::BTreeMap<String,std::rc::Rc<std::cell::Cell<[f32;2]>>>,
     validation: Option<(bool,String)>,
+    token_details: bool, coverage_details: bool, source_details: bool,
+    fits: std::collections::HashMap<usize, bool>,
+    repository_selected: Option<(usize, usize)>,
+    settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None } }
+    pub fn new() -> Self { Self { visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -145,7 +150,7 @@ fn read(s: &mut State) {
 pub(crate) fn browse(s: &mut State, r: Request) {
     if s.plugins.calendar_view.busy { return; }
     if let Err(e) = r.validate() { s.plugins.calendar_view.error = Some(e); return; }
-    let w = &mut s.plugins.calendar_view; w.form(&r); w.request = Some(r); w.saved = None; w.report = None; w.raw = None; w.selected = None; w.filter = None; w.refreshing = false; w.evidence = false; w.feedback = None; w.settings = false; read(s);
+    let w = &mut s.plugins.calendar_view; w.form(&r); w.request = Some(r); w.saved = None; w.report = None; w.raw = None; w.selected = None; w.repository_selected = None; w.filter = None; w.refreshing = false; w.evidence = false; w.feedback = None; w.settings = false; read(s);
 }
 fn apply(s: &mut State) {
     let w = &s.plugins.calendar_view;
@@ -207,7 +212,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 pub(crate) fn accept_collection(w: &mut Workspace, out: Loaded, now: f64) {
     w.next_poll=now+1.2; w.refreshing=out.status.refreshing; w.error=out.status.error;
     if w.saved.is_some() { if let Some(r)=&out.status.report {w.form(&r.request);} }
-    if w.report.as_ref().map(|r|&r.id)!=out.status.report.as_ref().map(|r|&r.id) {w.selected=None;w.filter=None;w.feedback=None;w.timeline_restore=true;}
+    if w.report.as_ref().map(|r|&r.id)!=out.status.report.as_ref().map(|r|&r.id) {w.selected=None;w.repository_selected=None;w.filter=None;w.feedback=None;w.timeline_restore=true;w.fits.clear();w.source_details=false;}
     if let Some(r)=&out.status.report {
         let key=serde_json::to_string(&r.request).unwrap();
         if w.scrolls.len()>=32 && !w.scrolls.contains_key(&key) {w.scrolls.pop_first();}
@@ -218,9 +223,9 @@ pub(crate) fn accept_collection(w: &mut Workspace, out: Loaded, now: f64) {
 fn copy(s: &State, value: impl Into<String>) -> El { crate::proposals::copy(s, value) }
 fn field(s: &State, edit: &TextEdit, key: &str, label: &str, get: fn(&mut State) -> &mut TextEdit) -> El {
     let t = s.preferences.theme();let invalid=s.plugins.calendar_view.validation.as_ref().is_some_and(|(saved,_)|*saved==(key=="calendar-saved-id"));
-    let input=text_input(edit, TextStyle::new(12.0, 400.0)).key(key).label(label).invalid(invalid).described_by(if invalid {"calendar-settings-error"} else {"calendar-range-help"}).required(matches!(key,"calendar-from"|"calendar-to"|"calendar-zone")).w_full().padding(6.0).fill(t.row).color(t.text).focus_ring(2.0, 2.0, t.ink).on_edit(get);
+    let input=text_input(edit, presentation::font(12.0)).key(key).label(label).invalid(invalid).described_by(if invalid {"calendar-settings-error"} else {"calendar-range-help"}).required(matches!(key,"calendar-from"|"calendar-to"|"calendar-zone")).w_full().padding(8.0).radius(6.0).border(1.0,t.rule).fill(t.surface).color(t.text).focus_ring(2.0, 2.0, t.ink).on_edit(get);
     let input=if key=="calendar-projects" {input.h(64.0)} else {input.single_line().h(34.0)};
-    col().w_full().gap(4.0).child(copy(s,label)).child(input)
+    col().w_full().gap(5.0).child(presentation::label(s,label,11.0)).child(input)
 }
 fn clock(value: i64, zone: &str) -> String {
     chrono::DateTime::from_timestamp_millis(value).and_then(|d| zone.parse::<chrono_tz::Tz>().ok().map(|z| d.with_timezone(&z).format("%Y-%m-%d %H:%M %Z %:z").to_string())).unwrap_or_else(|| format!("Invalid timestamp: {value}"))
@@ -234,70 +239,11 @@ fn commits(s: &State, values: &[Commit]) -> El {
     let mut out = col().w_full().gap(6.0); for c in values { out = out.child(copy(s, format!("{} · {}\n{}\n{}", c.subject, c.hash, c.files.join("\n"), c.stats.as_ref().map(|d| format!("+{} −{} · {} binary", d.added,d.deleted,d.binary)).unwrap_or_else(|| "Diff statistics unavailable".into())))); } out
 }
 pub fn view(s: &State) -> El {
-    let w = &s.plugins.calendar_view; let t = s.preferences.theme();
-    let mut body = col().key("calendar-body").w_full().grow(1.0).min_h(0.0).padding(20.0).gap(12.0).scroll(ScrollSpec::default()).child(crate::calendar_collection::status(s));
-    if !allowed(s) { body = body.child(copy(s, s.plugins.calendar().and_then(|p| p.reason.clone()).unwrap_or_else(|| "Enable available Calendar in Plugins to explore reports.".into())).role("status")); }
-    else {
-        body = body.child(row().w_full().gap(8.0).wrap()
-            .child(button(s, "calendar-previous", "Previous week", |s, _| shift(s, -7)).disabled(w.busy))
-            .child(button(s, "calendar-next", "Next week", |s, _| shift(s, 7)).disabled(w.busy))
-            .child(button(s, "calendar-this-week", "This week", |s, _| {
-                let zone = s.plugins.calendar_view.report.as_ref().map(|r|r.request.timezone.clone()).or_else(||s.plugins.calendar_view.request.as_ref().map(|r|r.timezone.clone())).unwrap_or_else(||"UTC".into());
-                match Request::week(&zone) { Ok(r) => browse(s, r), Err(e) => s.plugins.calendar_view.error = Some(e) }
-            }).disabled(w.busy))
-            .child(button(s,"calendar-settings","Dates, timezone and saved snapshots…",|s,tx|{s.plugins.calendar_view.settings=true;tx.focus("calendar-from",true);}).disabled(w.busy)))
-            .child(copy(s, if w.busy { "Loading Calendar…" } else if w.refreshing { "Collecting activity in backend; reading status only." } else if w.saved.is_some() { "Saved snapshot · immutable; choose dates or This week to return to browsing." } else { "Cached exploration · no automatic collection" }).key("calendar-status").role("status"));
-        if let Some(r) = &w.report {
-            let d = &r.data;
-            body = body.child(copy(s, format!("{} – {} · {}\nCollected {} · Saved report {}", r.request.from,r.request.to,d.timezone,clock(r.generated_at,&d.timezone),r.id)).key("calendar-report"))
-                .child(button(s, "calendar-copy-link", "Copy exact local snapshot link", |s, tx| { if let Some(r) = &s.plugins.calendar_view.report { let id = r.id.clone(); tx.copy_then(format!("http://127.0.0.1:{}/?calendar-report={}",s.port,r.id), move |s: &mut State,result,_| { if s.plugins.calendar_view.report.as_ref().is_some_and(|r| r.id == id) { match result { Ok(()) => s.plugins.calendar_view.feedback = Some("Report link copied. Opens this exact local snapshot in the existing web client.".into()), Err(e) => s.plugins.calendar_view.error = Some(format!("Could not copy report link: {e}")) } } }); } }));
-            body = body.child(presentation::timeline(s,r));
-            let selected_usage = w.filter.as_ref().and_then(|f| d.projects.iter().find(|p| &p.directory == f)).and_then(|p| p.usage.as_ref()).or_else(|| if w.filter.is_none() { d.usage.as_ref() } else { None });
-            body = body.child(copy(s, usage(selected_usage))).child(copy(s, d.summary.lines.join("\n")));
-            if let Some(feedback) = &w.feedback { body = body.child(copy(s,feedback).key("calendar-feedback").role("status")); }
-            for (i,f) in d.summary.followups.iter().enumerate() { let index = d.blocks.iter().position(|b| b.session == f.id); if let Some(index) = index { body = body.child(button(s, &format!("calendar-followup-{i}"), &f.text, move |s,tx| { s.plugins.calendar_view.selected = Some(index); s.plugins.calendar_view.detail_return = format!("calendar-followup-{i}"); tx.focus("calendar-detail-close",true); })); } else { body = body.child(copy(s,&f.text)); } }
-            body = body.child(copy(s, format!("Coverage and timing\n{}\n{}\nSplit at gaps over 30 minutes; clipped to local dates. Today only includes activity collected so far. Isolated events have unknown duration. Possible Git matches are not confirmed.",d.method,d.notes.join("\n"))).key("calendar-coverage"))
-                .child(button(s,"calendar-evidence-toggle",if w.evidence { "Hide full report evidence" } else { "Inspect full report evidence (repository/daily usage/branches/inventory)" },|s,_| s.plugins.calendar_view.evidence = !s.plugins.calendar_view.evidence).checked(w.evidence));
-            if w.evidence { body = body.child(copy(s,serde_json::to_string_pretty(w.raw.as_ref().unwrap()).unwrap_or_default()).key("calendar-evidence")); }
-            if s.detached || s.preferences.sidebar_hidden {body=body.child(presentation::summary(s,r));}
-        } else if !w.busy { body = body.child(copy(s,"No cached report. Existing WeekTrace commands and scheduled reports remain unchanged.").key("calendar-empty")); }
-    }
-    if let Some(e) = &w.error { body = body.child(copy(s,format!("{e}{}",if w.report.is_some() { " Showing the last collected report." } else { "" })).key("calendar-error").role("alert").color(t.danger)); }
-    let mut view = col().key("calendar-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0,t.rule)
-        .child(row().w_full().padding(12.0).gap(8.0).wrap().child(copy(s,"Calendar · Recorded activity").grow(1.0)).child(button(s,"calendar-collect","Review collecting this range…",crate::calendar_collection::begin).disabled(!crate::calendar_collection::writable(s))).child(button(s,"calendar-read","Read report status",|s,_| read(s)).disabled(w.busy || s.plugins.calendar_collection.dispatching || !allowed(s))).child(button(s,"calendar-close","Back to Plugins",|s,tx| { s.plugins.calendar_view.visible = false; tx.focus("plugin-calendar-open",true); }))).child(body);
-    view = view.child(crate::calendar_collection::review(s));
-    if w.settings {
-        let form=col().key("calendar-settings-form").w_full().max_w(580.0).max_h(720.0).h_frac(0.92).padding(24.0).gap(12.0).fill(t.surface).radius(12.0).scroll(ScrollSpec::default())
-            .child(button(s,"calendar-settings-close","Close Calendar dates and saved reports",|s,_|s.plugins.calendar_view.settings=false))
-            .child(copy(s,"Dates and reporting timezone · 1–7 inclusive days. Default week: Sunday–Saturday. Showing cached ranges never starts collection.").key("calendar-range-help"))
-            .child(if let Some((_,e))=&w.validation {copy(s,e).key("calendar-settings-error").role("alert").color(t.danger)}else{rune::el()})
-            .child(field(s,&w.from,"calendar-from","From (YYYY-MM-DD)",|s|&mut s.plugins.calendar_view.from))
-            .child(field(s,&w.to,"calendar-to","To (inclusive, 1–7 days)",|s|&mut s.plugins.calendar_view.to))
-            .child(field(s,&w.zone,"calendar-zone","Reporting IANA timezone",|s|&mut s.plugins.calendar_view.zone))
-            .child(field(s,&w.projects,"calendar-projects","Reporting project directories, one per line (empty: all)",|s|&mut s.plugins.calendar_view.projects))
-            .child(button(s,"calendar-apply","Show cached range",|s,_|apply(s)).disabled(w.busy))
-            .child(field(s,&w.saved_input,"calendar-saved-id","Saved report UUID or calendar-report link",|s|&mut s.plugins.calendar_view.saved_input))
-            .child(button(s,"calendar-saved-open","Open saved snapshot",|s,_|saved(s)).disabled(w.busy));
-        view=view.child(rune::el().key("calendar-settings-dialog").role("dialog").label("Dates and reporting timezone").absolute(0.0,0.0).w_full().h_full().center().fill(crate::appearance::hex("#000000").alpha(0.65)).focus_return("calendar-settings").modal_tx(true,|s:&mut State,_|s.plugins.calendar_view.settings=false).child(form));
-    }
-    if let Some((r,b,session)) = w.report.as_ref().and_then(|r| w.selected.and_then(|i| r.data.blocks.get(i)).and_then(|b| r.data.sessions.iter().find(|session| session.id == b.session).map(|session| (r,b,session)))) {
-        let mut details = col().w_full().max_w(720.0).max_h(650.0).padding(20.0).gap(12.0).fill(t.surface).scroll(ScrollSpec::default())
-            .child(button(s,"calendar-detail-close","Close activity details",|s,_| s.plugins.calendar_view.selected = None))
-            .child(button(s,"calendar-open-session","Open verified recorded conversation",|s,_| open_session(s)).disabled(w.linking || session.thread.is_none()))
-            .child(copy(s,format!("{} · {}\n{} – {}\n{} minutes (zero: duration unknown)\n{} · {}\n{}\nFirst recorded request\n{}\nRecorded outcome\n{}\nSource: {}\nSession: {} · Collected {}",session.title,session.project,clock(b.start,&r.data.timezone),clock(b.end,&r.data.timezone),b.duration,session.status,session.models.join(", "),usage(b.usage.as_ref()),session.prompt,session.outcome,session.directory,session.id,clock(r.generated_at,&r.data.timezone))).key("calendar-detail-evidence"))
-            .child(copy(s,"Confirmed commits")).child(commits(s,&session.commits)).child(copy(s,"No linked commits does not imply unfinished work. Possible repository/time-only matches (not confirmed):")).child(commits(s,&session.possible));
-        details = details.child(copy(s,format!("{}h estimated total session activity · {}",session.estimated_hours,usage(session.usage.as_ref()))));
-        if let Some(thread)=session.thread.as_ref().filter(|id|crate::identity::valid_id(id)) {if crate::identity::valid_id(&session.guild) {
-            let url=format!("https://discord.com/channels/{}/{thread}",session.guild);
-            details=details.child(button(s,"calendar-original-discord","Open original recorded Discord thread in browser",move|s,tx|{if let Err(e)=tx.open_url_then(&url,|s:&mut State,result,_|{if let Err(e)=result{s.plugins.calendar_view.error=Some(format!("Could not open original Discord thread: {e}"));}}){s.plugins.calendar_view.error=Some(format!("Could not open original Discord thread: {e}"));}}));
-        }}
-        if let Some(e) = &w.error { details = details.child(copy(s,e).key("calendar-detail-error").role("alert")); }
-        view = view.child(rune::el().key("calendar-detail").role("dialog").label("Recorded activity details").absolute(0.0,0.0).w_full().h_full().center().fill(crate::appearance::hex("#000000").alpha(0.65)).focus_return(w.detail_return.clone()).modal_tx(true,|s: &mut State,_| s.plugins.calendar_view.selected = None).child(details));
-    }
-    view
+    document::view(s)
 }
+pub fn overlays(s: &State) -> El { document::overlays(s) }
 pub fn sidebar(s: &State) -> El {
-    let t=s.preferences.theme();let mut out=col().key("calendar-sidebar").w(430.0).h_full().padding(16.0).gap(12.0).fill(t.surface).radius(14.0).border(1.0,t.rule).scroll(ScrollSpec::default());
+    let t=s.preferences.theme();let mut out=col().key("calendar-sidebar").w(430.0).h_full().px(19.0).py(23.0).fill(t.surface).radius(14.0).border(1.0,t.rule).scroll(ScrollSpec::default());
     if allowed(s) {if let Some(r)=&s.plugins.calendar_view.report {out=out.child(presentation::summary(s,r));}else{out=out.child(copy(s,"Activity report · The summary will appear when a report is available."));}}else{out=out.child(copy(s,"Calendar is disabled or unavailable. Inspect Plugins for its setup reason."));}out
 }
 
@@ -344,11 +290,11 @@ pub fn sidebar(s: &State) -> El {
             let mut s=crate::initial(); s.demo=true; s.plugins.visible=true;
             s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
             let out=decode(fixture(),&request(),None).unwrap(); let w=&mut s.plugins.calendar_view;
-            w.visible=true; w.form(&request()); w.request=Some(request()); w.report=out.status.report; w.raw=Some(out.raw); w.selected=Some(0);
+            w.visible=true; w.form(&request()); w.request=Some(request()); w.report=out.status.report; w.raw=Some(out.raw); w.selected=Some(0); w.source_details=true;
             if light { s.preferences.mode=crate::appearance::Mode::Light; }
-            let mut rt=rune::Runtime::new(s,|s,_| view(s),(1080.0,800.0),rune::Env::new(!light,1.0));
+            let mut rt=rune::Runtime::new(s,|s,_| rune::el().w_full().h_full().child(view(s)).child(overlays(s)),(1080.0,800.0),rune::Env::new(!light,1.0));
             for _ in 0..3 {rt.frame(0.016);}
-            for key in ["calendar-workspace","calendar-report","calendar-timeline","calendar-day-0","calendar-block-0","calendar-coverage","calendar-detail","calendar-detail-close","calendar-detail-evidence","calendar-original-discord"] { assert!(rt.find(key).is_some(),"{key}"); }
+            for key in ["calendar-workspace","calendar-toolbar","calendar-status","calendar-timeline","calendar-day-0","calendar-block-0","calendar-detail","calendar-detail-close","calendar-detail-evidence","calendar-detail-source","calendar-original-discord"] { assert!(rt.find(key).is_some(),"{key}"); }
             assert!(rt.state.composer.outgoing.is_empty());
         }
     }
@@ -370,15 +316,40 @@ pub fn sidebar(s: &State) -> El {
         assert!(clock(report.data.blocks[0].start,&r.timezone).contains("-04:00"));assert!(clock(report.data.blocks[0].end,&r.timezone).contains("-05:00"));
         for (path,value) in [("/report/data/blocks/0/start",json!(stamp("2026-10-31T01:30:00-04:00"))),("/report/data/blocks/0/lane",json!(0.5)),("/report/data/repositoryActivity/0/days/0/commits",json!(-1)),("/report/data/inventory/0/sessions",json!(-1))] {let mut bad=raw.clone();*bad.pointer_mut(path).unwrap()=value;assert!(decode(bad,&r,None).is_err(),"{path}");}
     }
-    #[test] fn structured_summary_and_hidden_sidebar_fallback_render_unavailable_evidence() {
+    #[test] fn structured_summary_preserves_unavailable_evidence_without_hidden_sidebar_duplication() {
         for hidden in [false,true] {
             let mut s=crate::initial();s.demo=true;s.plugins.visible=true;s.preferences.sidebar_hidden=hidden;
             s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
-            s.plugins.calendar_view.visible=true;accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);
+            s.plugins.calendar_view.visible=true;accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);s.plugins.calendar_view.coverage_details=true;
             let mut rt=rune::Runtime::new(s,|s,_|if s.preferences.sidebar_hidden{view(s)}else{sidebar(s)},(1080.0,800.0),rune::Env::new(true,1.0));
             for _ in 0..3{rt.frame(0.016);}
-            for key in ["calendar-summary","calendar-summary-all","calendar-repository-table","calendar-repository-0-0","calendar-summary-session-0"] {assert!(rt.find(key).is_some(),"{key}");}
+            if hidden {assert!(rt.find("calendar-timeline").is_some());assert!(rt.find("calendar-summary").is_none());}
+            else {for key in ["calendar-summary","calendar-repository-table","calendar-repository-0-0","calendar-summary-session-0","calendar-coverage"] {assert!(rt.find(key).is_some(),"{key}");}}
             assert!(rt.state.composer.outgoing.is_empty());
         }
+    }
+    #[test] fn calendar_toolbar_and_timeline_follow_source_geometry() {
+        let mut s=crate::initial();s.demo=true;s.plugins.visible=true;
+        s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
+        s.plugins.calendar_view.visible=true;s.plugins.calendar_view.request=Some(request());accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);
+        let mut rt=rune::Runtime::new(s,|s,_|view(s),(896.0,878.0),rune::Env::new(true,1.0));for _ in 0..60{rt.frame(0.016);}
+        assert_eq!(rt.presented("calendar-toolbar").unwrap().0[3],52.0);
+        assert_eq!(rt.presented("calendar-day-heading-0").unwrap().0[3],54.0);
+        assert_eq!(rt.presented("calendar-timeline").unwrap().0[3],770.0);
+        assert_eq!(rt.presented("calendar-day-0").unwrap().0[2],846.0,"viewport {:?}, measured {}",rt.presented("calendar-days"),rt.state.plugins.calendar_view.timeline_width);
+        assert_eq!(rt.presented("calendar-block-0").unwrap().0[3],52.0);
+        assert!(rt.state.composer.outgoing.is_empty());assert!(!rt.state.plugins.calendar_collection.dispatching);
+    }
+    #[test] fn summary_heatmap_keeps_unavailable_distinct_from_zero_and_full_report_charts() {
+        let mut s=crate::initial();s.demo=true;s.plugins.visible=true;
+        s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
+        accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);
+        let mut rt=rune::Runtime::new(s,|s,_|sidebar(s),(430.0,878.0),rune::Env::new(true,1.0));rt.frame(0.0);
+        assert_eq!(rt.presented("calendar-total").unwrap().0[1],53.25);
+        let elements=rt.elements();let cell=elements.iter().find(|e|e.key.as_deref()==Some("calendar-repository-0-0")).unwrap();
+        assert_eq!(cell.fill,rt.state.preferences.theme().row);assert!(cell.label.as_deref().is_some_and(|label|label.contains("unavailable (not zero)")));
+        assert!(elements.iter().any(|e|e.text.as_deref()==Some("—")));
+        assert!(rt.find("calendar-activity-bar-0").is_some());assert!(rt.find("calendar-token-bar-0").is_some());
+        assert!(!rt.state.plugins.calendar_collection.dispatching);
     }
 }

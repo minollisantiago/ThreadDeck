@@ -33,6 +33,7 @@ impl Shell {
         icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert");
         icon!("CalendarDays");
         icon!("FileCode2"); icon!("ShieldCheck"); icon!("ArrowUpRight"); icon!("MessageSquare");
+        icon!("CalendarRange"); icon!("ChevronLeft"); icon!("SlidersHorizontal");
         self.cache = Some(cache);
     }
 }
@@ -141,7 +142,8 @@ pub fn rail(s: &State) -> El {
             .child(crate::catch_up::trigger(s))
             .child(icon_button(s, "rail-schedules", "Schedules", "CalendarDays", s.schedules.visible, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
             .child(icon_button(s, "rail-proposals", "Proposals", "Lightbulb", s.proposals.visible, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx); }))
-            .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); })))
+            .child(if crate::calendar::allowed(s) { icon_button(s, "rail-calendar", "Calendar", "CalendarRange", s.plugins.visible && s.plugins.calendar_view.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }) } else { el() })
+            .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible && !s.plugins.calendar_view.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); })))
         .child(el().grow(1.0))
         .child(col().gap(14.0).items_center()
             .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },

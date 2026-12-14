@@ -96,7 +96,9 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     }
     if now >= s.plugins.next_check && !s.plugins.busy && s.plugins.review.is_none() {
         let j = s.plugins.journal.clone(); s.plugins.busy = true;
-        s.plugins.worker.request((s.port, j, s.plugins.visible), |(port, j, visible)| read(port, &j, visible));
+        // Discover enabled first-party navigation once via settings GET only.
+        // Listing never loads the plugin runtime or starts Calendar collection.
+        s.plugins.worker.request((s.port, j, s.plugins.visible || s.plugins.data.is_none()), |(port, j, visible)| read(port, &j, visible));
     }
     changed
 }
