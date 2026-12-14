@@ -34,6 +34,7 @@ mod project_create;
 mod schedules;
 mod schedule_ui;
 mod proposals;
+mod proposal_ui;
 mod operation_journal;
 mod schedule_operations;
 mod schedule_editor;

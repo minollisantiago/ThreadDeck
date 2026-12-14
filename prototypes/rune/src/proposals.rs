@@ -1,5 +1,5 @@
 //! Published proposal evidence. Reading never launches or changes decisions.
-use crate::{State, client, session_controls::button};
+use crate::{State, client};
 use rune::{El, Latest, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 use serde::Deserialize;
 
@@ -58,18 +58,19 @@ pub struct Workspace {
     pub visible: bool, pub data: Option<Inventory>, pub worker: Latest<Result<Inventory, String>>,
     pub selected: Option<String>, pub error: Option<String>, pub busy: bool,
     pub fresh: Option<std::time::Instant>, next_refresh: f64, query: TextEdit,
-    filter: &'static str, collapsed: std::collections::HashSet<String>,
+    pub(super) filter: &'static str, collapsed: std::collections::HashSet<String>,
+    pub(super) note: TextEdit, pub(super) details: bool,
     pub actions: crate::proposal_actions::Actions,
     pub link_error: Option<String>,
-    link: Latest<Result<client::Session, String>>, linking: bool,
+    link: Latest<Result<client::Session, String>>, pub(super) linking: bool,
     pub delivery: crate::proposal_delivery::Delivery,
     pub resolution: crate::proposal_resolution::Resolution,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
+    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), note: TextEdit::new(""), details: false, actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
 }
 pub fn accept(s: &mut State, data: Inventory) {
-    if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); }
+    if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); s.proposals.note.clear(); s.proposals.details = false; }
     s.proposals.data = Some(data); s.proposals.error = None; s.proposals.fresh = Some(std::time::Instant::now());
 }
 fn confirmed_session(snapshot: client::Snapshot, project: &str, session: &Session, wall: u64) -> Result<client::Session, String> {
@@ -81,7 +82,7 @@ fn confirmed_session(snapshot: client::Snapshot, project: &str, session: &Sessio
     let found = sessions.next().ok_or("Linked session/thread is not yet confirmed in fresh inventory. Refresh and inspect Discord; no conversation was synthesized.")?;
     if sessions.next().is_some() { return Err("Linked session is ambiguous in fresh inventory".into()); } Ok(found)
 }
-fn open_session(s: &mut State) {
+pub(super) fn open_session(s: &mut State) {
     if s.demo || s.proposals.linking || !s.chat_header.connected() { return; }
     let Some(p) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == s.proposals.selected.as_ref())) else { return; };
     let Some(session) = p.session.clone() else { return; }; let project = p.project_id.clone();
@@ -113,6 +114,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.proposals.busy = false; s.proposals.next_refresh = now + 15.0; changed = true;
         match result {
             Ok(data) => {
+                if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { tx.scroll_to_y("proposals-document", 0.0); }
                 accept(s, data);
             }
             Err(e) => s.proposals.error = Some(e),
@@ -130,28 +132,13 @@ fn matches(s: &State, p: &Proposal) -> bool {
     let project = s.projects.iter().find(|project| project.id == p.project_id).map_or(p.project_id.as_str(), |project| project.name.as_str());
     format!("{} {} {project}", p.title, p.summary).to_lowercase().contains(&s.proposals.query.text.trim().to_lowercase())
 }
-fn evidence(s: &State, index: usize, e: &Evidence) -> El {
-    let reference = copy(s, &e.reference);
-    let reference = if let Some(url) = crate::rich_text::safe_link(&e.reference).filter(|_| !e.reference.chars().any(char::is_control)) {
-        // No fetch, embedded browser, shell command or custom protocol. Only an
-        // explicit keyboard/pointer activation may open the validated HTTP URL.
-        let target = url.to_string();
-        rune::el().key(format!("proposal-evidence-link-{index}")).role("link").label(format!("Open {} in browser: {}", e.label, e.reference))
-            .focusable(true).focus_ring(2.0, 2.0, s.preferences.theme().ink).w_full().padding(4.0)
-            .child(reference.color(s.preferences.theme().ink))
-            .on_press(move |s: &mut State, tx: &mut Tx| {
-                s.proposals.link_error = None;
-                if let Err(error) = tx.open_url_then(&target, |s: &mut State, result, _| {
-                    if let Err(error) = result { s.proposals.link_error = Some(format!("Could not open evidence link: {error}")); }
-                }) { s.proposals.link_error = Some(format!("Could not open evidence link: {error}")); }
-            })
-    } else { reference };
-    col().key(format!("proposal-evidence-{index}")).w_full().gap(4.0).child(copy(s, &e.label)).child(reference)
-}
 fn sidebar_font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
-fn select_filter(s: &mut State, filter: &'static str) {
+pub(super) fn select_filter(s: &mut State, filter: &'static str, tx: &mut Tx) {
     s.proposals.filter = filter;
-    if let Some(p) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| (filter == "all" || p.status == filter) && matches(s, p))) { s.proposals.selected = Some(p.id.clone()); }
+    if let Some(id) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| (filter == "all" || p.status == filter) && matches(s, p))).map(|p| p.id.clone()) { select(s, &id, tx); }
+}
+fn select(s: &mut State, id: &str, tx: &mut Tx) {
+    if s.proposals.selected.as_deref() != Some(id) { s.proposals.selected = Some(id.into()); s.proposals.note.clear(); s.proposals.details = false; tx.scroll_to_y("proposals-document", 0.0); }
 }
 pub fn input_key(_: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if !event.mods.cmd && !event.mods.alt && !event.mods.shift && matches!(&event.key, rune::Key::Text(value) if value == "/") {
@@ -166,9 +153,9 @@ fn filter_tab(s: &State, key: &'static str, label: &str) -> El {
     if active { copy = copy.child(el().key("proposal-filter-underline").absolute(0.0, 23.6).w_full().h(2.0).fill(t.accent)); }
     el().key(format!("proposal-filter-{key}")).role("button").label(label).checked(active).focusable(true)
         .h(40.0).px(5.0).pb(2.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(copy)
-        .on_press(move |s: &mut State| select_filter(s, key))
+        .on_press(move |s: &mut State, tx: &mut Tx| select_filter(s, key, tx))
 }
-fn badge_colors(s: &State, status: &str) -> (rune::Color, rune::Color) {
+pub(super) fn badge_colors(s: &State, status: &str) -> (rune::Color, rune::Color) {
     let t = s.preferences.theme();
     let (ink, base) = match status {
         "inbox" => (t.ink, t.accent), "progress" | "done" => (t.working, t.working),
@@ -199,7 +186,7 @@ fn proposal_row(s: &State, p: &Proposal, last: bool) -> El {
                 .color(if selected && light { t.text } else { crate::appearance::mix(t.muted, t.ground, 0.86) }).group_color(t.text).w_full().truncate()))
             .child(badge)
             .child(el().absolute(0.0, 13.0).size(3.0, 20.0).radius(2.0).fill(if selected { if light { cards.selection_ink } else { t.accent } } else { rune::Color::TRANSPARENT }).a11y_hidden())
-            .on_press(move |s: &mut State| s.proposals.selected = Some(id.clone())))
+            .on_press(move |s: &mut State, tx: &mut Tx| select(s, &id, tx)))
 }
 pub fn sidebar(s: &State) -> El {
     let w = &s.proposals; let t = s.preferences.theme();
@@ -250,7 +237,7 @@ pub fn sidebar(s: &State) -> El {
                 .child(text("Try another search or filter.").font(sidebar_font(13.0)).color(t.muted).wrap())
                 .child(el().key("proposal-back-to-inbox").role("button").label("Back to inbox").focusable(true).h(36.0).px(14.0).center().radius(8.0).fill(t.ink).focus_ring(2.0, 2.0, t.ink)
                     .child(text("Back to inbox").font(sidebar_font(12.0)).color(t.ground))
-                    .on_press(|s: &mut State, tx: &mut Tx| { s.proposals.query.clear(); select_filter(s, "inbox"); tx.focus("proposal-search", true); }))
+                    .on_press(|s: &mut State, tx: &mut Tx| { s.proposals.query.clear(); select_filter(s, "inbox", tx); tx.focus("proposal-search", true); }))
         } else {
             text(if w.busy && w.data.is_none() { "Loading proposals…" } else if w.data.is_none() { "Proposals unavailable. Connect and refresh." } else { "No proposals in this inbox." })
                 .key("proposal-sidebar-empty").role("status").font(sidebar_font(13.0)).color(t.subtle).w_full().px(25.0).py(16.0).wrap()
@@ -294,53 +281,7 @@ pub fn sidebar(s: &State) -> El {
                 .font(sidebar_font(9.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap()))
 }
 pub fn view(s: &State) -> El {
-    let w = &s.proposals; let t = s.preferences.theme();
-    let mut body = col().key("proposals-document").w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default());
-    if w.resolution.visible() { body = body.child(crate::proposal_resolution::view(s)); }
-    body = body.child(crate::proposal_actions::status(s));
-    if let Some(error) = &w.link_error { body = body.child(copy(s, error).key("proposal-link-error").role("alert").color(t.danger)); }
-    if let Some(error) = &w.delivery.error { body = body.child(copy(s, error).key("proposal-delivery-error").role("alert").color(t.danger)); }
-    if !s.chat_header.connected() { body = body.child(copy(s, "Connect the local bridge to load proposals. Displayed evidence may be stale.").role("status")); }
-    if let Some(error) = &w.error { body = body.child(copy(s, format!("Proposals unavailable: {error}. Displayed inventory may be stale; refresh before deciding.")).key("proposals-error").role("alert").color(t.danger)); }
-    if let Some(p) = w.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == w.selected.as_ref())) {
-        let project = s.projects.iter().find(|project| project.id == p.project_id);
-        if p.pending() { body = body.child(button(s, "proposal-check-delivery", "Check delivery status (never relaunch)", |s, _| crate::proposal_delivery::check(s)).disabled(w.delivery.busy || w.actions.busy || !s.chat_header.connected())); }
-        if crate::proposal_resolution::eligible(p) { body = body.child(button(s, "proposal-resolve", "Review resolving backend delivery guard…", |s, _| crate::proposal_resolution::begin(s)).disabled(!crate::proposal_actions::writable(s) || w.actions.busy || project.is_none())); }
-        body = body.child(copy(s, format!("PROPOSAL · {} · Reviewed {}", p.status, date(p.reviewed_at))))
-            .child(copy(s, &p.title).key("proposal-title").font(TextStyle::new(20.0, 500.0)))
-            .child(copy(s, &p.summary).key("proposal-summary"))
-            .child(copy(s, format!("Project: {}\nKind: {} · Effort: {}", project.map_or(p.project_id.as_str(), |p| p.name.as_str()), p.kind, p.effort)));
-        if project.is_none() { body = body.child(copy(s, "This project is not in connected inventory. Session launch must remain disabled.").role("alert")); }
-        if p.status == "snoozed" { body = body.child(copy(s, format!("Snoozed until {}. Returns to inbox automatically.", p.snoozed_until.map_or("Time unavailable".into(), date))).key("proposal-snooze")); }
-        if p.status == "done" { body = body.child(copy(s, "Marked done by you, not inferred from agent activity.")); }
-        if !p.decision_reason.is_empty() { body = body.child(copy(s, format!("Decision note: {}", p.decision_reason)).key("proposal-decision")); }
-        body = body.child(copy(s, "Why consider this?").font(TextStyle::new(14.0, 500.0))).child(copy(s, &p.rationale).key("proposal-rationale"))
-            .child(copy(s, "Evidence and starting points").font(TextStyle::new(14.0, 500.0)));
-        for (i, item) in p.evidence.iter().enumerate() { body = body.child(evidence(s, i, item)); }
-        body = body.child(copy(s, if p.kind == "idea" { "A product exploration, not a validated requirement." } else { "Verify the cited evidence before changing code; an opportunity is not necessarily a confirmed defect." }).color(t.subtle))
-            .child(copy(s, "Starting / submitted prompt").font(TextStyle::new(14.0, 500.0)))
-            .child(copy(s, p.launch.as_ref().filter(|l| l.resolved_at.is_none()).map_or(p.prompt.as_str(), |l| l.prompt.as_str())).key("proposal-instruction"));
-        if let Some(l) = &p.launch {
-            body = body.child(copy(s, format!("Launch {} · {} · {}\nCreated {} · Resolved: {}\nReceipt updated {} · {} published messages", l.id, l.approach, l.receipt.state, date(l.created_at), l.resolved_at.map_or("Not resolved".into(), date), date(l.receipt.updated_at), l.receipt.message_ids.len())).key("proposal-delivery"));
-            if let Some(error) = &l.receipt.error { body = body.child(copy(s, error).role("alert").color(t.danger)); }
-            if p.pending() { body = body.child(copy(s, "Delivery is guarded. Do not start duplicate work. Inspect Discord and reconcile before resolving uncertainty.").role("status")); }
-        }
-        if let Some(session) = &p.session { body = body.child(copy(s, format!("Linked session: {}\nThread: {}\nContinue this conversation instead of starting duplicate work.", session.id, session.thread_id)).key("proposal-session"))
-            .child(button(s, "proposal-open-session", "Open verified linked session", |s, _| open_session(s)).disabled(w.linking || !s.chat_header.connected() || project.is_none())); }
-        let disabled = !crate::proposal_actions::writable(s) || w.actions.locked() || p.pending() || project.is_none();
-        let mut actions = row().w_full().gap(8.0).wrap();
-        if p.status == "inbox" && p.session.is_none() { actions = actions.child(button(s, "proposal-start-session", "Review starting session…", |s, tx| crate::proposal_launch::begin(s, tx)).disabled(disabled)); }
-        for (status, label) in if p.status == "inbox" { vec![("snoozed", "Snooze for 24 hours…"), ("dismissed", "Dismiss proposal…")] } else if p.status == "progress" { vec![("done", "Mark done…")] } else { vec![("inbox", "Return to inbox…")] } {
-            actions = actions.child(button(s, &format!("proposal-decide-{status}"), label, move |s, tx| crate::proposal_actions::begin(s, status, tx)).disabled(disabled));
-        }
-        body = body.child(actions);
-        body = body.child(copy(s, format!("Created {} · Updated {}\nProposal {} · revision {}", date(p.created_at), date(p.updated_at), p.id, p.revision)).color(t.subtle));
-    } else { body = body.child(copy(s, "Select a proposal to review its full evidence and starting prompt. Reading never starts an agent.").role("status")); }
-    col().key("proposals-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0, t.rule)
-        .child(row().w_full().padding(16.0).gap(8.0).wrap().child(copy(s, "Project proposals").font(TextStyle::new(16.0, 500.0)).grow(1.0))
-            .child(button(s, "proposals-refresh", "Refresh proposals", |s, _| refresh(s)).disabled(w.busy || !s.chat_header.connected()))
-            .child(button(s, "proposals-close", "Return to conversation", |s, tx| { s.proposals.visible = false; crate::reading::restore(s, tx); })))
-        .child(body)
+    crate::proposal_ui::view(s)
 }
 
 #[cfg(test)] pub(crate) mod tests {

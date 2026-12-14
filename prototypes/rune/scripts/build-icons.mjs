@@ -9,7 +9,7 @@ await mkdir(target, { recursive: true })
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage({ viewport: { width: 64, height: 64 }, deviceScaleFactor: 1 })
 const requested = process.argv.slice(2)
-const sidebarIcons = ['Plus', 'FolderPlus', 'ChevronsDownUp', 'ChevronsUpDown', 'CheckCheck', 'Group', 'CircleAlert', 'CalendarDays']
+const sidebarIcons = ['Plus', 'FolderPlus', 'ChevronsDownUp', 'ChevronsUpDown', 'CheckCheck', 'Group', 'CircleAlert', 'CalendarDays', 'FileCode2', 'ShieldCheck', 'ArrowUpRight', 'MessageSquare']
 for (const name of requested.length ? requested : ['PanelLeft', 'MessagesSquare', 'Search', 'SearchCode', 'Sun', 'Moon', 'Settings', 'UserRound', 'RefreshCw', 'ChevronDown', 'ChevronRight', 'Hash', 'Ellipsis', 'X', 'Keyboard', 'ExternalLink', 'Link', 'Check', 'Copy', 'Paperclip', 'ArrowUp', 'ListPlus', 'Expand', 'Minimize2', 'Newspaper', 'Pin', 'AppWindow', 'ArrowLeft', 'ArrowRight', 'Folder', 'Pencil', 'Clock3', 'Lightbulb', 'Puzzle', 'Mic', 'Play', 'Trash2']) {
   const svg = renderToStaticMarkup(React.createElement(lucide[name], { size: 64, color: 'white', strokeWidth: sidebarIcons.includes(name) ? 2 : 1.8 }))
   await page.setContent(`<style>html,body{margin:0;background:transparent}svg{display:block}</style>${svg}`)

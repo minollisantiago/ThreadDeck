@@ -32,6 +32,7 @@ impl Shell {
         icon!("Mic"); icon!("Play"); icon!("Trash2");
         icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert");
         icon!("CalendarDays");
+        icon!("FileCode2"); icon!("ShieldCheck"); icon!("ArrowUpRight"); icon!("MessageSquare");
         self.cache = Some(cache);
     }
 }

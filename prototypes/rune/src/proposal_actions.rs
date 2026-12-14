@@ -103,6 +103,13 @@ pub fn begin(s: &mut State, status: &'static str, tx: &mut Tx) {
     s.proposals.actions.editor = Some(Editor { reason: TextEdit::new(&p.decision_reason), original: p, status, submitted: false, operation_id: None, discard: false, error: None });
     tx.focus("proposal-edit-reason", true);
 }
+/// Seed the existing reviewed editor; never submit from the document itself.
+pub(super) fn begin_with_note(s: &mut State, status: &'static str, tx: &mut Tx) {
+    let note = s.proposals.note.text.clone();
+    let had_editor = s.proposals.actions.editor.is_some();
+    begin(s, status, tx);
+    if !had_editor && !note.is_empty() && let Some(editor) = &mut s.proposals.actions.editor { editor.reason = TextEdit::new(note); }
+}
 fn save(s: &mut State) {
     if !writable(s) || s.proposals.actions.locked() { return; }
     let Some(e) = &s.proposals.actions.editor else { return; }; if e.submitted { return; }
