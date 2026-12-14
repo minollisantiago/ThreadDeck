@@ -168,9 +168,11 @@ fn action(s: &State, key: String, label: &str, callback: impl Fn(&mut State, &mu
 }
 pub fn trigger(s: &State) -> El {
     let t = s.preferences.theme(); let count = unseen(s);
-    let mut button = el().key("catch-up-trigger").role("button").label(format!("Catch Up · {count} new threads to review")).help("Catch Up").focusable(true).size(36.0, 36.0).center().radius(8.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
-        .fill(if s.catch_up.visible { crate::appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }).child(shell::icon(s, "Newspaper", 20.0, if s.catch_up.visible { t.ink } else { t.muted }));
-    if count > 0 { button = button.child(el().absolute(-7.0, -7.0).min_w(17.0).h(17.0).px(4.0).radius(9.0).fill(t.accent).center().child(text(count.min(99).to_string()).font(TextStyle::new(9.0, 700.0)).color(t.ground)).a11y_hidden()); }
+    let label = if count == 0 { "Review summary".into() } else { format!("Review summary ({count} unseen {})", if count == 1 {"thread"} else {"threads"}) };
+    let motion=rune::Curve::tween(0.15,rune::Easing::cubic(0.4,0.0,0.2,1.0));
+    let mut button = el().key("catch-up-trigger").role("button").label(&label).help(label).help_side(rune::Side::Right).help_delay(0.35).focusable(true).size(36.0, 36.0).min_h(36.0).center().radius(8.0).hover_fill(t.row).focus_fill(t.row).hover_group().hover_motion(motion,motion).focus_ring(2.0, 2.0, t.accent)
+        .fill(if s.catch_up.visible { crate::appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }).child(crate::workspace_rail::symbol("Newspaper", if s.catch_up.visible { t.ink } else { t.muted },true).group_color(t.text));
+    if count > 0 { button = button.child(el().absolute(-7.0, -7.0).min_w(17.0).h(17.0).px(4.0).radius(9.0).fill(t.accent).outline(2.0,0.0,t.surface).center().child(text(if count>99 {"99+".into()} else {count.to_string()}).font(TextStyle::new(9.0, 700.0)).color(t.ground)).a11y_hidden()); }
     button.on_press(open)
 }
 pub fn tabs(s: &State) -> El {

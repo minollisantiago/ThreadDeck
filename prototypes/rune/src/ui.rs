@@ -11,10 +11,11 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let body = workspace(s);
+    crate::workspace_rail::configure_help(s, cx);
+    let body = workspace(s, cx.window_size());
     if crate::window_chrome::enabled() { crate::window_chrome::frame(s, cx, body) } else { body }
 }
-fn workspace(s: &State) -> El {
+fn workspace(s: &State, window_size: (f32, f32)) -> El {
     if let Some(startup) = crate::startup::view(s) { return startup; }
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };
@@ -115,7 +116,7 @@ fn workspace(s: &State) -> El {
     if hidden { browser = browser.inert().a11y_hidden(); }
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);
     let mut workspace = row().w_full().h_full().padding(12.0).fill(t.ground);
-    if !s.detached { workspace = workspace.child(crate::shell::rail(s)).child(el().w(12.0)).child(sidebar); }
+    if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
     let pane = if s.plugins.visible { crate::plugins::view(s) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
@@ -126,7 +127,7 @@ fn workspace(s: &State) -> El {
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
         .child(if search_active { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
         .child(if search_active { crate::search_workspace::view(s).absolute(0.0, 0.0) } else { el() });
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
 }
 
 fn conversation_state(s: &State) -> El {
@@ -294,8 +295,8 @@ mod sidebar_motion_tests {
     #[test]
     fn opening_main_body_search_does_not_expand_the_sidebar() {
         let mut rt = runtime(true, false);
-        let (x, y) = rt.find("rail-search").unwrap();
-        rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(0.0);
+        rt.on_key = Some(crate::shell::input_key);
+        rt.key(rune::KeyEvent {key:rune::Key::Command('k'),mods:rune::Mods {cmd:true,..Default::default()}});rt.frame(0.0);
         assert!(width(&rt).abs() < 0.1);
         assert!(rt.state.finder.active);
         assert!(rt.find("search-workspace").is_some());

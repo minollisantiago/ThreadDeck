@@ -53,6 +53,7 @@ mod desktop;
 mod compose_ui;
 mod vim_editor;
 mod shell;
+mod workspace_rail;
 mod composer;
 mod navigation;
 mod route_history;

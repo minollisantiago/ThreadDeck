@@ -1,5 +1,5 @@
 //! Native version of the rounded Electron rail, grouped thread browser and dock menus.
-use crate::{State, appearance::{self, Dark, Filter, Light, Mode, Palette, Theme}, finder, history_search, identity, open_thread};
+use crate::{State, appearance::{self, Dark, Filter, Light, Mode, Palette, Theme}, finder, identity, open_thread};
 use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, el, row, text, text_input};
 use std::{collections::HashMap, sync::Arc};
 
@@ -7,9 +7,10 @@ use std::{collections::HashMap, sync::Arc};
 pub enum Popup { Interface, Profile, Threads, Shortcuts, Desktop, Storage }
 pub struct Shell {
     pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, cache: Option<ImageCache>,
+    pub rail: crate::workspace_rail::Rail,
 }
 impl Shell {
-    pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None } }
+    pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None, rail: Default::default() } }
     pub fn load_icons(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         let cache = ImageCache::new(waker);
         macro_rules! icon { ($name:literal) => { self.icons.insert($name, cache.load(include_bytes!(concat!("../assets/icons/", $name, ".png")) as &[u8])); }; }
@@ -57,7 +58,7 @@ fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
         .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
         .hover_fill(t.row).focus_ring(2.0, 2.0, t.ink).child(icon(s, name, 20.0, if selected { t.ink } else { t.muted })).on_press(callback)
 }
-fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
+pub(crate) fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
     s.shell.popup = (s.shell.popup != Some(popup)).then_some(popup);
     if s.shell.popup.is_some() { tx.focus(if popup == Popup::Threads { "group-project" } else { "popup-close" }, true); }
 }
@@ -67,7 +68,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
-    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() { return false; }
+    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
     // The full-width search owns keyboard routing while it covers the document.
     // Never let Ctrl+Enter reach the hidden conversation composer.
     if s.finder.active {
@@ -116,44 +117,7 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     }
     finder::input_key(s, event, tx)
 }
-pub fn rail(s: &State) -> El {
-    let t = s.preferences.theme();
-    let profile = el().key("profile-trigger").role("button").label("Profile and preferences").focusable(true)
-        .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).padding(3.0).radius(18.0)
-        .hover_fill(t.row).focus_ring(2.0, 2.0, t.ink).child(avatar(s, 30.0))
-        .on_press(|s: &mut State, tx: &mut Tx| toggle_popup(s, Popup::Profile, tx));
-    col().key("workspace-rail").role("navigation").label("Workspace controls").w(64.0).h_full().px(10.0).pt(22.0).pb(18.0).gap(20.0)
-        .fill(t.surface).border(1.0, t.rule).radius(14.0).items_center()
-        .child(el().h(32.0).center().child(icon(s, "Brand", 25.0, t.ink)))
-        .child(icon_button(s, "sidebar-toggle", "Toggle thread sidebar", "PanelLeft", false, |s, _| {
-            s.preferences.sidebar_hidden = !s.preferences.sidebar_hidden; s.save_preferences();
-        }).expanded(!s.preferences.sidebar_hidden).controls("thread-sidebar"))
-        .child(col().gap(14.0).py(14.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
-            .child(icon_button(s, "rail-threads", "Threads", "MessagesSquare", !s.catch_up.visible && !s.schedules.visible && !s.proposals.visible && !s.plugins.visible, |s, tx| {
-                s.schedules.visible = false;
-                s.proposals.visible = false;
-                s.plugins.visible = false;
-                crate::catch_up::leave(s, tx);
-                s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();
-            }))
-            .child(icon_button(s, "rail-search", "Search published history", "SearchCode", false, |s, tx| {
-                history_search::activate(s, tx);
-            }))
-            .child(crate::catch_up::trigger(s))
-            .child(icon_button(s, "rail-schedules", "Schedules", "CalendarDays", s.schedules.visible, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
-            .child(icon_button(s, "rail-proposals", "Proposals", "Lightbulb", s.proposals.visible, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx); }))
-            .child(if crate::calendar::allowed(s) { icon_button(s, "rail-calendar", "Calendar", "CalendarRange", s.plugins.visible && s.plugins.calendar_view.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }) } else { el() })
-            .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible && !s.plugins.calendar_view.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); })))
-        .child(el().grow(1.0))
-        .child(col().gap(14.0).items_center()
-            .child(icon_button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" },
-                if s.preferences.mode == Mode::Dark { "Sun" } else { "Moon" }, false, |s, _| {
-                    s.preferences.mode = if s.preferences.mode == Mode::Dark { Mode::Light } else { Mode::Dark }; s.save_preferences();
-                }))
-            .child(icon_button(s, "settings-trigger", "App controls", "Settings", false, |s, tx| toggle_popup(s, Popup::Interface, tx))
-                .expanded(s.shell.popup == Some(Popup::Interface)).controls("dock-popup"))
-            .child(profile))
-}
+pub fn rail(s: &State, viewport: (f32, f32)) -> El { crate::workspace_rail::view(s, viewport) }
 fn unread(s: &State, session: &crate::client::Session) -> bool {
     crate::catch_up::unread(s, session)
 }
@@ -389,7 +353,7 @@ fn visible(s: &State, session: &crate::client::Session) -> bool {
             now.as_millis().saturating_sub(session.updated_at as u128) < 24 * 60 * 60 * 1000),
     }
 }
-fn avatar(s: &State, size: f32) -> El {
+pub(crate) fn avatar(s: &State, size: f32) -> El {
     let t = s.preferences.theme(); let base = el().size(size, size).radius(size / 2.0).clip_rounded(size / 2.0).fill(appearance::mix(t.accent, t.surface, 0.22)).center();
     if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) { base.key("discord-avatar").pixels_fit(image.pixels(), rune::SurfaceFit::Fill) }
     else if let Some(profile) = &s.identity.profile {

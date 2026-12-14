@@ -117,12 +117,12 @@ exit $p.ExitCode"""
             assert not any(n.get('key') == 'search-workspace' for n in nodes)
             assert any(n.get('key') == f'composer-{A}' and n.get('focused') for n in nodes)
             print('PASS: Ctrl+Enter cannot send from search; Escape restores composer focus and the exact saved draft.', flush=True)
-            nodes, _ = capture('hidden-sidebar', [tap(.6, 'rail-search'), typed(1.0, 'lagoon')], hidden=True)
+            nodes, _ = capture('hidden-sidebar', [key(.6, 'k', ctrl=True), tap(.95, 'search-scope-messages'), typed(1.2, 'lagoon')], hidden=True)
             assert next(n['rect'][2] for n in nodes if n.get('key') == 'sidebar-slot' and 'rect' in n) == 0
             assert next(n['rect'][0] for n in nodes if n.get('key') == 'search-workspace' and 'rect' in n) == 88
             nodes, _ = capture('empty', [tap(.6, 'sidebar-search'), typed(1.0, 'zz-no-matches')])
             assert any(n.get('key') == 'finder-empty' for n in nodes)
-            nodes, _ = capture('error', [tap(.6, 'rail-search'), typed(1.0, 'offline')])
+            nodes, _ = capture('error', [tap(.6, 'search-titles'), tap(.95, 'search-scope-messages'), typed(1.2, 'offline')])
             assert any(n.get('key') == 'search-error' for n in nodes)
             assert any(n.get('key') == 'search-retry' for n in nodes)
             nodes, _ = capture('narrow', history, size='1120x940')

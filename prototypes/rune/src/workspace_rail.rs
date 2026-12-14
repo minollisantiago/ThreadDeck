@@ -1,0 +1,174 @@
+//! Production rail order and hover affordances. This module is presentation only;
+//! navigation and all reviewed backend operations keep their existing handlers.
+use crate::{State, appearance::{self, Mode}, shell::{self, Popup}};
+use rune::{Anim, Cx, Curve, Easing, El, HelpLook, Icon, ScrollSpec, Side, TextStyle, Tx, col, el};
+
+#[derive(Default)]
+pub struct Rail { hovered: bool, focused: bool, preview_notice: bool }
+pub fn modal_open(s:&State)->bool {s.shell.rail.preview_notice}
+
+fn motion(animated: bool) -> Anim {
+    if animated { Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0)).into() } else { Anim::INSTANT }
+}
+pub(super) fn symbol(name: &str, color: rune::Color, animated: bool) -> El {
+    macro_rules! glyph { ($name:literal) => { &Icon { name: concat!("rail-", $name), view: 24.0, body: include_str!(concat!("../assets/rail/", $name, ".svg")) } }; }
+    let icon: &'static Icon = match name {
+        "MessagesSquare" => glyph!("MessagesSquare"), "CalendarDays" => glyph!("CalendarDays"), "Lightbulb" => glyph!("Lightbulb"),
+        "CalendarRange" => glyph!("CalendarRange"), "Puzzle" => glyph!("Puzzle"), "Sun" => glyph!("Sun"), "Moon" => glyph!("Moon"),
+        "Settings" => glyph!("Settings"), "Newspaper" => glyph!("Newspaper"), "Monitor" => glyph!("Monitor"), _ => glyph!("SidebarToggle"),
+    };
+    rune::icon(icon, 20.0).color(color).group_motion(motion(animated), motion(animated)).a11y_hidden()
+}
+fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animated: bool, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let t = s.preferences.theme();
+    el().key(key).role("button").label(label).help(label).help_side(Side::Right).help_delay(0.35).focusable(true)
+        .size(36.0, 36.0).min_h(36.0).radius(8.0).center().hover_group()
+        .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
+        .hover_fill(t.row).focus_fill(t.row).hover_motion(motion(animated), motion(animated))
+        .focus_ring(2.0, 2.0, t.accent).frame_motion(Anim::INSTANT)
+        .child(symbol(name, if selected { t.ink } else { t.muted }, animated).group_color(t.text))
+        .on_press(callback)
+}
+/// Scope the styled help layer to the rail while it owns hover/keyboard focus.
+/// Other surfaces retain Rune's existing system help look.
+pub fn configure_help(s: &State, cx: &mut Cx<State>) {
+    let dark = s.preferences.mode == Mode::Dark;
+    let look = if s.shell.rail.hovered || s.shell.rail.focused {
+        let t = s.preferences.theme();
+        HelpLook::system(dark).fill(t.surface).ink(t.text).ring(1.0, t.rule).radius(6.0)
+            // Chromium rounds this mono face to a 7px advance at 11px; Rune's
+            // unhinted advance is 6.6px. Match the measured glyph positions.
+            .padding(13.0, 9.0).font(TextStyle::new(11.0, 400.0).lh(18.7).tracking(0.4)).max_width(Some(360.0))
+            .side(Side::Right).gap(6.0).arrow(5.0).margin(12.0).delay(0.35).skip_delay(0.3).on_focus(true)
+            // Measured production tooltips pop after the delay: no opacity,
+            // scale or slide animation is authored (getAnimations() is empty).
+            .fade(0.0, 0.0, 1.0)
+            .shadows([rune::Shadow {x:0.0,y:8.0,blur:24.0,color:rune::Color::BLACK.alpha(0.2),..Default::default()}])
+    // Keep the provider's warm window when the pointer briefly leaves the rail,
+    // so re-entering within 300ms does not accidentally restart a cold delay.
+    } else { HelpLook::system(dark).skip_delay(0.3) };
+    cx.help_look(look);
+}
+pub fn view(s: &State, viewport: (f32, f32)) -> El {
+    let t = s.preferences.theme(); let small = viewport.0 <= 760.0; let short = viewport.1 <= 650.0;
+    let gap = if short { 8.0 } else if small { 16.0 } else { 20.0 };
+    let group_gap = if short { 4.0 } else if small { 12.0 } else { 14.0 };
+    let mut sections = col().key("rail-sections").role("group").label("Workspace sections").gap(group_gap).pt(15.0).min_w(36.0)
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
+        .child(button(s, "rail-threads", "MessagesSquare", "Threads", !s.catch_up.visible && !s.schedules.visible && !s.proposals.visible && !s.plugins.visible, false, |s, tx| {
+            s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = false;
+            crate::catch_up::leave(s, tx); s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();
+        }))
+        .child(button(s, "rail-schedules", "CalendarDays", "Schedules", s.schedules.visible, false, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
+        .child(button(s, "rail-proposals", "Lightbulb", "Proposals", s.proposals.visible, false, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx); }));
+    if crate::calendar::allowed(s) {
+        sections = sections.child(button(s, "rail-calendar", "CalendarRange", "Calendar", s.plugins.visible && s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }));
+    }
+    let profile = el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
+        .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
+        .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, 30.0))
+        .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx));
+    col().key("workspace-rail").role("navigation").label("Workspace controls").w(64.0).h_full().px(11.0)
+        .pt(if short { 11.0 } else if small { 19.0 } else { 23.0 }).pb(if short { 11.0 } else if small { 15.0 } else { 19.0 }).gap(gap)
+        .fill(t.surface).border(1.0, t.rule).radius(14.0).items_center().scroll(ScrollSpec::default())
+        .on_hover_change(|s: &mut State, inside, _| s.shell.rail.hovered = inside)
+        .on_focus_within_change(|s: &mut State, inside, _| s.shell.rail.focused = inside)
+        .child(el().key("rail-brand").role("img").label("ThreadDeck").help("ThreadDeck").help_side(Side::Right).help_delay(0.35).h(32.0).min_h(32.0).center().child(shell::icon(s, "Brand", 25.0, t.ink)))
+        .child(button(s, "sidebar-toggle", "SidebarToggle", "Toggle session sidebar", false, false, |s, _| { s.preferences.sidebar_hidden = !s.preferences.sidebar_hidden; s.save_preferences(); })
+            .help(if s.preferences.sidebar_hidden { "Open sidebar" } else { "Collapse sidebar" }).expanded(!s.preferences.sidebar_hidden).controls("thread-sidebar"))
+        .child(crate::catch_up::trigger(s))
+        .child(sections)
+        // The spacer implements margin-top:auto, not an extra rail gap.
+        .child(el().grow(1.0).min_h(0.0).mt(-gap))
+        .child(col().key("rail-bottom").gap(group_gap).items_center()
+            .child(button(s, "rail-plugins", "Puzzle", "Plugins", s.plugins.visible && !s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); }))
+            .child(button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Sun" } else { "Moon" }, if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" }, false, true, |s, _| {
+                s.preferences.mode = if s.preferences.mode == Mode::Dark { Mode::Light } else { Mode::Dark }; s.save_preferences();
+            }))
+            .child(button(s, "settings-trigger", "Settings", "App controls", false, true, |s, tx| shell::toggle_popup(s, Popup::Interface, tx))
+                .help("Customize interface").expanded(s.shell.popup == Some(Popup::Interface)).controls("dock-popup"))
+            .child(button(s,"rail-preview","Monitor","Open local app preview",false,false,|s,tx|{s.shell.rail.preview_notice=true;tx.focus("rail-preview-close",true);})
+                .help("Local app preview (experimental)"))
+            .child(profile))
+}
+/// The Electron-only experimental preview engine is not silently substituted
+/// with a less safe embedded browser or a new process. This is an honest UI stub.
+pub fn overlay(s:&State)->El {
+    if !s.shell.rail.preview_notice {return el();}let t=s.preferences.theme();
+    el().key("rail-preview-notice").role("dialog").label("Local app preview availability").absolute(0.0,0.0).w_full().h_full().padding(24.0).center().fill(rune::Color::BLACK.alpha(0.55))
+        .focus_return("rail-preview").modal_tx(true,|s:&mut State,_|s.shell.rail.preview_notice=false)
+        .child(col().w_full().max_w(440.0).padding(24.0).gap(16.0).radius(12.0).fill(t.surface).border(1.0,t.rule)
+            .child(rune::text("Local app preview (experimental)").font(TextStyle::new(16.0,500.0)).color(t.text).w_full().wrap())
+            .child(rune::text("This experimental Electron preview is not implemented in the Rust client yet. No application, browser, service or collection was started.").font(TextStyle::new(12.0,400.0).lh(20.4)).color(t.muted).w_full().wrap())
+            .child(el().key("rail-preview-close").role("button").label("Close").focusable(true).w_full().h(36.0).center().radius(8.0).fill(t.row).focus_ring(2.0,2.0,t.accent)
+                .child(rune::text("Close").font(TextStyle::new(12.0,400.0)).color(t.text)).on_press(|s:&mut State|s.shell.rail.preview_notice=false)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn runtime(light:bool,calendar:bool,size:(f32,f32))->rune::Runtime<State> {
+        let mut s=crate::initial();s.demo=true;s.replay_mode=false;
+        s.preferences=appearance::Preferences {mode:if light {Mode::Light}else{Mode::Dark},dark:appearance::Dark::Charcoal,..Default::default()};
+        if calendar {s.plugins.data=Some(crate::plugins::decode(serde_json::json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"UTC"}]})).unwrap());}
+        let mut rt=rune::Runtime::new(s,|s,cx|{configure_help(s,cx);rune::row().w_full().h_full().child(view(s,cx.window_size())).child(el().key("outside").help("Outside help").grow(1.0).h_full())},size,rune::Env::new(!light,1.0));rt.frame(0.0);rt
+    }
+    fn hover(rt:&mut rune::Runtime<State>,key:&str) {let(x,y)=rt.find(key).unwrap();rt.pointer_move(x,y);rt.frame(0.0);}
+    #[test] fn rail_matches_electron_order_and_geometry() {
+        let rt=runtime(false,true,(1440.0,878.0));
+        for(key,y)in[("sidebar-toggle",75.0),("catch-up-trigger",131.0),("rail-threads",202.0),("rail-schedules",252.0),("rail-proposals",302.0),("rail-calendar",352.0),("rail-plugins",623.0),("theme-toggle",673.0),("settings-trigger",723.0),("rail-preview",773.0),("profile-trigger",823.0)]{
+            assert_eq!(rt.presented(key).unwrap().0,[14.0,y,36.0,36.0],"{key}");
+        }
+        assert!(rt.find("rail-search").is_none());assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test] fn optional_calendar_does_not_leave_an_empty_rail_slot() {
+        let rt=runtime(false,false,(1440.0,878.0));assert!(rt.find("rail-calendar").is_none());
+        assert_eq!(rt.presented("rail-sections").unwrap().0[3],151.0);assert_eq!(rt.presented("rail-plugins").unwrap().0[1],623.0);
+    }
+    #[test] fn tooltips_wait_then_use_right_hand_source_surface_and_skip_delay() {
+        for light in[false,true] {
+            let mut rt=runtime(light,true,(1440.0,878.0));hover(&mut rt,"rail-schedules");
+            rt.frame(0.34);assert!(rt.help_tooltip().is_none());rt.frame(0.02);
+            let(text,rect)=rt.help_tooltip().expect("tooltip after 350ms");assert_eq!(text,"Schedules");assert!((rect[0]-61.0).abs()<1.0);assert!((rect[3]-36.7).abs()<1.0,"{rect:?}");
+            hover(&mut rt,"rail-proposals");assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Proposals"));
+            rt.key(rune::KeyEvent::from(rune::Key::Escape));rt.frame(0.0);assert!(rt.help_tooltip().is_none());
+            assert!(rt.state.composer.outgoing.is_empty());
+        }
+    }
+    #[test] fn keyboard_focus_reveals_help_without_waiting() {
+        let mut rt=runtime(false,true,(1440.0,878.0));rt.pointer_move(1.0,500.0);
+        rt.key(rune::KeyEvent::from(rune::Key::Tab));rt.frame(0.0);rt.frame(0.0);
+        assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Collapse sidebar"));
+        assert!(rt.state.shell.rail.focused);
+    }
+    #[test] fn short_windows_keep_fixed_targets_and_scroll_to_bottom_controls() {
+        let rt=runtime(false,true,(1440.0,600.0));
+        for key in["sidebar-toggle","catch-up-trigger","rail-threads","rail-plugins","profile-trigger"]{assert_eq!(rt.presented(key).unwrap().0[3],36.0);}
+        assert_eq!(rt.presented("sidebar-toggle").unwrap().0[1],51.0);
+    }
+    #[test] fn reduced_motion_keeps_the_measured_tooltip_delay_without_added_fades() {
+        let mut rt=runtime(false,true,(1440.0,878.0));rt.set_system_reduced_motion(true);hover(&mut rt,"rail-schedules");
+        rt.frame(0.34);assert!(rt.help_tooltip().is_none());rt.frame(0.02);
+        assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Schedules"));
+    }
+    #[test] fn leaving_the_rail_restores_other_surfaces_original_help_style() {
+        let mut rt=runtime(false,true,(1440.0,878.0));hover(&mut rt,"rail-schedules");rt.frame(0.36);
+        rt.pointer_move(200.0,500.0);rt.frame(0.0);rt.frame(0.6);
+        let(text,rect)=rt.help_tooltip().unwrap();assert_eq!(text,"Outside help");assert_eq!(rect[3],24.0);
+        assert!(!rt.state.shell.rail.hovered);
+    }
+    #[test] fn warm_traversal_survives_a_brief_trip_outside_the_rail() {
+        let mut rt=runtime(false,true,(1440.0,878.0));hover(&mut rt,"rail-schedules");rt.frame(0.36);
+        rt.pointer_move(200.0,500.0);rt.frame(0.0);rt.frame(0.1);hover(&mut rt,"rail-proposals");
+        assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Proposals"));
+    }
+    #[test] fn preview_notice_blocks_hidden_composer_and_search_shortcuts() {
+        let mut s=crate::initial();s.demo=false;s.replay_mode=false;s.thread=Some("100000000000000001".into());s.shell.rail.preview_notice=true;
+        let mut rt=rune::Runtime::new(s,|_,_|el(),(1440.0,878.0),rune::Env::new(true,1.0));
+        rt.on_key=Some(shell::input_key);rt.frame(0.0);
+        for key in[rune::Key::Command('k'),rune::Key::Enter] {
+            rt.key(rune::KeyEvent {key,mods:rune::Mods {cmd:true,..Default::default()}});rt.frame(0.0);
+        }
+        assert!(!rt.state.finder.active);assert!(rt.state.composer.outgoing.is_empty());
+    }
+}
