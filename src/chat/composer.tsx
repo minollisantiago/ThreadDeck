@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { basicSetup } from 'codemirror'
@@ -17,12 +17,13 @@ import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
 import { UploadStorage } from './upload-storage'
 
-export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, audioEnabled = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
+export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
   draftOwner?: string
   draft: Draft; change: (patch: Partial<Draft>) => void; expanded: boolean; toggle: () => void
   enabled: boolean; busy: boolean; pending: boolean; catalog: ChatCatalog; submit: (delivery: 'send' | 'queue') => void; stop: () => void
   model?: Session['model']
   selectModel?: (mode: 'model' | 'variant') => void
+  selectionMenu?: ReactNode
   audioEnabled?: boolean
   onBusyChange?: (busy: boolean) => void
   catalogLoading?: boolean; catalogError?: string; retryCatalog?: () => void
@@ -75,7 +76,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     if (picker.activeDescendant) content.setAttribute('aria-activedescendant', picker.activeDescendant); else content.removeAttribute('aria-activedescendant')
   }, [expanded, picker.controls, picker.activeDescendant])
   const sendOnly = selectedInvocation?.kind === 'skill' || selectedInvocation?.kind === 'control'
-  const ready = enabled && !pending && !uploading && !recording && draft.text.length <= 50_000 && !draft.files.some(file => file.available === false) && (!draft.files.some(file => file.audioPrompt) || audioEnabled) && Boolean(draft.text.trim() || draft.files.length)
+  const ready = enabled && !selectionMenu && !pending && !uploading && !recording && draft.text.length <= 50_000 && !draft.files.some(file => file.available === false) && (!draft.files.some(file => file.audioPrompt) || audioEnabled) && Boolean(draft.text.trim() || draft.files.length)
   useEffect(() => {
     if (!submitRecording || recording || uploading) return
     setSubmitRecording(false)
@@ -119,8 +120,8 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     void uploadFiles(files)
   }} onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (enabled && !uploadLock.current) setDragging(true) } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = enabled && !uploadLock.current ? 'copy' : 'none' } }} onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false) } }} onDropCapture={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setDragging(false); void uploadFiles([...event.dataTransfer.files]) }}>
     {expanded && <div className="chat-editor-heading"><button onClick={toggle}>Back to chat <kbd>Ctrl P · P</kbd></button></div>}
-    {picker.popup}
-    <div className="chat-composer-box">
+    {selectionMenu || picker.popup}
+    <div className="chat-composer-box" inert={Boolean(selectionMenu)}>
       {busy && <div className="chat-composer-status" role="status" aria-label="Agent activity"><span className="chat-agent-activity"><span className="chat-activity-dots" aria-hidden="true"><i /><i /><i /></span><span>Agent is working…</span></span></div>}
       {dragging && <div className="chat-drop-hint" aria-hidden="true"><Paperclip size={22} /><strong>Drop files to attach</strong><span>Up to 10 files · 10 MiB each</span></div>}
       {expanded ? <div ref={mount} className="chat-editor-mount" /> : <textarea ref={input} aria-label="Write a prompt" aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.activeDescendant} value={draft.text} placeholder="Ask anything, / for commands and skills, or attach files…" onChange={event => change({ text: event.target.value, anchor: event.target.selectionStart, head: event.target.selectionEnd })} onSelect={event => { const el = event.currentTarget, anchor = el.selectionDirection === 'backward' ? el.selectionEnd : el.selectionStart, head = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd; if (anchor !== latest.current.draft.anchor || head !== latest.current.draft.head) change({ anchor, head }) }} />}
