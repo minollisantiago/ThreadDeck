@@ -33,13 +33,14 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
 /// Other surfaces retain Rune's existing system help look.
 pub fn configure_help(s: &State, cx: &mut Cx<State>) {
     let dark = s.preferences.mode == Mode::Dark;
-    let look = if s.shell.rail.hovered || s.shell.rail.focused {
+    let interface=s.shell.popup==Some(Popup::Interface);
+    let look = if interface || s.shell.rail.hovered || s.shell.rail.focused {
         let t = s.preferences.theme();
         HelpLook::system(dark).fill(t.surface).ink(t.text).ring(1.0, t.rule).radius(6.0)
             // Chromium rounds this mono face to a 7px advance at 11px; Rune's
             // unhinted advance is 6.6px. Match the measured glyph positions.
             .padding(13.0, 9.0).font(TextStyle::new(11.0, 400.0).lh(18.7).tracking(0.4)).max_width(Some(360.0))
-            .side(Side::Right).gap(6.0).arrow(5.0).margin(12.0).delay(0.35).skip_delay(0.3).on_focus(true)
+            .side(if interface {Side::Top}else{Side::Right}).gap(6.0).arrow(5.0).margin(12.0).delay(0.35).skip_delay(0.3).on_focus(true)
             // Measured production tooltips pop after the delay: no opacity,
             // scale or slide animation is authored (getAnimations() is empty).
             .fade(0.0, 0.0, 1.0)

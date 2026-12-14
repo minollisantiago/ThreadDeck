@@ -64,12 +64,15 @@ impl Desktop {
         self.render_tray();
     }
     fn toggle(&mut self, id: &str) {
+        self.toggle_preference(id, true);
+    }
+    fn toggle_preference(&mut self, id: &str, persist: bool) {
         let mut p = self.preferences.clone(); match id {
             "paused" => p.paused = !p.paused, "completion" => p.completion_alerts = !p.completion_alerts,
             "attention" => p.attention_alerts = !p.attention_alerts, "sounds" => p.sounds = !p.sounds,
             "close-to-tray" if self.tray.as_ref().is_some_and(|tray| tray.host_shown() == Some(true)) => p.close_to_tray = !p.close_to_tray,
             _ => return
-        } self.save(p);
+        } if persist { self.save(p); } else { self.preferences=p; }
     }
     fn render_tray(&self) {
         let Some(tray) = &self.tray else { return; };
@@ -173,6 +176,14 @@ pub fn settings(s: &State) -> El {
     if d.tray.is_none() { out = out.child(text("Close to tray is available once the native system tray is registered.").font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap()); }
     out = out.child(crate::session_controls::button(s, "desktop-quit", "Quit ThreadDeck Rust", |s, _| { let _ = s.desktop.borrow().sender.send(Event::Tray(TrayEvent::Menu("quit".into()))); }));
     out
+}
+pub(crate) fn tray_available(d:&Desktop)->bool {d.tray.as_ref().is_some_and(|tray|tray.host_shown()==Some(true))}
+/// Only explicit native preference clicks persist. Paused subordinate controls
+/// and unavailable tray integration cannot be toggled through hidden shortcuts.
+pub fn change_preference(s:&mut State,id:&str) {
+    let mut d=s.desktop.borrow_mut();
+    if (id=="close-to-tray"&&!tray_available(&d))||(d.preferences.paused&&["completion","attention","sounds"].contains(&id)){return;}
+    d.toggle_preference(id,!s.demo);
 }
 #[cfg(windows)]
 fn toast(alert: &Alert, sounds: bool, sender: mpsc::Sender<Event>, wake: Option<rune::Waker>, verification: bool) -> Result<(), String> {

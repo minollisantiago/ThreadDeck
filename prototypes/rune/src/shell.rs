@@ -1,5 +1,5 @@
 //! Native version of the rounded Electron rail, grouped thread browser and dock menus.
-use crate::{State, appearance::{self, Dark, Filter, Light, Mode, Palette, Theme}, finder, identity, open_thread};
+use crate::{State, appearance::{self, Dark, Filter, Mode, Theme}, finder, identity, open_thread};
 use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, el, row, text, text_input};
 use std::{collections::HashMap, sync::Arc};
 
@@ -60,11 +60,12 @@ fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
 }
 pub(crate) fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
     s.shell.popup = (s.shell.popup != Some(popup)).then_some(popup);
-    if s.shell.popup.is_some() { tx.focus(if popup == Popup::Threads { "group-project" } else { "popup-close" }, true); }
+    if s.shell.popup.is_some() { tx.focus(if popup == Popup::Threads { "group-project" } else { "popup-close" }, if popup==Popup::Interface {tx.focus_visible()}else{true}); }
 }
 pub fn close(s: &mut State, tx: &mut Tx) {
     let trigger = match s.shell.popup { Some(Popup::Profile) => "profile-trigger", Some(Popup::Threads) => "thread-options", _ => "settings-trigger" };
-    s.shell.popup = None; tx.focus(trigger, true);
+    let ring=if s.shell.popup==Some(Popup::Interface){tx.focus_visible()}else{true};
+    s.shell.popup = None; tx.focus(trigger, ring);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
@@ -362,8 +363,9 @@ pub(crate) fn avatar(s: &State, size: f32) -> El {
     } else { base.child(icon(s, "UserRound", if size <= 30.0 { 17.0 } else { 23.0 }, t.ink)) }
 }
 
-pub fn popup(s: &State) -> El {
+pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
+    if popup == Popup::Interface {return crate::interface_popup::view(s,viewport);}
     if popup == Popup::Threads {
         let mut menu = col().key("dock-popup").role("dialog").label("Group threads").w(160.0).padding(5.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
             .anchored_fit("thread-options", Side::Bottom, Align::End, 4.0).focus_return("thread-options").modal_tx(true, close);
@@ -377,40 +379,7 @@ pub fn popup(s: &State) -> El {
     let (title, trigger) = match popup { Popup::Interface => ("Interface & preferences", "settings-trigger"), Popup::Profile => ("Profile and preferences", "profile-trigger"), Popup::Threads => ("Thread list options", "thread-options"), Popup::Shortcuts => ("Keyboard shortcuts", "settings-trigger"), Popup::Desktop => ("Desktop notifications", "settings-trigger"), Popup::Storage => ("Upload storage", "settings-trigger") };
     let mut body = col().w_full().gap(12.0).padding(18.0);
     match popup {
-        Popup::Interface => {
-            body = body.child(label(t, "INTERFACE")).child(row().gap(6.0)
-                .child(action(s, "mode-dark", "Dark", s.preferences.mode == Mode::Dark, |s, _| { s.preferences.mode = Mode::Dark; s.save_preferences(); }))
-                .child(action(s, "mode-light", "Light", s.preferences.mode == Mode::Light, |s, _| { s.preferences.mode = Mode::Light; s.save_preferences(); })));
-            let mut swatches = row().gap(7.0).role("group").label("Accent color");
-            for (palette, name) in [(Palette::Pink, "pink"), (Palette::Lavender, "lavender"), (Palette::Blue, "blue"), (Palette::Green, "green"), (Palette::Peach, "peach")] {
-                swatches = swatches.child(el().key(format!("palette-{name}")).role("button").label(format!("{name} accent")).checked(s.preferences.palette == palette)
-                    .focusable(true).size(23.0, 23.0).radius(6.0).fill(palette.color()).center().focus_ring(2.0, 2.0, t.ink)
-                    .border(if s.preferences.palette == palette { 2.0 } else { 0.0 }, t.text)
-                    .child(text(if s.preferences.palette == palette { "✓" } else { "" }).font(font(13.0)).color(appearance::hex("#261c2a")))
-                    .on_press(move |s: &mut State| { s.preferences.palette = palette; s.save_preferences(); }));
-            }
-            body = body.child(label(t, "Accent color")).child(swatches).child(label(t, "Background"));
-            let mut backgrounds = row().gap(7.0);
-            if s.preferences.mode == Mode::Dark {
-                for (value, name) in [(Dark::Original, "Original"), (Dark::Charcoal, "Charcoal"), (Dark::Midnight, "Midnight"), (Dark::Graphite, "Graphite")] {
-                    let preview = appearance::Preferences { dark: value, ..Default::default() }.theme();
-                    backgrounds = backgrounds.child(background(s, name, preview, s.preferences.dark == value, move |s, _| { s.preferences.dark = value; s.save_preferences(); }));
-                }
-            } else {
-                for (value, name) in [(Light::Original, "Original"), (Light::Porcelain, "Porcelain"), (Light::Paper, "Paper"), (Light::Slate, "Slate")] {
-                    let preview = appearance::Preferences { mode: Mode::Light, light: value, ..Default::default() }.theme();
-                    backgrounds = backgrounds.child(background(s, name, preview, s.preferences.light == value, move |s, _| { s.preferences.light = value; s.save_preferences(); }));
-                }
-            }
-            body = body.child(backgrounds).child(label(t, "NATIVE CLIENT"))
-                .child(action(s, "diagnostics-toggle", if s.preferences.diagnostics { "Hide renderer diagnostics" } else { "Show renderer diagnostics" }, s.preferences.diagnostics, |s, _| { s.preferences.diagnostics = !s.preferences.diagnostics; s.save_preferences(); }))
-                .child(action(s, "shortcuts-open", "Keyboard shortcuts", false, |s, tx| { s.shell.popup = Some(Popup::Shortcuts); tx.focus("popup-close", true); }))
-                .child(action(s, "replay-mode", "Streaming replay", false, |s, tx| { close(s, tx); crate::show_replay(s); }))
-                .child(action(s, "refresh", "Refresh projects", false, |s, _| crate::refresh(s)))
-                .child(if !s.demo { action(s, "upload-storage-open", "Upload storage", false, crate::upload_storage::open) } else { el() })
-                .child(if cfg!(windows) && !s.demo { action(s, "desktop-settings-open", "Desktop notifications", false, |s, tx| { s.shell.popup = Some(Popup::Desktop); tx.focus("popup-close", true); }) } else { el() })
-                .child(text("Preferences apply only to Rune. Electron notifications, plugins and window settings are not changed.").font(font(10.0)).color(t.subtle).w_full().wrap());
-        }
+        Popup::Interface => unreachable!("interface uses the measured production popover"),
         Popup::Profile => {
             let name = s.identity.profile.as_ref().map_or("Local operator", |p| p.display_name.as_str());
             let username = s.identity.profile.as_ref().map_or("Your space, on this machine".into(), |p| format!("@{}", p.username));
@@ -436,6 +405,12 @@ pub fn popup(s: &State) -> El {
             }
             if let Some(error) = &s.identity.error { body = body.child(text(error.clone()).key("identity-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
             body = body.child(label(t, "BACKEND")).child(text(if s.demo { "Offline fixture · no network requests" } else { "Local backend · connection status, not Discord presence" }).font(font(10.0)).color(t.muted).w_full().wrap());
+            body = body.child(label(t,"NATIVE CLIENT"))
+                .child(action(s,"diagnostics-toggle",if s.preferences.diagnostics{"Hide renderer diagnostics"}else{"Show renderer diagnostics"},s.preferences.diagnostics,|s,_|{s.preferences.diagnostics=!s.preferences.diagnostics;s.save_preferences();}))
+                .child(action(s,"replay-mode","Streaming replay",false,|s,tx|{close(s,tx);crate::show_replay(s);}))
+                .child(action(s,"refresh","Refresh projects",false,|s,_|crate::refresh(s)))
+                .child(if !s.demo{action(s,"upload-storage-open","Upload storage",false,crate::upload_storage::open)}else{el()})
+                .child(if cfg!(windows)&&!s.demo{action(s,"desktop-settings-open","Desktop notifications and quit",false,|s,tx|{s.shell.popup=Some(Popup::Desktop);tx.focus("popup-close",true);})}else{el()});
         }
         Popup::Threads => unreachable!("grouping uses its compact anchored menu"),
         Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
@@ -468,7 +443,7 @@ mod thread_sidebar_tests {
             id: format!("session-{i}"), title: format!("Thread {i}"), thread_id: Some(format!("10000000000000000{}", i + 1)), guild_id: None,
             status: status.into(), updated_at: 1, response_at: None, agent_count: if status == "working" { 1 } else { 0 },
         }).collect() }];
-        let mut rt = Runtime::new(s, |s, _| el().w_full().h_full().child(browser(s)).child(popup(s)), (430.0, 916.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, |s, cx| el().w_full().h_full().child(browser(s)).child(popup(s,cx.window_size())), (430.0, 916.0), Env::new(true, 1.0));
         rt.frame(0.0); rt
     }
     fn click(rt: &mut Runtime<State>, key: &str) {
@@ -537,13 +512,4 @@ mod thread_sidebar_tests {
         click(&mut rt, "thread-pin-0");
         assert!(rt.state.pins.ids.is_empty()); assert!(rt.state.thread.is_none());
     }
-}
-
-fn background(s: &State, name: &str, preview: Theme, selected: bool, change: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    let t = s.preferences.theme();
-    el().key(format!("background-{name}")).role("button").label(format!("{name} theme")).checked(selected).focusable(true)
-        .size(23.0, 23.0).radius(6.0).clip_rounded(6.0).center().focus_ring(2.0, 2.0, t.ink)
-        .linear_gradient(135.0_f32.to_radians(), [(0.0, preview.ground), (0.5, preview.ground), (0.5, preview.surface), (1.0, preview.surface)])
-        .border(if selected { 2.0 } else { 1.0 }, if selected { t.text } else { t.rule })
-        .child(text(if selected { "✓" } else { "" }).font(font(13.0)).color(t.text)).on_press(change)
 }
