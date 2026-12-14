@@ -8,9 +8,10 @@ pub enum Popup { Interface, Profile, Threads, Shortcuts, Desktop, Storage }
 pub struct Shell {
     pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, cache: Option<ImageCache>,
     pub rail: crate::workspace_rail::Rail,
+    pub composer_hovered: bool, pub latest_hovered: bool, pub latest_focused: bool,
 }
 impl Shell {
-    pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None, rail: Default::default() } }
+    pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None, rail: Default::default(), composer_hovered:false, latest_hovered:false, latest_focused:false } }
     pub fn load_icons(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         let cache = ImageCache::new(waker);
         macro_rules! icon { ($name:literal) => { self.icons.insert($name, cache.load(include_bytes!(concat!("../assets/icons/", $name, ".png")) as &[u8])); }; }

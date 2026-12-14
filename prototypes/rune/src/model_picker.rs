@@ -78,11 +78,16 @@ pub fn toolbar(s: &State) -> El {
     let current = s.models.catalog.as_ref().and_then(|c| c.current.as_ref());
     let label = current.map_or("Select model…", |c| c.id.as_str());
     let blocked = s.thread.as_ref().is_none_or(|id| s.composer.blocked(id) || s.draft_store.problem(id).is_some()) || s.transcript_stale;
-    let make = |key: &str, label: &str, name: &str, variant: bool| el().key(key).role("button").label(name).help(label).focusable(true).min_w(0.0).max_w(if variant { 60.0 } else { 135.0 }).min_h(32.0).px(7.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
-        .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.muted).min_w(0.0).truncate()).disabled(blocked)
-        .on_press(move |s: &mut State, tx: &mut Tx| open(s, variant, tx));
-    let mut out = row().gap(4.0).min_w(0.0).max_w(200.0).child(make("select-session-model", label, "Change session model", false));
-    if let Some(current) = current { out = out.child(make("select-thinking-effort", current.variant.as_deref().unwrap_or("Default"), "Change thinking effort", true)); }
+    let make = |key: &str, label: &str, name: &str, variant: bool| {
+        let help=if variant{format!("{label} — Change variant / thinking effort for this session")}else{format!("{}Change model for this session",current.map_or(String::new(),|c|format!("{}/{} — ",c.provider,c.id)))};
+        let mut button=row().key(key).role("button").label(name).help(help).help_side(rune::Side::Top).help_delay(0.35).focusable(true).min_w(0.0).shrink().h(33.05).min_h(33.05).px(8.0).gap(6.0).center_y().radius(6.0).hover_fill(t.hover).hover_motion(rune::Anim::INSTANT,rune::Anim::INSTANT).focus_ring(2.0,3.0,t.accent).frame_motion(rune::Anim::INSTANT);
+        if !variant{button=button.child(crate::composer_chrome::symbol("Cpu",13.0,t.muted));}
+        button.child(text(label).font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.muted).min_w(0.0).shrink().truncate())
+            .child(crate::composer_chrome::symbol("ChevronDown",11.0,t.muted)).disabled(blocked).opacity(if blocked{0.45}else{1.0})
+            .on_press(move|s:&mut State,tx:&mut Tx|open(s,variant,tx))
+    };
+    let mut out = row().key("composer-model-controls").gap(3.0).center_y().min_w(0.0).shrink().child(make("select-session-model", label, "Change session model", false));
+    if let Some(current) = current { out = out.child(make("select-thinking-effort", current.variant.as_deref().filter(|v|*v!="default").unwrap_or("Default"), "Change session variant", true)); }
     out
 }
 pub fn modal(s: &State) -> El {

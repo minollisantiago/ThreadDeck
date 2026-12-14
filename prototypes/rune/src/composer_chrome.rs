@@ -1,0 +1,63 @@
+//! Production composer control geometry. No submission/upload/recording policy here.
+use crate::{State, appearance::{self,Mode}};
+use rune::{Anim, El, Icon, Side, TextStyle, Tx, el, row, text};
+
+pub fn symbol(name:&str,size:f32,color:rune::Color)->El {
+    macro_rules! icon {($name:literal)=>{&Icon{name:concat!("composer-",$name),view:24.0,body:include_str!(concat!("../assets/composer/",$name,".svg"))}};}
+    let icon:&'static Icon=match name {"Paperclip"=>icon!("Paperclip"),"Cpu"=>icon!("Cpu"),"ChevronDown"=>icon!("ChevronDown"),"Mic"=>icon!("Mic"),"ArrowUp"=>icon!("ArrowUp"),"ArrowDown"=>icon!("ArrowDown"),"Square"=>icon!("Square"),"ChevronRight"=>icon!("ChevronRight"),_=>icon!("Expand")};
+    rune::icon(icon,size).color(color).a11y_hidden()
+}
+pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut State,&mut Tx)+'static)->El {
+    let t=s.preferences.theme();let send=key=="send-message";let mic=key=="record-audio";
+    let(w,h,icon,size)=match key{"attach-files"=>(31.0,31.0,"Paperclip",17.0),"toggle-composer"=>(30.0,30.0,"Expand",16.0),"record-audio"=>(34.0,34.0,"Mic",17.0),_=>(34.0,34.0,"ArrowUp",14.0)};
+    let light_disabled=send&&disabled&&s.preferences.mode==Mode::Light;
+    let ink=if light_disabled{t.subtle}else if send{t.ink}else{t.muted};
+    let mut button=el().key(key).role("button").label(label).focusable(true).disabled(disabled).size(w,h).min_w(w).min_h(h).center().radius(8.0)
+        .fill(if light_disabled{t.row}else if send{appearance::mix(t.accent,t.surface,0.14)}else{rune::Color::TRANSPARENT})
+        .opacity(if disabled&&!light_disabled{0.45}else{1.0}).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT).hover_motion(Anim::INSTANT,Anim::INSTANT);
+    let glyph=symbol(icon,size,ink);
+    if mic {button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).help("Record audio prompt · up to 5 minutes").help_side(Side::Top).help_delay(0.35);}
+    else {button=button.child(glyph);}
+    if key=="toggle-composer" {button=button.help(label).help_keys(["Ctrl P · P"]).help_side(Side::Top).help_delay(0.35);}
+    button.on_press(callback)
+}
+pub fn stop(s:&State)->El {
+    let t=s.preferences.theme();
+    row().key("stop-turn").role("button").label(if s.controls.stopping{"Stopping…"}else{"Stop"}).focusable(true).disabled(s.controls.stopping)
+        .w(if s.controls.stopping{95.0}else{60.0}).h(31.05).px(7.0).gap(6.0).center_y().radius(8.0).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
+        .child(symbol("Square",12.0,t.muted)).child(text(if s.controls.stopping{"Stopping…"}else{"Stop"}).font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.muted))
+        .on_press(crate::session_controls::request_stop)
+}
+pub fn latest(s:&State)->El {
+    let t=s.preferences.theme();
+    el().pin(Some(0.0),None,Some(0.0),Some(12.0)).center()
+        .child(el().key("jump-latest").role("button").label("Scroll to latest message").help("Scroll to latest message").help_side(Side::Top).help_delay(0.35)
+            .focusable(true).size(36.0,36.0).center().radius(8.0).fill(t.surface).border(1.0,t.rule).shadow(3.0,12.0,rune::Color::BLACK.alpha(2.0/15.0))
+            .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
+            .on_hover_change(|s:&mut State,inside,_|s.shell.latest_hovered=inside)
+            .on_focus_change(|s:&mut State,inside,_|s.shell.latest_focused=inside)
+            .child(symbol("ArrowDown",16.0,t.ink)).on_press(|s:&mut State,tx:&mut Tx|{
+                tx.scroll_to_bottom(s.viewport_key());s.navigation.target=None;s.navigation.active=false;s.away=false;s.changed_while_away=false;
+            }))
+}
+pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
+    let t=s.preferences.theme();
+    let mut foot=row().key("composer-foot").w_full().pt(10.0).gap(8.0).center_y();
+    if !s.composer.expanded {
+        foot=foot.child(row().gap(6.0).center_y()
+            .child(el().key("composer-shortcut-hint").px(4.0).py(2.0).border(1.0,t.rule).radius(4.0)
+                .child(text("Ctrl P · P").font(TextStyle::new(9.0,400.0).lh(9.5)).color(t.subtle)))
+            .child(text("expand editor").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)));
+    }
+    foot=foot.child(el().grow(1.0));
+    if interrupt {foot=foot.child(el().key("send-now").role("button").label("Send now / interrupt").focusable(true).disabled(disabled).focus_ring(2.0,3.0,t.accent)
+        .child(text("Send now / interrupt").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.ink)).on_press(|s:&mut State|crate::composer::send(s,"send")));}
+    if !feedback.is_empty(){foot=foot.child(text(feedback).key("composer-feedback").role("status").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).min_w(0.0).shrink().wrap());}
+    foot
+}
+pub fn storage(s:&State)->El {
+    let t=s.preferences.theme();
+    row().key("composer-upload-storage").role("button").label("Upload storage").focusable(true).mt(6.0).h(17.05).gap(4.0).center_y().focus_ring(2.0,3.0,t.accent)
+        .child(symbol("ChevronRight",8.0,t.subtle)).child(text("Upload storage").font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.subtle))
+        .on_press(crate::upload_storage::open)
+}

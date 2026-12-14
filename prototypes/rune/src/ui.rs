@@ -89,10 +89,7 @@ fn workspace(s: &State, window_size: (f32, f32)) -> El {
             .child(button(t, "resume-reading", "Resume reading", false, crate::unread::reveal).border(1.0, t.rule)));
     }
     if s.away {
-        transcript = transcript.child(el().pin(Some(0.0), None, Some(0.0), Some(12.0)).center()
-            .child(button(t, "jump-latest", if s.changed_while_away { "New text · Jump to latest" } else { "Jump to latest" }, true, |s, tx| {
-            tx.scroll_to_bottom(s.viewport_key()); s.navigation.target = None; s.navigation.active = false; s.away = false; s.changed_while_away = false;
-        }).border(1.0, t.rule)));
+        transcript = transcript.child(crate::composer_chrome::latest(s));
     }
     let mut footer = col().w_full().px(24.0).py(12.0).gap(8.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule);
     if s.preferences.diagnostics {
@@ -103,7 +100,7 @@ fn workspace(s: &State, window_size: (f32, f32)) -> El {
     }
     let chrome_motion = Curve::tween(0.26, Easing::cubic(0.22, 1.0, 0.36, 1.0));
     let expanded = s.composer.expanded && !s.replay_mode;
-    let composer = col().w_full().items_center().child(crate::compose_ui::view(s));
+    let composer = col().w_full().px(1.0).pb(1.0).items_center().child(crate::compose_ui::view(s));
     let conversation = col().key("conversation-pane").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0, t.rule)
         .child(crate::chat_header::view(s)).child(if expanded { el() } else { header }).child(if expanded { el() } else { transcript })
         .child(if expanded { composer.grow(1.0).min_h(0.0) } else { composer })
@@ -127,7 +124,7 @@ fn workspace(s: &State, window_size: (f32, f32)) -> El {
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
         .child(if search_active { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
         .child(if search_active { crate::search_workspace::view(s).absolute(0.0, 0.0) } else { el() });
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(crate::command_picker::modal(s)).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s)).child(crate::session_controls::modal(s)).child(crate::model_picker::modal(s)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
 }
 
 fn conversation_state(s: &State) -> El {

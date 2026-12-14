@@ -1,5 +1,5 @@
 use crate::{State, client, session_controls as controls};
-use rune::{Align, El, Latest, ScrollSpec, Side, TextEdit, TextStyle, Tx, col, el, text, text_input};
+use rune::{Align, El, Latest, ScrollSpec, Side, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 use serde::Deserialize;
 #[derive(Clone, Deserialize)] pub struct Entry { pub kind: String, pub name: String, #[serde(default)] pub description: Option<String> }
 #[derive(Deserialize)] struct Catalog { entries: Vec<Entry> }
@@ -96,14 +96,20 @@ fn choose(s: &mut State, i: usize, tx: &mut Tx) {
     }
 }
 fn catalog_supported(s: &State) -> bool { s.controls.supports(if s.project_draft.is_some() { "project-catalog" } else { "catalog" }) }
-pub fn open(s: &mut State, tx: &mut Tx) { if catalog_supported(s) && s.draft_key().is_some() { s.commands.open = true; s.commands.inline = false; s.commands.query = TextEdit::new(""); s.commands.selected = 0; if !s.commands.loaded { refresh(s); } tx.focus("command-query", true); } }
-pub fn toolbar(s: &State) -> El { if !catalog_supported(s) { return el(); } controls::button(s, "command-picker", "/", open).label("Commands and skills").help("Find a command or skill") }
 pub fn modal(s: &State) -> El {
     if !s.commands.open { return el(); } let t = s.preferences.theme(); let mut options = col().key("command-options").role("listbox").label("Available commands and skills").w_full().max_h(330.0).min_h(0.0).scroll(ScrollSpec::default()).gap(4.0);
     if let Some(error) = &s.commands.error { options = options.child(text(error.clone()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()).child(controls::button(s, "command-retry", "Retry catalog", |s, _| refresh(s))); }
     else if s.commands.loading { options = options.child(text("Loading commands and skills…").role("status").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
     else { let hits = matches(s); if hits.is_empty() { options = options.child(text("No matching commands or skills.").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
         for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; let label = spelling(entry, &s.commands.entries);
+            if s.commands.inline {
+                let category=if entry.kind=="control"{"Session control"}else if entry.kind=="skill"{"Skill"}else if entry.name.contains(':'){"MCP prompt"}else{"Command"};
+                options=options.child(col().key(format!("command-option-{i}")).role("option").label(&label).a11y_selected(position==s.commands.selected).focusable(false).w_full().padding(9.0).gap(4.0).radius(6.0).hover_fill(t.row).fill(if position==s.commands.selected{t.row}else{t.surface}).border(if position==s.commands.selected{1.0}else{0.0},t.rule)
+                    .child(row().w_full().gap(8.0).center_y().child(text(label).font(TextStyle::new(12.0,700.0).lh(18.6)).color(t.text).grow(1.0).min_w(0.0).truncate()).child(text(category).font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)))
+                    .child(text(entry.description.as_deref().unwrap_or("No description provided.")).font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).w_full().truncate())
+                    .on_hover(move|s:&mut State|s.commands.selected=position).on_press(move|s:&mut State,tx:&mut Tx|choose(s,i,tx)));
+                continue;
+            }
             options = options.child(col().key(format!("command-option-{i}")).role("option").label(&label).a11y_selected(position == s.commands.selected).focusable(true).w_full().min_h(48.0).padding(10.0).gap(4.0).radius(8.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink).fill(if position == s.commands.selected { t.row } else { t.surface })
                 .child(text(label).font(TextStyle::new(12.0, 500.0)).color(t.ink).w_full().wrap())
                 .child(text(format!("{} · {}", entry.kind, entry.description.as_deref().unwrap_or(""))).font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap())
@@ -111,10 +117,10 @@ pub fn modal(s: &State) -> El {
         }
     }
     if s.commands.inline {
-        return col().key("inline-slash-picker").w(520.0).max_h(390.0).padding(12.0).gap(8.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
+        return col().key("inline-slash-picker").w_full().max_h(360.0).padding(7.0).mb(8.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
             .on_focus_within_change(|s: &mut State, focused, _| s.commands.inline_focused = focused)
-            .anchored_fit("composer-box", Side::Top, Align::Start, 8.0)
-            .child(text("Commands and skills · ↑ ↓ · Tab / Enter select · Esc close").font(TextStyle::new(10.0, 400.0)).color(t.subtle).w_full().wrap()).child(options);
+            .child(row().w_full().padding(8.0).gap(12.0).center_y().child(text("Commands, skills & MCP prompts").font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.subtle).grow(1.0).min_w(0.0).wrap()).child(text("↑ ↓ · Tab / Enter select · Esc close").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)))
+            .child(options.gap(0.0).max_h(313.0));
     }
     col().key("command-picker-dialog").role("dialog").label("Commands and skills").w(520.0).max_h(430.0).padding(12.0).gap(10.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
         .anchored_fit("composer-box", Side::Top, Align::Start, 8.0).focus_return(s.draft_key().map_or(String::new(), |thread| format!("composer-{thread}")))

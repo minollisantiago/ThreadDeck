@@ -55,6 +55,7 @@ mod vim_editor;
 mod shell;
 mod workspace_rail;
 mod interface_popup;
+mod composer_chrome;
 mod composer;
 mod navigation;
 mod route_history;

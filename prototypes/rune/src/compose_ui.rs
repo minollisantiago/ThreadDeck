@@ -109,7 +109,8 @@ pub fn view(s: &State) -> El {
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
-    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(34.0).pb(14.0).gap(10.0);
+    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(34.0).pb(14.0)
+        .on_hover_change(|s:&mut State,inside,_|s.shell.composer_hovered=inside);
     if s.composer.expanded {
         panel = panel.max_w(f32::MAX).grow(1.0).min_h(0.0).h_full().label("Expanded prompt editor")
             .child(el().key("restore-compact-composer").role("button").label("Back to chat").focusable(true).min_h(36.0).focus_ring(2.0, 2.0, t.ink)
@@ -138,7 +139,8 @@ pub fn view(s: &State) -> El {
     }
     if let Some(error) = &s.downloads.error { panel = panel.child(text(error.clone()).key("download-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
-    let mut editor = col().key("composer-box").w_full().radius(15.0).clip_rounded(15.0).fill(t.surface)
+    if s.commands.open&&s.commands.inline {panel=panel.child(crate::command_picker::modal(s));}
+    let mut editor = col().key("composer-box").w_full().padding(1.0).radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
         .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused)
         .on_drop_files(composer::drop_files).accepts_files({ let enabled = composer::can_attach(s); move |_| enabled })
@@ -154,7 +156,7 @@ pub fn view(s: &State) -> El {
         } else { (vec![], false) };
         let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
             .text_highlights(search_matches.into_iter().enumerate().map(|(index, range)| rune::TextHighlight::new(range, appearance::mix(t.accent, t.surface, 0.22)).pad(0.0).vpad(0.0).radius(2.0).key(format!("vim-match-{index}"))))
-            .placeholder("Ask anything, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
+            .placeholder("Ask anything, / for commands and skills, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
             .return_inserts_newline(true)
             .expanded(s.commands.open && s.commands.inline).controls(if s.commands.inline { "command-options" } else { "" })
             .active_descendant(if s.commands.inline { crate::command_picker::active_option(s) } else { String::new() })
@@ -175,7 +177,7 @@ pub fn view(s: &State) -> El {
                  handled
             });
         editor = editor.child(if s.composer.expanded { auto_grow(field, 1, 100_000).key("composer-grow").grow(1.0).min_h(0.0).max_h(f32::MAX) }
-            else { auto_grow(field, 1, 7).key("composer-grow").min_h(62.0).max_h(180.0) });
+            else { auto_grow(field, 2, 7).key("composer-grow").min_h(69.0).max_h(180.0) });
         if search_limited {
             editor = editor.child(text("Vim search painting is limited to 4096 matches and drafts up to 1 MiB; search navigation is unchanged.").key("vim-search-paint-limit").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
         }
@@ -231,13 +233,9 @@ pub fn view(s: &State) -> El {
         }
     }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
-        .child(icon_button(s, "attach-files", "Attach files", "Paperclip", false, composer::attach).disabled(!composer::can_attach(s)));
-    if s.controls.supports("audio-prompt") {
-        tools = tools.child(icon_button(s, "record-audio", "Record audio prompt", "Mic", false, crate::audio_recording::start).disabled(!crate::audio_recording::can_start(s)));
-    }
+        .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
-    tools = tools.child(crate::model_picker::toolbar(s));
-    tools = tools.child(crate::command_picker::toolbar(s));
+    if s.thread.is_some()&&s.controls.supports("model-controls"){tools=tools.child(crate::model_picker::toolbar(s));}
     if s.composer.expanded {
         if s.preferences.vim_enabled() {
             let current = s.composer.vim_editor.as_ref().filter(|(key, _)| Some(key) == s.draft_key()).map(|(_, editor)| editor);
@@ -249,11 +247,17 @@ pub fn view(s: &State) -> El {
         tools = tools.child(el().key("toggle-vim").role("button").label(if s.preferences.vim_enabled() { "Vim on; turn Vim off" } else { "Vim off; turn Vim on" }).checked(s.preferences.vim_enabled()).focusable(true).min_h(34.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
             .child(text(if s.preferences.vim_enabled() { "Vim on" } else { "Vim off" }).font(font(11.0)).color(t.ink)).on_press(toggle_vim));
     }
-    tools = tools.child(el().grow(1.0))
-        .child(crate::session_controls::stop_button(s))
-        .child(icon_button(s, "toggle-composer", if s.composer.expanded { "Restore compact composer · Ctrl P, P" } else { "Expand composer · Ctrl P, P" }, if s.composer.expanded { "Minimize2" } else { "Expand" }, false, toggle))
-        .child(icon_button(s, "queue-message", "Queue · Ctrl+Shift+Enter", "ListPlus", false, |s, _| composer::send(s, "queue")).disabled(blocked || empty || too_long || !s.controls.supports("queue")))
-        .child(icon_button(s, "send-message", "Send · Ctrl+Enter", "ArrowUp", true, |s, _| composer::send(s, "send")).disabled(blocked || empty || too_long));
+    let working=crate::chat_header::working(s);
+    let send_only=draft.and_then(|d|crate::command_picker::parse(&d.text.text,&s.commands.entries)).is_some_and(|(entry,_)|entry.kind=="skill"||entry.kind=="control");
+    let queued=working&&!send_only;
+    let pending=s.composer.outgoing.iter().any(|item|&item.thread==thread&&!item.terminal());
+    tools=tools.child(el().grow(1.0).min_w(0.0))
+        .child(crate::composer_chrome::tool(s,"toggle-composer",if s.composer.expanded{"Restore compact composer"}else{"Expand composer"},false,toggle));
+    if working&&s.controls.supports("abort"){tools=tools.child(crate::composer_chrome::stop(s));}
+    if s.controls.supports("audio-prompt")&&!s.composer.recording.pending()&&!draft.is_some_and(|d|d.files.iter().any(|file|file.audio_prompt)){
+        tools=tools.child(crate::composer_chrome::tool(s,"record-audio","Record audio prompt",!crate::audio_recording::can_start(s),crate::audio_recording::start));
+    }
+    tools=tools.child(crate::composer_chrome::tool(s,"send-message",if pending{"Pending…"}else if queued{"Queue"}else{"Send"},blocked||empty||too_long||queued&&!s.controls.supports("queue"),move|s,_|composer::send(s,if queued{"queue"}else{"send"})));
     editor = editor.child(tools);
     if s.composer.dragging {
         editor = editor.child(col().key("file-drop-hint").absolute(0.0, 0.0).w_full().h_full().center().gap(8.0).radius(15.0).fill(t.surface).border(1.0, t.accent).a11y_hidden()
@@ -269,8 +273,9 @@ pub fn view(s: &State) -> El {
         else if blocked { "Delivery/upload pending · do not resend".into() }
         else if too_long { format!("{count} / 50,000 characters · over limit") }
         else if s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(key, editor)| key == thread && editor.command.is_some()) { "Vim command line · Enter applies locally · Escape cancels · never sends".into() }
-        else { "Enter adds a line · Ctrl+Enter sends · Ctrl+Shift+Enter queues".into() };
-    panel.child(text(feedback).key("composer-feedback").role("status").font(font(10.0)).color(if too_long { t.danger } else { t.subtle }).w_full().wrap())
+        else { String::new() };
+    if !s.composer.expanded||working||!feedback.is_empty(){panel=panel.child(crate::composer_chrome::footer(s,&feedback,working,blocked||empty||too_long));}
+    panel.child(crate::composer_chrome::storage(s))
 }
 pub fn outgoing(s: &State) -> El {
     let Some(thread) = s.draft_key().filter(|_| !s.replay_mode) else { return el(); };

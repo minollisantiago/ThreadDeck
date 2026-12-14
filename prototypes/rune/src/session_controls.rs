@@ -55,10 +55,6 @@ pub fn button(s: &State, key: &str, label: &str, action: impl Fn(&mut State, &mu
     let t = s.preferences.theme(); el().key(key).role("button").label(label).help(label).focusable(true).min_h(32.0).px(10.0).radius(8.0).center().hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
         .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.ink)).on_press(action)
 }
-pub fn stop_button(s: &State) -> El {
-    if !s.controls.supports("abort") || !crate::chat_header::working(s) { return el(); }
-    button(s, "stop-turn", if s.controls.stopping { "Stopping…" } else { "Stop" }, request_stop).disabled(s.controls.stopping)
-}
 pub fn connection(s: &State) -> El {
     if s.demo || s.controls.supports("prompt") { return el(); } let t = s.preferences.theme();
     row().key("bridge-connection").w_full().gap(12.0).center_y()
