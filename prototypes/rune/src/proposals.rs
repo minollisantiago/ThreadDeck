@@ -176,23 +176,7 @@ fn badge_colors(s: &State, status: &str) -> (rune::Color, rune::Color) {
     };
     (ink, crate::appearance::mix(base, t.surface, 0.12))
 }
-struct LightCards { edge: rune::Color, neutral: rune::Color, neutral_ink: rune::Color, neutral_edge: rune::Color, selection: rune::Color, selection_ink: rune::Color }
-fn light_cards(s: &State) -> LightCards {
-    use crate::appearance::{Light, Palette, hex};
-    // Exact lifted-surface tokens from src/light-card-contrast.css. These are
-    // proposal-sidebar paint only, not a change to other workspaces' styling.
-    let [edge, neutral, neutral_ink, neutral_edge] = match s.preferences.light {
-        Light::Original => ["#c9c2d2", "#e6e1ed", "#51465e", "#a698b5"],
-        Light::Porcelain => ["#bdc6d0", "#e1e6ec", "#354253", "#929eac"],
-        Light::Paper => ["#c7bcaa", "#e9e0cf", "#514536", "#aa977b"],
-        Light::Slate => ["#a4b7ca", "#dce6f1", "#30465e", "#8ba0b7"],
-    }.map(hex);
-    let [selection_ink, selection] = match s.preferences.palette {
-        Palette::Pink => ["#92294f", "#f8dce7"], Palette::Lavender => ["#6235a0", "#e9dff8"],
-        Palette::Blue => ["#075d89", "#dceef9"], Palette::Green => ["#21613c", "#dcf0e2"], Palette::Peach => ["#91401a", "#fae6d6"],
-    }.map(hex);
-    LightCards { edge, neutral, neutral_ink, neutral_edge, selection, selection_ink }
-}
+fn light_cards(s: &State) -> crate::appearance::LightCards { s.preferences.light_cards() }
 fn proposal_row(s: &State, p: &Proposal, last: bool) -> El {
     let t = s.preferences.theme(); let selected = s.proposals.selected.as_ref() == Some(&p.id);
     let light = s.preferences.mode == crate::appearance::Mode::Light; let cards = light_cards(s);

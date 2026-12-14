@@ -59,7 +59,11 @@ fn names(s: &State) -> bool { s.controls.supports("schedule-names-v1") && s.sche
 pub fn create(s: &mut State, tx: &mut Tx) {
     if !crate::schedules::writable(s) || s.schedules.ops.locked() { return; }
     let id = s.projects.get(s.project).filter(|p| crate::identity::valid_id(&p.id)).or_else(|| s.projects.iter().find(|p| crate::identity::valid_id(&p.id))).map(|p| p.id.clone()).unwrap_or_default();
-    s.schedules.editor = Some(Editor::new(id, None)); tx.focus("schedule-edit-prompt", true);
+    create_for(s, &id, tx);
+}
+pub(super) fn create_for(s: &mut State, project: &str, tx: &mut Tx) {
+    if !crate::schedules::writable(s) || s.schedules.ops.locked() || !s.projects.iter().any(|p| p.id == project && crate::identity::valid_id(&p.id)) { return; }
+    s.schedules.editor = Some(Editor::new(project.into(), None)); tx.focus("schedule-edit-prompt", true);
 }
 pub fn edit(s: &mut State, tx: &mut Tx) {
     if !crate::schedules::writable(s) || s.schedules.ops.locked() { return; }

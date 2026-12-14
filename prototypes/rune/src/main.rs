@@ -32,6 +32,7 @@ mod desktop_identity;
 mod thread_windows;
 mod project_create;
 mod schedules;
+mod schedule_ui;
 mod proposals;
 mod operation_journal;
 mod schedule_operations;

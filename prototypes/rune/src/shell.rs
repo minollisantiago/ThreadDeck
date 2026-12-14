@@ -31,6 +31,7 @@ impl Shell {
         icon!("Puzzle");
         icon!("Mic"); icon!("Play"); icon!("Trash2");
         icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert");
+        icon!("CalendarDays");
         self.cache = Some(cache);
     }
 }
@@ -78,7 +79,8 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         return finder::input_key(s, event, tx);
     }
     if s.proposals.visible { return crate::proposals::input_key(s, event, tx); }
-    if s.schedules.visible || s.plugins.visible { return false; }
+    if s.schedules.visible { return crate::schedule_ui::input_key(s, event, tx); }
+    if s.plugins.visible { return false; }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && !event.mods.alt && !event.mods.shift {
         match &event.key {
             rune::Key::Text(value) if value.eq_ignore_ascii_case("n") => { crate::project_create::choose(s, tx); return true; }
@@ -136,7 +138,7 @@ pub fn rail(s: &State) -> El {
                 history_search::activate(s, tx);
             }))
             .child(crate::catch_up::trigger(s))
-            .child(icon_button(s, "rail-schedules", "Schedules", "Clock3", s.schedules.visible, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
+            .child(icon_button(s, "rail-schedules", "Schedules", "CalendarDays", s.schedules.visible, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
             .child(icon_button(s, "rail-proposals", "Proposals", "Lightbulb", s.proposals.visible, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx); }))
             .child(icon_button(s, "rail-plugins", "Plugins", "Puzzle", s.plugins.visible, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); })))
         .child(el().grow(1.0))

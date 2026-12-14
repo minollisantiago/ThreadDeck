@@ -1,10 +1,10 @@
 //! Published schedule inventory. Opening/refreshing this surface is GET-only.
 use crate::{State, client, session_controls::button};
-use rune::{El, Latest, ScrollSpec, TextEdit, TextStyle, Tx, col, row, text, text_input};
+use rune::{El, Latest, TextEdit, TextStyle, Tx, col, row, text};
 use serde::Deserialize;
 use std::time::Duration;
 
-fn next_run(task: &Schedule) -> String {
+pub(super) fn next_run(task: &Schedule) -> String {
     if task.status == "failed" { return format!("No future run planned · failed {} schedule\nLast backend occurrence: {}", if task.kind == "at" { "one-time" } else { "recurring" }, task.next_run_at); }
     let label = if task.status == "running" { "Occurrence being dispatched" } else { "Next planned run" };
     let Ok(instant) = chrono::DateTime::parse_from_rfc3339(&task.next_run_at) else { return format!("{label}: time unavailable\nBackend timestamp: {}", task.next_run_at); };
@@ -50,13 +50,14 @@ fn decode(value: serde_json::Value) -> Result<Inventory, String> {
 }
 pub struct Workspace {
     pub visible: bool, pub worker: Latest<Result<Inventory, String>>, pub data: Option<Inventory>,
-    pub selected: Option<u64>, pub error: Option<String>, busy: bool, next_refresh: f64,
+    pub selected: Option<u64>, pub error: Option<String>, pub(super) busy: bool, next_refresh: f64,
     pub ops: crate::schedule_operations::Operations, pub editor: Option<crate::schedule_editor::Editor>,
     pub confirmation: Option<(String, Schedule)>, fresh: Option<std::time::Instant>,
-    query: TextEdit, filter: &'static str, collapsed: std::collections::HashSet<String>,
+    pub(super) query: TextEdit, pub(super) filter: &'static str, pub(super) collapsed: std::collections::HashSet<String>,
+    pub(super) details: bool,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, worker: Latest::default(), data: None, selected: None, error: None, busy: false, next_refresh: 0.0, ops: crate::schedule_operations::Operations::new(port), editor: None, confirmation: None, fresh: None, query: TextEdit::new(""), filter: "all", collapsed: Default::default() } }
+    pub fn new(port: u16) -> Self { Self { visible: false, worker: Latest::default(), data: None, selected: None, error: None, busy: false, next_refresh: 0.0, ops: crate::schedule_operations::Operations::new(port), editor: None, confirmation: None, fresh: None, query: TextEdit::new(""), filter: "all", collapsed: Default::default(), details: false } }
 }
 pub fn writable(s: &State) -> bool { !s.demo && s.controls.supports("schedules-v1") && s.controls.error.is_none() && s.chat_header.connected() && s.schedules.error.is_none() && !s.schedules.busy && s.schedules.data.is_some() && s.schedules.fresh.is_some_and(|at| at.elapsed().as_secs() < 30) }
 pub fn refresh(s: &mut State) {
@@ -68,7 +69,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     s.proposals.visible = false;
     s.plugins.visible = false;
     crate::reading::leave(s, tx); s.schedules.visible = true;
-    refresh(s); tx.focus("schedules-refresh", true);
+    refresh(s); tx.focus(if s.preferences.sidebar_hidden { "schedules-refresh" } else { "schedule-search" }, true);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::schedule_operations::poll(s, now, tx);
@@ -76,7 +77,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.schedules.busy = false; s.schedules.next_refresh = now + 15.0; changed = true;
         match result {
             Ok(data) => {
-                if !data.schedules.iter().any(|t| Some(t.id) == s.schedules.selected) { s.schedules.selected = data.schedules.first().map(|t| t.id); }
+                if !data.schedules.iter().any(|t| Some(t.id) == s.schedules.selected) { s.schedules.selected = data.schedules.first().map(|t| t.id); s.schedules.details = false; tx.scroll_to_y("schedules-document", 0.0); }
                 s.schedules.data = Some(data); s.schedules.error = None; s.schedules.fresh = Some(std::time::Instant::now());
             }
             Err(error) => s.schedules.error = Some(error),
@@ -92,78 +93,21 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
 fn copy(s: &State, value: impl Into<String>) -> El {
     text(value.into()).selectable(true).font(TextStyle::new(12.0, 400.0).lh(21.0)).color(s.preferences.theme().text).w_full().wrap()
 }
-fn shown(task: &Schedule, project: &str, query: &str, filter: &str) -> bool {
+pub(super) fn shown(task: &Schedule, project: &str, query: &str, filter: &str) -> bool {
     (filter == "all" || task.kind == filter) && format!("{} {} {project}", task.title(), task.prompt.as_deref().unwrap_or(&task.preview)).to_lowercase().contains(query)
 }
-pub fn sidebar(s: &State) -> El {
-    let t = s.preferences.theme(); let w = &s.schedules;
-    let mut body = col().key("schedule-list").role("group").label("Schedules by project").w_full().grow(1.0).min_h(0.0).gap(10.0).scroll(ScrollSpec::default());
-    if let Some(data) = &w.data {
-        let query = w.query.text.trim().to_lowercase();
-        let mut projects: Vec<(String, String)> = s.projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
-        for task in &data.schedules { if !projects.iter().any(|(id, _)| id == &task.project_id) { projects.push((task.project_id.clone(), format!("Unregistered project {}", task.project_id))); } }
-        let mut count = 0;
-        for (id, name) in projects {
-            let tasks: Vec<_> = data.schedules.iter().filter(|task| task.project_id == id && shown(task, &name, &query, w.filter)).collect();
-            if tasks.is_empty() { continue; }
-            count += tasks.len(); let collapsed = w.collapsed.contains(&id); let target = id.clone();
-            let mut group = col().w_full().gap(4.0).child(button(s, &format!("schedule-group-{id}"), &format!("{} # {name} · {} schedules", if collapsed { "▸" } else { "▾" }, tasks.len()), move |s, _| { if !s.schedules.collapsed.remove(&target) { s.schedules.collapsed.insert(target.clone()); } }).checked(!collapsed));
-            if !collapsed { for task in tasks { let id = task.id; group = group.child(button(s, &format!("schedule-{id}"), &format!("{} · #{id} · {}", task.title(), task.status), move |s, _| s.schedules.selected = Some(id)).checked(w.selected == Some(id))); } }
-            body = body.child(group);
-        }
-        if count == 0 { body = body.child(copy(s, if w.query.text.is_empty() && w.filter == "all" { "No schedules yet. Use New schedule to add one." } else { "No matching schedules." }).role("status")); }
-    } else { body = body.child(copy(s, if w.busy { "Loading schedules…" } else { "Schedules unavailable." }).role("status")); }
-    let mut filters = row().w_full().gap(6.0).wrap();
-    for (key, label) in [("all", "All"), ("cron", "Recurring"), ("at", "One-time")] { filters = filters.child(button(s, &format!("schedule-filter-{key}"), label, move |s, _| s.schedules.filter = key).checked(w.filter == key)); }
-    col().key("schedules-sidebar").w(430.0).h_full().padding(16.0).gap(12.0).fill(t.surface).radius(14.0).border(1.0, t.rule)
-        .child(copy(s, "Project schedules").font(TextStyle::new(16.0, 500.0)))
-        .child(text_input(&w.query, TextStyle::new(12.0, 400.0)).key("schedule-search").label("Search projects or schedules").placeholder("Search projects or schedules…", t.subtle).single_line().w_full().h(36.0).padding(8.0).fill(t.row).color(t.text).radius(6.0).focus_ring(2.0, 2.0, t.ink).on_edit(|s: &mut State| &mut s.schedules.query))
-        .child(filters).child(body)
+pub fn sidebar(s: &State) -> El { crate::schedule_ui::sidebar(s) }
+pub fn view(s: &State) -> El { crate::schedule_ui::view(s) }
+pub(super) fn select(s: &mut State, id: u64, tx: &mut Tx) {
+    if s.schedules.selected != Some(id) { s.schedules.selected = Some(id); s.schedules.details = false; tx.scroll_to_y("schedules-document", 0.0); }
 }
-pub fn view(s: &State) -> El {
-    let t = s.preferences.theme(); let w = &s.schedules;
-    let mut body = col().key("schedules-document").w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default());
-    body = body.child(operation_notice(s));
-    if !s.controls.supports("schedules-v1") { body = body.child(copy(s, "Schedules require a connected bridge with schedules-v1 support. No requests or changes are made on unsupported bridges.").role("status")); }
-    if let Some(error) = &w.error { body = body.child(copy(s, format!("Schedules unavailable: {error}. Displayed inventory may be stale; changes are disabled.")).key("schedules-error").role("alert").color(t.danger)); }
-    if let Some(data) = &w.data {
-        body = body.child(copy(s, format!("Last successful inventory: {} (backend Unix milliseconds) · schedule names {}", data.checked_at, if data.names_supported && s.controls.supports("schedule-names-v1") { "supported" } else { "unavailable" })).color(t.subtle));
-        // Detached/hidden-sidebar windows still expose the same navigation surface.
-        if s.detached || s.preferences.sidebar_hidden { body = body.child(sidebar(s).w_full().h(220.0)); }
-        if data.schedules.is_empty() { body = body.child(copy(s, "No schedules yet.").key("schedules-empty").role("status")); }
-        if let Some(task) = data.schedules.iter().find(|task| Some(task.id) == w.selected) {
-            let project = s.projects.iter().find(|p| p.id == task.project_id).map_or(task.project_id.as_str(), |p| p.name.as_str());
-            let disabled = !writable(s) || w.ops.locked();
-            body = body.child(row().w_full().gap(8.0).wrap()
-                .child(button(s, "schedule-run", "Run now…", |s, tx| confirm(s, "run", tx)).disabled(disabled || !task.editable))
-                .child(button(s, "schedule-edit", "Edit schedule", crate::schedule_editor::edit).disabled(disabled || !task.editable || task.prompt.is_none()))
-                .child(button(s, "schedule-delete", "Delete schedule…", |s, tx| confirm(s, "delete", tx)).disabled(disabled)));
-            body = body.child(text(task.title()).key("schedule-title").font(TextStyle::new(18.0, 500.0)).color(t.text).w_full().wrap())
-                .child(copy(s, format!("{} · {}", if task.status == "running" { "Dispatching (not AI completion)" } else { &task.status }, if task.kind == "at" { "One-time" } else { "Recurring" })))
-                .child(copy(s, next_run(task)).key("schedule-next-run"))
-                .child(copy(s, format!("Project: {project}\nDestination: {}\nExpression: {}\nTimezone: {}", task.thread_id.as_ref().map(|id| format!("Continue thread {id}")).unwrap_or_else(|| if task.notify_only { "Channel notification only".into() } else { "New conversation each run".into() }), task.expression, task.timezone)))
-                .child(copy(s, "Instruction · full saved prompt").color(t.subtle))
-                .child(copy(s, task.prompt.as_deref().unwrap_or("The stored payload could not be decoded. Its preview is not safe to edit.")).key("schedule-instruction"))
-                .child(copy(s, format!("Agent: {}\nModel: {}\nOverlap: {}\nEditable: {}\nRevision: {}", task.agent.as_deref().unwrap_or("Default"), task.model.as_deref().unwrap_or("Project default"), if task.allow_concurrency { "Allow concurrent sessions" } else if task.kind == "at" { "Wait while previous session is busy" } else { "Skip while previous session is busy" }, task.editable, task.revision)));
-            if let Some(command) = &task.pre_run { body = body.child(copy(s, format!("Pre-run shell command (read-only):\n{command}\nRuns on the Kimaki machine, including Run now. Saving never executes this command.")).key("schedule-prerun")); }
-            if let Some(error) = &task.last_error { body = body.child(copy(s, format!("Dispatch error: {error}")).key("schedule-dispatch-error").role("alert").color(t.danger)); }
-        }
-    } else if w.busy { body = body.child(copy(s, "Loading schedules…").role("status")); }
-    col().key("schedules-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0, t.rule)
-        .child(row().w_full().padding(16.0).gap(8.0).center_y()
-            .child(text("Project schedules").font(TextStyle::new(16.0, 500.0)).color(t.text).grow(1.0))
-            .child(button(s, "schedules-refresh", "Refresh schedules", |s, _| refresh(s)).disabled(w.busy || !s.controls.supports("schedules-v1")))
-            .child(button(s, "schedule-new", "New schedule", crate::schedule_editor::create).disabled(!writable(s) || w.ops.locked()))
-            .child(button(s, "schedules-close", "Return to conversation", |s, tx| { s.schedules.visible = false; crate::reading::restore(s, tx); })))
-        .child(body)
-}
-fn confirm(s: &mut State, action: &str, tx: &mut Tx) {
+pub(super) fn confirm(s: &mut State, action: &str, tx: &mut Tx) {
     if !writable(s) || s.schedules.ops.locked() { return; }
     if let Some(task) = s.schedules.data.as_ref().and_then(|d| d.schedules.iter().find(|t| Some(t.id) == s.schedules.selected)).filter(|t| action == "delete" || t.editable).cloned() {
         s.schedules.confirmation = Some((action.into(), task)); tx.focus("schedule-confirm-cancel", true);
     }
 }
-fn operation_notice(s: &State) -> El {
+pub(super) fn operation_notice(s: &State) -> El {
     let ops = &s.schedules.ops; let t = s.preferences.theme(); let mut notice = col().key("schedule-operation").w_full().gap(8.0);
     if let Some(error) = &ops.error { notice = notice.child(copy(s, error.clone()).key("schedule-operation-error").role("alert").color(t.danger)); }
     if let Some(error) = &ops.link_error { notice = notice.child(copy(s, error.clone()).key("schedule-thread-error").role("alert").color(t.danger)); }

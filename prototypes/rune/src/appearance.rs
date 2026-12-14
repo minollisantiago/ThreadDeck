@@ -36,6 +36,10 @@ pub struct Theme {
     pub text: Color, pub muted: Color, pub subtle: Color, pub rule: Color,
     pub accent: Color, pub ink: Color, pub working: Color, pub warning: Color, pub danger: Color,
 }
+pub(crate) struct LightCards {
+    pub edge: Color, pub neutral: Color, pub neutral_ink: Color, pub neutral_edge: Color,
+    pub selection: Color, pub selection_ink: Color,
+}
 pub fn hex(value: &str) -> Color { rune::color::hex(value).expect("source design token") }
 impl Palette {
     pub fn color(self) -> Color { hex(match self { Self::Pink => "#f77c9d", Self::Lavender => "#b1a7f2", Self::Blue => "#88c1f2", Self::Green => "#8fd9af", Self::Peach => "#f2be7e" }) }
@@ -46,6 +50,20 @@ pub fn mix(a: Color, b: Color, amount: f32) -> Color {
     Color { r: channel(a.r, b.r), g: channel(a.g, b.g), b: channel(a.b, b.b), a: a.a * amount + b.a * (1.0 - amount) }
 }
 impl Preferences {
+    /// Shared lifted-card tokens from src/light-card-contrast.css.
+    pub(crate) fn light_cards(&self) -> LightCards {
+        let [edge, neutral, neutral_ink, neutral_edge] = match self.light {
+            Light::Original => ["#c9c2d2", "#e6e1ed", "#51465e", "#a698b5"],
+            Light::Porcelain => ["#bdc6d0", "#e1e6ec", "#354253", "#929eac"],
+            Light::Paper => ["#c7bcaa", "#e9e0cf", "#514536", "#aa977b"],
+            Light::Slate => ["#a4b7ca", "#dce6f1", "#30465e", "#8ba0b7"],
+        }.map(hex);
+        let [selection_ink, selection] = match self.palette {
+            Palette::Pink => ["#92294f", "#f8dce7"], Palette::Lavender => ["#6235a0", "#e9dff8"],
+            Palette::Blue => ["#075d89", "#dceef9"], Palette::Green => ["#21613c", "#dcf0e2"], Palette::Peach => ["#91401a", "#fae6d6"],
+        }.map(hex);
+        LightCards { edge, neutral, neutral_ink, neutral_edge, selection, selection_ink }
+    }
     pub fn vim_enabled(&self) -> bool { self.vim != Some(false) }
     pub fn badge(&self, state: &str) -> (Color, Color) {
         let t = self.theme();
