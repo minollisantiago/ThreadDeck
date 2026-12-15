@@ -253,7 +253,7 @@ reversed and unsupported ranges fail closed. Shell, files, write/quit, applicati
 commands and command chains remain refused; Enter/Ctrl+Enter never submit prompts.
 No host dispatcher or external executable is present. Explicit `/pattern/` and
 `?pattern?` Ex addresses,
-substitution/global/sort, confirmation and Ex repeat are
+ substitution/global, numeric/regex-key sorting, confirmation and Ex repeat are
 not implemented. In particular, upstream modalkit 0.0.32's default substitution
 handlers themselves return unimplemented; this integration does not claim otherwise.
 
@@ -397,3 +397,20 @@ The Rust workspace passes 158 client + 2 recorder + 2 player + 2 HTML + 1 adapte
 tests; Windows cross-build and the complete native D3D12 regression pass.
 The paused/restarted earlier full attempts were interrupted, not passing evidence;
 the final uninterrupted full run completed all assertions.
+
+Local `:sort`/`:sor` now transforms a completely validated line range (the whole
+draft if omitted), with stable lexical ordering, `!` reverse, `i` Unicode-lowercase
+keys and `u` key deduplication retaining the first spelling. Native empty final
+lines are real lines, not an engine sentinel: sorting may move that empty line;
+no trailing newline is silently stripped or introduced. The existing mature Ex
+parser resolves ranges/marks/repeated searches; replacement enters the same modal
+buffer through blackhole native-edit import, preserving registers and one-step
+undo/redo. Work is limited to drafts of 1 MiB and ranges of 10000 lines. Numeric,
+regex-key and other flags, arguments and command chains refuse before mutation;
+this is not complete Vim sort syntax or OS-locale collation. Unit checks cover
+stable Unicode dedup/reverse, exact newlines, bounds, register preservation,
+atomic refusal and shared undo/redo. Native dark/light checks cover durable range
+sorting, exact undo and unsupported-flag refusal without delivery. The first new
+light fixture clicked the theme button after focusing the editor, so subsequent
+keys correctly did not edit; moving that fixture-only theme selection before
+composer focus fixes the test without changing product input routing or pacing.

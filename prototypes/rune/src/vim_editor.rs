@@ -222,6 +222,14 @@ impl Editor {
         }
         let command: CommandDescription = input.parse().map_err(|error| format!("Vim Ex: {error}"))?;
         let name = command.command.as_str();
+        let sort = matches!(name, "sor" | "sort");
+        let sort_flags = if sort {
+            let flags = command.arg.text.trim();
+            if !flags.chars().all(|ch| matches!(ch, 'i' | 'u' | ' ' | '\t')) {
+                return Err("Vim Ex: sort supports only i (ignore case), u (unique) and ! (reverse); no edit was applied.".into());
+            }
+            Some((flags.contains('i'), flags.contains('u')))
+        } else { None };
         if matches!(name, "noh" | "nohl" | "nohlsearch") {
             if command.bang || command.range.is_some() || !command.arg.text.trim().is_empty() {
                 return Err("Vim Ex: nohlsearch accepts no range, bang or arguments.".into());
@@ -236,13 +244,13 @@ impl Editor {
             "j" | "join" => Some(EditAction::Join(if command.bang { JoinStyle::NoChange } else { JoinStyle::OneSpace })),
             _ => None,
         };
-        if history.is_none() && operation.is_none() && !name.is_empty() {
+        if history.is_none() && operation.is_none() && !sort && !name.is_empty() {
             return Err("This Ex command is not available in the prompt editor; it never sends or executes anything.".into());
         }
-        if command.bang && !matches!(name, "j" | "join") || history.is_some() && (command.range.is_some() || !command.arg.text.trim().is_empty()) || name.is_empty() && !command.arg.text.trim().is_empty() {
+        if command.bang && !matches!(name, "j" | "join" | "sor" | "sort") || history.is_some() && (command.range.is_some() || !command.arg.text.trim().is_empty()) || name.is_empty() && !command.arg.text.trim().is_empty() {
             return Err("Vim Ex: unsupported arguments, range or bang; no local edit was applied.".into());
         }
-        let (register, update, count) = ex_arguments(&command.arg.text, matches!(name, "d" | "del" | "delete" | "y" | "yank"))?;
+        let (register, update, count) = if sort { (None, RegisterUpdateStyle::Replace, None) } else { ex_arguments(&command.arg.text, matches!(name, "d" | "del" | "delete" | "y" | "yank"))? };
         let context = EditContextBuilder::default().target_shape(Some(TargetShape::LineWise)).register(register).register_update(update).build();
         if let Some(history) = history {
             return self.buffer.editor_command(&EditorAction::History(history), &(self.group, viewport, &context), &mut self.store).map(|_| ()).map_err(|error| format!("Vim: {error}"));
@@ -251,7 +259,10 @@ impl Editor {
         let text = self.text();
         let last = text.bytes().filter(|byte| *byte == b'\n').count();
         let current = self.buffer.get_leader(self.group).y.min(last);
-        let (mut first, mut end) = ex_range(command.range.as_ref(), current, last, |mark| {
+        // Unlike delete/yank, an unaddressed sort covers the entire draft.
+        let all = RangeSpec::Single(RangeEnding(RangeEndingType::All, vec![]));
+        let range = if sort && command.range.is_none() { Some(&all) } else { command.range.as_ref() };
+        let (mut first, mut end) = ex_range(range, current, last, |mark| {
             self.store.cursors.get_mark(String::new(), mark).map(|cursor| cursor.y).map_err(|error| format!("Vim Ex: {error}"))
         }, |line, direction| {
             let pattern = self.store.registers.get_last_search().to_string();
@@ -266,6 +277,27 @@ impl Editor {
                 .filter(|line| *line <= last)
                 .ok_or_else(|| "Vim Ex: search pattern not found; no edit was applied.".into())
         })?;
+        if let Some((ignore_case, unique)) = sort_flags {
+            if text.len() > 1024 * 1024 || end - first + 1 > 10_000 {
+                return Err("Vim Ex: sort exceeds the 1 MiB / 10000-line local editing limit; no edit was applied.".into());
+            }
+            // Sort only validated local lines. Stable keys retain the first spelling
+            // for :sort iu. No regex/file expansion or host dispatcher is involved.
+            let mut lines: Vec<_> = text.split('\n').collect();
+            let mut sorted: Vec<_> = lines[first..=end].iter().map(|line| {
+                (if ignore_case { line.to_lowercase() } else { (*line).to_string() }, *line)
+            }).collect();
+            sorted.sort_by(|a, b| if command.bang { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) });
+            if unique { sorted.dedup_by(|a, b| a.0 == b.0); }
+            lines.splice(first..=end, sorted.iter().map(|(_, line)| *line));
+            let mut replacement = TextEdit::new(&lines.join("\n"));
+            replacement.set_caret(byte(&replacement.text, &Cursor::new(first, 0)));
+            // Import the validated transformation through the same mature buffer
+            // and blackhole replacement used for native edits: one undo, no yank
+            // register overwrite, no replacement of the editor/history/marks store.
+            self.import(&replacement, viewport)?;
+            return Ok(());
+        }
         if let Some(count) = count {
             // Vim's trailing count starts at the final addressed line, not the
             // beginning of an explicit range. Validate the entire span first.
@@ -561,6 +593,45 @@ impl Editor {
         run(&mut editor, &mut edit, ":u\n:1yank\nGp"); assert_eq!(edit.text, "one\ncafé\nthree\nfour\none");
         run(&mut editor, &mut edit, ":1,2join\n"); assert_eq!(edit.text, "one café\nthree\nfour\none");
         run(&mut editor, &mut edit, ":u\n:1,2j!\n"); assert_eq!(edit.text, "onecafé\nthree\nfour\none");
+    }
+    #[test] fn local_ex_sort_is_bounded_atomic_and_shares_modal_undo() {
+        let original = "keep\nzèbre\nAlpha\nalpha\nAlpha\n尾\nend";
+        let mut edit = TextEdit::new(original); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "\"ayy:2,6sort iu\n");
+        assert!(editor.status.is_none(), "{:?}", editor.status);
+        assert_eq!(edit.text, "keep\nAlpha\nzèbre\n尾\nend");
+        assert_eq!(edit.focus, 5);
+        assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "keep\n");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, original);
+        run(&mut editor, &mut edit, ":redo\n"); assert_eq!(edit.text, "keep\nAlpha\nzèbre\n尾\nend");
+        run(&mut editor, &mut edit, "u:2,6sort!\n");
+        assert_eq!(edit.text, "keep\n尾\nzèbre\nalpha\nAlpha\nAlpha\nend");
+        run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, original);
+        for line in [":sort n\n", ":sort /a/\n", ":sort i | !echo nope\n", ":9sort\n", ":6,2sort\n", ":sort 2\n"] {
+            let before = (edit.text.clone(), edit.carets());
+            run(&mut editor, &mut edit, line);
+            assert!(editor.status.is_some(), "{line}");
+            assert_eq!((edit.text.clone(), edit.carets()), before, "{line}");
+        }
+        run(&mut editor, &mut edit, ":%sort\n");
+        assert_eq!(edit.text, "Alpha\nAlpha\nalpha\nend\nkeep\nzèbre\n尾");
+    }
+    #[test] fn local_ex_sort_defaults_to_all_lines_and_preserves_exact_newlines() {
+        for (source, expected) in [("z\na", "a\nz"), ("z\na\n", "\na\nz"), ("", ""), ("b\n\na", "\na\nb")] {
+            let mut edit = TextEdit::new(source); edit.set_caret(0);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, ":sort\n");
+            assert!(editor.status.is_none(), "{:?}", editor.status);
+            assert_eq!(edit.text, expected);
+            run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, source);
+        }
+        let source = "z\n".repeat(10_001);
+        let mut edit = TextEdit::new(&source); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, ":sort\n");
+        assert!(editor.status.as_ref().is_some_and(|status| status.contains("limit")));
+        assert_eq!(edit.text, source); assert_eq!(edit.focus, 0);
     }
     #[test] fn local_ex_addresses_validate_before_any_selection_or_text_changes() {
         let mut edit = TextEdit::new("one\ntwo\nthree\nfour"); edit.set_caret(0);

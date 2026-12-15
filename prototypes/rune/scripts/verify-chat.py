@@ -895,6 +895,30 @@ exit $p.ExitCode"""
                 assert any(n.get('text') == 'one café\nthree' for n in nodes) and not state['submits']
                 print('PASS: native Ex explicit line range joins Unicode text through the mature buffer engine.')
 
+                sort_text = 'keep\nzèbre\nAlpha\nalpha\nAlpha\n尾\nend'
+                sort_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
+                    {'t': 1.0, 'type': 'type', 'text': sort_text, 'every': .08}, tap(4.5, 'toggle-composer')]
+                sort_keys = [':', '2', ',', '6', 's', 'o', 'r', 't', ' ', 'i', 'u', 'Enter']
+                for light in [False, True]:
+                    reset()
+                    events = ([tap(.3, 'theme-toggle')] if light else []) + sort_opened
+                    nodes, native_state = capture('vim-ex-sort-light' if light else 'vim-ex-sort-dark', events + modal_keys(4.9, sort_keys), 7.2)
+                    assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'keep\nAlpha\nzèbre\n尾\nend'
+                    assert any(n.get('key') == 'vim-mode' and n.get('text') == 'NORMAL' for n in nodes)
+                    assert not state['submits']
+                print('PASS: native dark/light Ex range sort uses stable Unicode ignore-case/unique keys and persists only the unsent transformation.')
+
+                reset()
+                nodes, native_state = capture('vim-ex-sort-undo', sort_opened + modal_keys(4.9, sort_keys + ['u']), 7.4)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == sort_text
+                assert not state['submits']
+                reset()
+                nodes, native_state = capture('vim-ex-sort-refusal', sort_opened + modal_keys(4.9, [':', 's', 'o', 'r', 't', ' ', 'n', 'Enter']), 6.8)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == sort_text
+                assert any(n.get('key') == 'vim-status' and 'supports only' in n.get('text', '') for n in nodes)
+                assert not state['submits']
+                print('PASS: native sort shares exact single-step modal undo and unsupported numeric flags refuse without mutation or dispatch.')
+
                 reset()
                 nodes, native_state = capture('vim-ex-invalid-range', ex_opened + modal_keys(3.2, [':', '9', 'd', 'Enter']), 5.0)
                 assert any(n.get('key') == 'vim-status' and 'outside the draft' in n.get('text', '') for n in nodes)
