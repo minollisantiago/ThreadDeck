@@ -43,7 +43,9 @@ def main():
                 state = case / 'state/ThreadDeckRunePrototype'
                 state.mkdir(parents=True)
                 (state / 'preferences.json').write_text(json.dumps({'mode': mode, 'dark': 'graphite', 'light': 'original', 'profile': profile, 'filter': 'all'}))
-                (case / 'input.json').write_text(json.dumps({'events': [tap(.7, 'profile-trigger'), *events]}))
+                # The compact rail intentionally scrolls its bottom controls.
+                reveal = [{'t': .4, 'type': 'wheel', 'key': 'workspace-rail', 'dy': -800}] if int(size.split('x')[1]) <= 680 else []
+                (case / 'input.json').write_text(json.dumps({'events': [*reveal, tap(.7, 'profile-trigger'), *events]}))
                 path = win + '\\' + name
                 command = f"""$ErrorActionPreference='Stop';
 $env:LOCALAPPDATA='{path}\\state'; $env:THREADDECK_RUNE_PORT='{server.server_port}'; $env:THREADDECK_RUNE_GPU_REPORT='{path}\\gpu.json';
