@@ -122,7 +122,7 @@ fn workspace(s: &State, window_size: (f32, f32)) -> El {
     if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
     let pane = if s.plugins.visible { crate::plugins::view(s) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
-            .child(crate::catch_up::tabs(s)).child(if s.catch_up.visible { crate::catch_up::view(s) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
+            .child(crate::catch_up::tabs(s,(window_size.0-if s.detached{24.0}else{100.0+if hidden{0.0}else{sidebar_width+12.0}}).max(0.0))).child(if s.catch_up.visible { crate::catch_up::view(s,window_size.0) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };
     // Keep the covered document mounted: opening/cancelling search must not
     // recreate its composer, lose its reading position or expose hidden controls.
