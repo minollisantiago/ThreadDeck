@@ -54,6 +54,7 @@ mod compose_ui;
 mod vim_editor;
 mod shell;
 mod workspace_rail;
+mod sidebar_resize;
 mod interface_popup;
 mod composer_chrome;
 mod composer;

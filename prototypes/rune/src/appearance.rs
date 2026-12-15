@@ -28,6 +28,7 @@ pub struct Preferences {
     // Missing in legacy Rust preferences means on, matching Electron's default.
     // Never read or modify Electron localStorage.
     pub vim: Option<bool>,
+    pub sidebar_width: Option<f32>,
 }
 
 #[derive(Clone, Copy)]

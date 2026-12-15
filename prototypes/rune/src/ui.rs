@@ -101,20 +101,23 @@ fn workspace(s: &State, window_size: (f32, f32)) -> El {
         footer = footer.child(text(s.renderer.clone()).key("renderer-info").font(font(10.0)).color(t.muted).w_full().wrap())
             .child(text(metrics).key("workload-metrics").font(font(10.0)).color(t.muted).w_full().wrap());
     }
-    let chrome_motion = Curve::tween(0.26, Easing::cubic(0.22, 1.0, 0.36, 1.0));
+    let chrome_motion: rune::Anim = if s.shell.sidebar_resizing { rune::Anim::INSTANT } else { Curve::tween(0.26, Easing::cubic(0.22, 1.0, 0.36, 1.0)).into() };
     let expanded = s.composer.expanded && !s.replay_mode;
     let composer = col().w_full().px(1.0).pb(1.0).items_center().child(crate::compose_ui::view(s));
     let conversation = col().key("conversation-pane").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0, t.rule)
         .child(crate::chat_header::view(s)).child(if expanded { el() } else { header }).child(if expanded { el() } else { transcript })
         .child(if expanded { composer.grow(1.0).min_h(0.0) } else { composer })
         .child(if s.preferences.diagnostics { footer } else { el() });
-    // Keep the fixed-width browser mounted so closing clips/slides its existing
+    // Keep the browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
     let hidden = s.preferences.sidebar_hidden;
-    let mut browser = (if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).absolute(0.0, 0.0).offset(if hidden { -430.0 } else { 0.0 }, 0.0)
+    let sidebar_width = crate::sidebar_resize::width(s.preferences.sidebar_width, window_size.0);
+    let mut browser = (if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).w(sidebar_width).absolute(0.0, 0.0).offset(if hidden { -sidebar_width } else { 0.0 }, 0.0)
         .offset_motion(chrome_motion);
     if hidden { browser = browser.inert().a11y_hidden(); }
-    let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { 442.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser);
+    // Animate only visibility; direct resizing must follow the pointer without lag.
+    let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { sidebar_width + 12.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser)
+        .child(if hidden { el() } else { crate::sidebar_resize::handle(s, window_size.0).absolute(sidebar_width, 0.0) });
     let mut workspace = row().w_full().h_full().padding(12.0).fill(t.ground);
     if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
     let pane = if s.plugins.visible { crate::plugins::view(s) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
@@ -254,6 +257,22 @@ mod sidebar_motion_tests {
     }
     fn width(rt: &Runtime<State>) -> f32 { rt.presented("sidebar-slot").unwrap().0[2] }
     fn advance(rt: &mut Runtime<State>, frames: usize) { for _ in 0..frames { rt.frame(1.0 / 60.0); } }
+
+    #[test]
+    fn dragging_resizes_the_shared_sidebar_without_animation_lag() {
+        let mut state = crate::initial(); state.demo = true; state.replay_mode = false;
+        state.preferences = Default::default();
+        let mut rt = Runtime::new(state, view, (1920.0, 940.0), Env::new(true, 1.0));
+        rt.frame(0.0);
+        let (x,y) = rt.find("sidebar-resizer").unwrap();
+        rt.pointer_down(x,y); rt.pointer_move(x+60.0,y); rt.frame(1.0/60.0);
+        assert!((width(&rt)-502.0).abs()<0.1, "{:?}", rt.presented("sidebar-slot"));
+        assert!((rt.presented("thread-sidebar").unwrap().0[2]-490.0).abs()<0.1);
+        rt.pointer_up(x+60.0,y); advance(&mut rt,30);
+        assert!((width(&rt)-502.0).abs()<0.1);
+        toggle(&mut rt); advance(&mut rt,30); toggle(&mut rt); advance(&mut rt,30);
+        assert!((width(&rt)-502.0).abs()<0.1);
+    }
 
     #[test]
     fn closes_and_opens_without_changing_rail_geometry() {
