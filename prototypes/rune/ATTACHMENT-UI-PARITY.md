@@ -31,9 +31,10 @@ This pass changes the Rust client only. References are the production Electron
 
 ## Audio boundary
 
-**This is not full inline audio-player parity.** Rust still previews audio and
-opens its existing isolated local player. The chat card labels this boundary
-explicitly, instead of presenting nonfunctional inline seek/speed/volume controls.
+The original attachment pass used a separate player. The subsequent
+`AUDIO-INLINE-PARITY.md` pass replaces ordinary message/composer actions with
+native inline playback/recording controls over isolated hidden media engines.
+That document records the current boundaries and remaining acceptance work.
 
 The companion's actual play/pause, waveform seek, remaining time, cycling speed
 and volume popover have been restyled to the Electron pill and now receive the

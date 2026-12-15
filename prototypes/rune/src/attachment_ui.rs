@@ -99,19 +99,13 @@ fn waveform(value:Option<&str>)->Vec<f32>{
     for c in value.bytes(){if c==b'='{break;}let value=match c{b'A'..=b'Z'=>c-b'A',b'a'..=b'z'=>c-b'a'+26,b'0'..=b'9'=>c-b'0'+52,b'+'=>62,b'/'=>63,_=>return vec![]};bits=(bits<<6)|value as u32;count+=6;if count>=8{count-=8;out.push(((bits>>count)&255)as f32/255.0);if out.len()==256{break;}}}out
 }
 fn audio_card(s:&State,message:&str,file:&Attachment)->El{
-    let t=s.preferences.theme();let peaks=waveform(file.waveform.as_deref());let empty=peaks.is_empty();let bars=if empty{vec![0.0;64]}else{peaks};
-    let mut wave=row().key(format!("audio-waveform-{}",file.id)).grow(1.0).min_w(40.0).h(24.0).center_y().opacity(if empty{0.6}else{1.0}).a11y_hidden();
-    for peak in bars{wave=wave.child(el().grow(1.0).h(24.0).center().child(el().w(1.8).h((peak*21.0).max(2.0)).radius(0.9).fill(t.muted)));}
-    let seconds=file.duration_secs.filter(|s|s.is_finite()&&*s>0.0).unwrap_or(0.0).floor()as u64;
-    let id=message.to_owned();let attachment=file.clone();
-    let mut controls=row().w_full().h(44.0).pl(6.0).pr(10.0).py(6.0).gap(10.0).center_y().radius(24.0).fill(t.row)
-        .child(el().key(format!("preview-{}",file.id)).role("button").label(format!("Preview audio: {}",file.filename)).help("Preview audio, then open the local player · playback never transcribes or sends").help_side(Side::Top).help_delay(0.35).focusable(true).size(30.0,30.0).center().radius(15.0).fill(t.accent).focus_ring(2.0,3.0,t.ink)
-            .child(icon("Play",15.0,t.ground)).on_press(move|s:&mut State,_:&mut Tx|open(s,&id,&attachment)))
-        .child(wave).child(text(format!("{}:{:02}",seconds/60,seconds%60)).font(font(11.0,400.0)).color(t.muted));
-    if s.controls.supports("audio-prompt"){let id=message.to_owned();let attachment=file.clone();controls=controls.child(action(s,format!("forward-audio-{}",file.id),"Use as prompt".into(),"CornerUpRight",!crate::composer::can_forward_audio(s,message,file),move|s,_|crate::composer::forward_audio(s,&id,&attachment)).size(24.0,28.0).min_w(24.0));}
-    col().key(format!("attachment-card-{}",file.id)).role("group").label(format!("Audio: {}",file.filename)).w_full().max_w(430.0).gap(4.0).child(controls)
+    let peaks=waveform(file.waveform.as_deref());let mut forward=el();
+    if s.controls.supports("audio-prompt"){let id=message.to_owned();let attachment=file.clone();forward=action(s,format!("forward-audio-{}",file.id),"Use as prompt".into(),"CornerUpRight",!crate::composer::can_forward_audio(s,message,file),move|s,_|crate::composer::forward_audio(s,&id,&attachment)).size(24.0,28.0).min_w(24.0);}
+    let key=crate::inline_audio::published_key(message,file);let id=message.to_owned();let attachment=file.clone();
+    col().key(format!("attachment-card-{}",file.id)).role("group").label(format!("Audio: {}",file.filename)).w_full().max_w(430.0).gap(4.0)
+        .child(crate::inline_audio::player(s,&key,file.duration_secs.filter(|n|n.is_finite()&&*n>0.0).unwrap_or(0.0),&peaks,forward,move|s,_|crate::inline_audio::play_published(s,&id,&attachment)))
         .on_hover_change(|s:&mut State,inside,_|s.shell.attachment_hovered=inside).on_focus_within_change(|s:&mut State,inside,_|s.shell.attachment_focused=inside)
-        .child(row().w_full().gap(8.0).center_y().child(text("Playback opens in the local player").font(font(10.0,400.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap()).child(download_action(s,message,file)))
+        .child(row().w_full().child(el().grow(1.0)).child(download_action(s,message,file)))
 }
 pub fn image_dialog(s:&State,viewport:(f32,f32))->El{
     let t=s.preferences.theme();let ready=s.preview.image.as_ref().filter(|image|image.size().is_some()&&image.error().is_none());

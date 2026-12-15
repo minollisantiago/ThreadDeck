@@ -55,6 +55,8 @@ mod vim_editor;
 mod shell;
 mod workspace_rail;
 mod sidebar_resize;
+mod audio_bridge;
+mod inline_audio;
 mod interface_popup;
 mod composer_chrome;
 mod composer;
@@ -109,6 +111,7 @@ struct State {
     deleted: HashSet<String>,
     composer: composer::Composer,
     preview: attachments::Preview,
+    inline_audio: inline_audio::Audio,
     thumbnails: attachments::Thumbnails,
     downloads: attachments::Downloads,
     navigation: navigation::Navigation,
@@ -264,6 +267,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= thread_windows::poll(s);
     changed |= desktop::poll(s, tx);
     changed |= audio_recording::poll(s, tx);
+    changed |= inline_audio::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);
     changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
@@ -448,6 +452,7 @@ fn initial() -> State {
         composer: composer::Composer::new(demo), navigation: navigation::Navigation::default(),
         routes: route_history::History::default(),
         preview: attachments::Preview::new(),
+        inline_audio: Default::default(),
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
         seen: catch_up.initial_read.clone(), inventory_busy: false,

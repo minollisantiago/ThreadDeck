@@ -9,12 +9,14 @@ pub struct Recorder {
     pub target: Option<String>, host: Option<Host>, pub retained: Option<Recording>,
     pub uploading: bool, upload: rune::Latest<Result<File, String>>, pub player: Option<crate::audio_playback::Player>,
     pub status: Option<String>,
+    pub live: crate::audio_bridge::Snapshot,
+    pub preview_recording: Option<Recording>, pub attached_id: Option<String>,
 }
 impl Recorder {
     pub fn pending(&self) -> bool { self.host.is_some() || self.retained.is_some() || self.uploading }
     pub fn blocks(&self, key: &str) -> bool { self.pending() && self.target.as_deref() == Some(key) }
 }
-struct Host { child: Option<std::process::Child>, input: Option<std::process::ChildStdin>, result: mpsc::Receiver<Result<Option<Recording>, String>>, completed: Option<Result<Option<Recording>, String>> }
+struct Host { child: Option<std::process::Child>, input: Option<mpsc::Sender<crate::audio_bridge::Command>>, result: mpsc::Receiver<Result<Option<Recording>, String>>, completed: Option<Result<Option<Recording>, String>>, updates: crate::audio_bridge::Updates, started: bool }
 impl Host {
     fn poll(&mut self) -> Option<Result<Option<Recording>, String>> {
         if self.completed.is_none() { self.completed = self.result.try_recv().ok(); }
@@ -40,12 +42,20 @@ fn block(reader: &mut impl Read, max: usize) -> Result<Vec<u8>, String> {
     let size = u64::from_le_bytes(size); if size == 0 || size > max as u64 { return Err("Invalid recording size".into()); }
     let mut bytes = vec![0; size as usize]; reader.read_exact(&mut bytes).map_err(|e| e.to_string())?; Ok(bytes)
 }
-fn receive(reader: &mut impl Read) -> Result<Option<Recording>, String> {
+fn receive(reader: &mut impl Read) -> Result<Option<Recording>, String> { receive_live(reader,None) }
+fn receive_live(reader: &mut impl Read, updates: Option<&crate::audio_bridge::Updates>) -> Result<Option<Recording>, String> {
     // Clean EOF before a packet is an explicit cancel, not an empty recording.
     let mut first = [0]; if reader.read(&mut first).map_err(|e| e.to_string())? == 0 { return Ok(None); }
     let mut reader = first.as_slice().chain(reader);
     #[derive(serde::Deserialize)] #[serde(deny_unknown_fields)] struct Metadata { mime: String }
-    let metadata: Metadata = serde_json::from_slice(&block(&mut reader, 1024)?).map_err(|e| e.to_string())?;
+    let metadata: Metadata = loop {
+        let bytes=block(&mut reader,4096)?;
+        if let Ok(snapshot)=serde_json::from_slice::<crate::audio_bridge::Snapshot>(&bytes){
+            if !snapshot.valid(){return Err("Invalid recording telemetry".into());}
+            if let Some(send)=updates{send.publish(snapshot);}continue;
+        }
+        break serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    };
     let extension = match metadata.mime.as_str() { "audio/webm" => "webm", "audio/ogg" => "ogg", "audio/mp4" => "m4a", _ => return Err("Unsupported recording codec".into()) };
     let bytes = block(&mut reader, LIMIT)?;
     if reader.read(&mut [0]).map_err(|e| e.to_string())? != 0 { return Err("Unexpected recording data".into()); }
@@ -56,14 +66,19 @@ fn launch(light: bool) -> Result<Host, String> {
     #[cfg(windows)] {
         use std::{io::Write, process::{Command, Stdio}};
         let app = std::env::current_exe().map_err(|e| e.to_string())?;
-        let helper = app.parent().ok_or("Application directory unavailable")?.join("threaddeck-audio-recorder.exe");
-        let mut child = Command::new(helper).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
+        let directory=app.parent().ok_or("Application directory unavailable")?;
+        let bundled=directory.join(format!("{}-audio-recorder.exe",app.file_stem().unwrap_or_default().to_string_lossy()));
+        let helper=if bundled.is_file(){bundled}else{directory.join("threaddeck-audio-recorder.exe")};
+        let mut child = Command::new(helper).arg("--inline").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
             .map_err(|e| format!("Could not start recording companion: {e}. Attach an audio file instead."))?;
         let mut input = child.stdin.take().ok_or("Recorder lifeline unavailable")?;
         input.write_all(&[u8::from(light)]).map_err(|e| e.to_string())?;
         let mut output = child.stdout.take().ok_or("Recording output unavailable")?;
-        let (send, result) = mpsc::channel(); std::thread::spawn(move || { let _ = send.send(receive(&mut output)); });
-        Ok(Host { child: Some(child), input: Some(input), result, completed: None })
+        let (send, result) = mpsc::channel();let updates=crate::audio_bridge::Updates::default();let update=updates.clone();
+        std::thread::spawn(move || { let _ = send.send(receive_live(&mut output,Some(&update))); });
+        let(command,commands)=mpsc::channel::<crate::audio_bridge::Command>();
+        std::thread::spawn(move||{while let Ok(command)=commands.recv(){let Ok(mut line)=serde_json::to_vec(&command)else{break;};line.push(b'\n');if input.write_all(&line).and_then(|_|input.flush()).is_err(){break;}}});
+        Ok(Host { child: Some(child), input: Some(command), result, completed: None, updates, started:false })
     }
 }
 pub fn can_start(s: &State) -> bool {
@@ -73,13 +88,17 @@ pub fn can_start(s: &State) -> bool {
 pub fn start(s: &mut State, _: &mut rune::Tx) {
     if !can_start(s) { return; }
     match launch(s.preferences.mode == crate::appearance::Mode::Light) {
-        Ok(host) => { s.composer.recording = Recorder { target: s.draft_key().cloned(), host: Some(host), status: Some("Recorder opened separately · press Start recording there; Attach never sends".into()), ..Default::default() }; s.composer.error = None; }
+        Ok(host) => { s.inline_audio.stop();s.composer.recording = Recorder { target: s.draft_key().cloned(), host: Some(host), live:crate::audio_bridge::Snapshot{state:"starting".into(),..Default::default()}, ..Default::default() }; s.composer.error = None; }
         Err(error) => s.composer.error = Some(error),
     }
 }
 pub fn discard(s: &mut State, _: &mut rune::Tx) {
     if s.composer.recording.uploading { return; } // Never abandon an in-flight acknowledged result.
-    s.composer.recording = Recorder::default(); s.composer.error = None;
+    s.inline_audio.stop();s.composer.recording = Recorder::default(); s.composer.error = None;
+}
+pub fn capturing(s:&State)->bool{s.composer.recording.host.is_some()}
+pub fn command(s:&mut State,command:crate::audio_bridge::Command){
+    if command.valid(true){if let Some(send)=s.composer.recording.host.as_ref().and_then(|host|host.input.as_ref()){let _=send.send(command);}}
 }
 pub fn can_retry(s: &State) -> bool {
     let r = &s.composer.recording;
@@ -103,17 +122,25 @@ fn attach(s: &mut State) {
     });
 }
 pub fn preview(s: &mut State, _: &mut rune::Tx) {
-    let Some(recording) = &s.composer.recording.retained else { return; };
-    match crate::audio_playback::launch(recording.bytes.as_ref().clone(), &recording.mime, &s.preferences, None) {
-        Ok(player) => s.composer.recording.player = Some(player), Err(error) => s.composer.error = Some(error),
-    }
+    let Some(recording) = s.composer.recording.retained.as_ref().or(s.composer.recording.preview_recording.as_ref()).cloned() else { return; };
+    crate::inline_audio::play_recording(s,recording);
 }
 pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
     let mut changed = false;
+    if let Some(host)=&mut s.composer.recording.host{
+        if let Some(snapshot)=host.updates.take(){
+            if !host.started && snapshot.state=="idle"{host.started=true;if let Some(send)=&host.input{let _=send.send(crate::audio_bridge::Command::Start);}}
+            s.composer.recording.live=snapshot;changed=true;
+        }
+    }
     // Never leave a hidden recording active after switching drafts or losing the
     // capability. Completed local bytes and in-flight uploads keep their target.
     if s.composer.recording.host.is_some() && (s.draft_key() != s.composer.recording.target.as_ref() || s.plugins.visible || s.proposals.visible || s.schedules.visible || s.catch_up.tab_open || !s.controls.supports("audio-prompt") || s.composer_stale()) {
         s.composer.recording.host = None; s.composer.recording.status = Some("Recording cancelled after navigation or connection/capability change".into()); changed = true;
+    }
+    if s.composer.recording.attached_id.as_ref().is_some_and(|id|s.composer.recording.target.as_ref().and_then(|key|s.composer.drafts.get(key)).is_none_or(|draft|!draft.files.iter().any(|f|&f.id==id))){
+        s.composer.recording.preview_recording=None;s.composer.recording.attached_id=None;
+        if s.inline_audio.key==crate::inline_audio::RECORDING{s.inline_audio.stop();}changed=true;
     }
     let result = s.composer.recording.host.as_mut().and_then(Host::poll);
     if let Some(result) = result {
@@ -126,24 +153,79 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
         s.composer.recording.uploading = false; changed = true;
         match result {
             Ok(file) => {
+                s.composer.recording.attached_id=Some(file.id.clone());
                 if let Some(target) = s.composer.recording.target.clone() { s.composer.drafts.entry(target).or_default().files.push(file); }
-                s.composer.recording.retained = None; s.composer.recording.player = None; s.upload_refs.refresh();
+                s.composer.recording.preview_recording=s.composer.recording.retained.take();s.composer.recording.player = None; s.upload_refs.refresh();
                 s.composer.recording.status = Some("Recording attached to its original draft · choose Send or Queue separately".into());
+                if s.draft_key()==s.composer.recording.target.as_ref(){tx.focus(format!("{}-play",crate::inline_audio::RECORDING),true);}
             }
             Err(error) => { s.composer.error = Some(format!("Recording not attached: {error}. Bytes retained locally; Retry attachment creates a new protected upload, never sends."));
                 s.composer.recording.status = Some("Recording retained locally · preview, retry attachment or discard · closing requires discard".into()); }
         }
     }
     if let Some(player) = &mut s.composer.recording.player { if let Some(event) = player.poll() { changed = true; match event {
-        crate::audio_playback::Event::Ready => {}, crate::audio_playback::Event::Closed => s.composer.recording.player = None,
+        crate::audio_playback::Event::Ready | crate::audio_playback::Event::Update(_) => {}, crate::audio_playback::Event::Closed => s.composer.recording.player = None,
         crate::audio_playback::Event::Failed(error) => { s.composer.error = Some(error); s.composer.recording.player = None; }
     } } }
     if s.composer.recording.host.is_some() || s.composer.recording.uploading || s.composer.recording.player.is_some() { tx.wake_after(std::time::Duration::from_millis(100)); }
     changed
 }
+pub fn view(s:&State)->rune::El{
+    use rune::{TextStyle,col,el,row,text};
+    use crate::inline_audio::{button,clock,player,wave,RECORDING};
+    let r=&s.composer.recording;let t=s.preferences.theme();let font=|size|TextStyle::new(size,400.0).lh(size*1.55);
+    let current=s.draft_key()==r.target.as_ref();
+    let mut out=col().key("inline-recorder").w_full().px(14.0).pb(8.0).gap(4.0);
+    if r.host.is_some()&&current{
+        let starting=r.live.state=="starting"||r.live.state=="idle";let paused=r.live.state=="paused";let live=matches!(r.live.state.as_str(),"recording"|"paused");
+        let mut capture=row().key("recording-controls").role("group").label("Audio recording").w_full().min_h(44.0).padding(6.0).gap(8.0).center_y().radius(24.0).fill(t.row)
+            .child(button(s,"discard-recording".into(),"Discard recording","Trash2",false,false,discard));
+        if starting{capture=capture.child(text("Waiting for microphone permission…").role("status").font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).truncate());}
+        else{
+            capture=capture.child(el().grow(1.0).min_w(40.0).child(wave(s,&r.live.peaks,0.0)))
+                .child(text(clock(r.live.time)).key("recording-time").role("timer").label("Recording duration").font(font(11.0)).color(if live&&!paused{t.ink}else{t.muted}).min_w(33.0))
+                .child(button(s,"pause-recording".into(),if paused{"Resume recording"}else{"Pause recording"},if paused{"Mic"}else{"Pause"},false,!live,|s,_|command(s,crate::audio_bridge::Command::TogglePause)))
+                .child(button(s,"finish-recording".into(),"Finish and attach recording · does not send","ArrowUp",true,!live,|s,_|command(s,crate::audio_bridge::Command::Finish)));
+        }
+        out=out.child(capture).child(text(match r.live.state.as_str(){"paused"=>"Recording paused","finalizing"=>"Finalizing recording…","transferring"=>"Attaching recording…","failed"=>"Recording failed · discard and try again",_=>""}).role("status").font(font(10.0)).color(t.muted));
+        if let Some(error)=&r.live.error{out=out.child(text(error).role("alert").font(font(11.0)).color(t.danger).w_full().wrap());}
+        return out;
+    }
+    if current&&(r.retained.is_some()||r.preview_recording.is_some()){
+        out=out.child(player(s,RECORDING,r.live.time,&r.live.peaks,el(),preview));
+        let mut status=row().w_full().gap(10.0).center_y().child(text(if r.uploading{"Attaching recording…"}else if r.retained.is_some(){"Recording not attached"}else{"Ready to send"}).role("status").font(font(10.0)).color(t.muted));
+        if r.retained.is_some(){status=status.child(el().key("retry-recording").role("button").label("Retry recording attachment").focusable(true).min_h(30.0).focus_ring(2.0,3.0,t.ink).disabled(!can_retry(s)).child(text("Retry attachment").font(font(10.0)).color(t.ink)).on_press(retry))
+            .child(button(s,"discard-recording".into(),"Discard local recording","Trash2",false,r.uploading,discard));}
+        return out.child(status);
+    }
+    if let Some(status)=&r.status{if r.pending(){return out.child(text(status).role("status").font(font(11.0)).color(t.muted).w_full().wrap()).child(button(s,"discard-recording".into(),"Discard local recording","Trash2",false,r.uploading,discard));}}
+    el()
+}
 #[cfg(test)] mod tests {
     use super::*;
     fn packet(metadata: &[u8], bytes: &[u8]) -> Vec<u8> { [(metadata.len() as u64).to_le_bytes().as_slice(), metadata, (bytes.len() as u64).to_le_bytes().as_slice(), bytes].concat() }
+    #[test] fn live_capture_telemetry_does_not_replace_or_upload_the_recording() {
+        let updates=crate::audio_bridge::Updates::default();
+        let state=serde_json::to_vec(&crate::audio_bridge::Snapshot{state:"paused".into(),time:3.0,peaks:vec![0.2],..Default::default()}).unwrap();
+        let bytes=[(state.len()as u64).to_le_bytes().as_slice(),&state,&packet(br#"{"mime":"audio/webm"}"#,b"local recording")].concat();
+        let result=receive_live(&mut bytes.as_slice(),Some(&updates)).unwrap().unwrap();
+        assert_eq!(result.bytes.as_slice(),b"local recording");assert_eq!(updates.take().unwrap().state,"paused");
+    }
+    #[test] fn native_capture_buttons_only_control_local_media() {
+        use rune::{Env,Runtime};
+        let mut s=crate::initial();s.demo=true;
+        let target=s.draft_key().cloned();
+        let(send,commands)=mpsc::channel();let(_,result)=mpsc::channel();
+        s.composer.recording=Recorder{target,host:Some(Host{child:None,input:Some(send),result,completed:None,updates:Default::default(),started:true}),live:crate::audio_bridge::Snapshot{state:"recording".into(),time:12.0,peaks:vec![0.4],..Default::default()},..Default::default()};
+        let mut rt=Runtime::new(s,|s:&State,_|view(s),(700.0,250.0),Env::new(true,1.0));rt.frame(0.0);
+        for(key,expected)in[("pause-recording","togglepause"),("finish-recording","finish")]{
+            let(x,y)=rt.find(key).unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);
+            assert_eq!(serde_json::to_value(commands.try_recv().unwrap()).unwrap()["command"],expected);
+        }
+        assert!(rt.state.composer.outgoing.is_empty());assert!(rt.state.composer.recording.retained.is_none());
+        let(x,y)=rt.find("discard-recording").unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);
+        assert!(!rt.state.composer.recording.pending());
+    }
     #[test] fn capture_output_is_bounded_typed_complete_and_has_no_app_identity() {
         let bytes = packet(br#"{"mime":"audio/webm"}"#, b"generated");
         let recording = receive(&mut bytes.as_slice()).unwrap().unwrap(); assert_eq!(*recording.bytes, b"generated"); assert!(recording.name.ends_with(".webm"));

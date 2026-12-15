@@ -33,5 +33,22 @@ function setVolume(value){audio.volume=value;volume.value=value;if(value>0)lastV
 const volumeButton=document.getElementById('volume-button'),volumePopover=document.getElementById('volume-popover'),volumeGroup=document.getElementById('volume-group');function volumeOpen(open){volumePopover.hidden=!open;volumeButton.setAttribute('aria-expanded',String(open))}volumeButton.onclick=()=>volumeOpen(volumePopover.hidden);document.addEventListener('pointerdown',event=>{if(!volumeGroup.contains(event.target))volumeOpen(false)});volumeGroup.addEventListener('focusout',event=>{if(!volumeGroup.contains(event.relatedTarget))volumeOpen(false)});
 volume.oninput=()=>setVolume(Number(volume.value));mute.onclick=()=>setVolume(audio.volume?0:lastVolume);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!volumePopover.hidden){volumeOpen(false);volumeButton.focus()}else location.href='http://threaddeck-audio.localhost/close'}});
+// Inline mode keeps the media decoder isolated; all visible controls are native.
+if(configuration.inline){
+  let phase='ready';
+  const report=()=>window.ipc.postMessage(JSON.stringify({state:phase,time:Number.isFinite(audio.currentTime)?Math.min(86400,audio.currentTime):0,duration:Number.isFinite(audio.duration)?Math.min(86400,audio.duration):0,peaks:[],error:phase==='failed'?'Audio unavailable or unsupported. Retry playback or download the attachment.':null}));
+  for(const[event,state]of [['play','playing'],['playing','playing'],['pause','paused'],['ended','ended'],['waiting','loading'],['error','failed']])audio.addEventListener(event,()=>{phase=state;report()});
+  for(const event of ['timeupdate','durationchange','seeked'])audio.addEventListener(event,report);
+  window.nativeAudio=command=>{
+    switch(command.command){
+      case'play': if(!loaded){loaded=true;audio.src='http://threaddeck-audio.localhost/audio';audio.load()}phase='loading';report();void audio.play().catch(()=>{phase='failed';report()});break;
+      case'pause':audio.pause();break;
+      case'seek':if(audio.readyState>=1)audio.currentTime=Math.max(0,Math.min(Number.isFinite(audio.duration)?audio.duration:86400,command.seconds));break;
+      case'speed':audio.defaultPlaybackRate=command.value;audio.playbackRate=command.value;break;
+      case'volume':audio.volume=command.value;break;
+    }
+  };
+  report();
+}
 play.focus();
 </script></html>

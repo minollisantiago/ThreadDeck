@@ -28,6 +28,7 @@ impl Preview {
             changed = true;
             self.status = match result {
                 crate::audio_playback::Event::Ready => "Audio player ready in a separate window · press Play there · closing this preview stops playback".into(),
+                crate::audio_playback::Event::Update(_) => self.status.clone(),
                 crate::audio_playback::Event::Closed => { self.player = None; "Audio player closed · reopen to play again".into() },
                 crate::audio_playback::Event::Failed(error) => { self.player = None; error },
             };
