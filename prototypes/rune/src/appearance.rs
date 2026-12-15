@@ -18,6 +18,9 @@ pub enum Light { #[default] Original, Porcelain, Paper, Slate }
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Filter { Active, #[default] All, Working, Attention, Recent, Later }
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SceneChoice { #[default] MoonlitGrove, Wispwood }
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -29,6 +32,7 @@ pub struct Preferences {
     // Never read or modify Electron localStorage.
     pub vim: Option<bool>,
     pub sidebar_width: Option<f32>,
+    pub scene: SceneChoice,
 }
 
 #[derive(Clone, Copy)]

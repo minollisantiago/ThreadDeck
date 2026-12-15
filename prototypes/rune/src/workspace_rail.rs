@@ -72,7 +72,7 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     if crate::calendar::allowed(s) {
         sections = sections.child(button(s, "rail-calendar", "CalendarRange", "Calendar", s.plugins.visible && s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }));
     }
-    sections = sections.child(button(s, "rail-moonlight", "Hush", "Moonlit grove", s.moonlight.is_some(), false, crate::moonlight::toggle)
+    sections = sections.child(button(s, "rail-moonlight", "Hush", "Scenes", s.moonlight.is_some(), false, crate::moonlight::toggle)
         .expanded(s.moonlight.is_some()).controls("moonlight-workspace"));
     let profile = el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
         .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
