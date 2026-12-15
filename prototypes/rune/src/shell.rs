@@ -6,7 +6,7 @@ use std::{collections::HashMap, sync::Arc};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Popup { Interface, Profile, Threads, Shortcuts, Desktop, Storage }
 pub struct Shell {
-    pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, cache: Option<ImageCache>,
+    pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, pub cache: Option<ImageCache>,
     pub rail: crate::workspace_rail::Rail,
     pub composer_hovered: bool, pub latest_hovered: bool, pub latest_focused: bool,
     pub attachment_hovered: bool, pub attachment_focused: bool,
@@ -77,6 +77,13 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
             }
         }
         return finder::input_key(s, event, tx);
+    }
+    if s.moonlight.is_some() {
+        if event.key == rune::Key::Escape && s.shell.popup.is_none() && !s.preview.open {
+            crate::moonlight::close(s, tx);
+            return true;
+        }
+        return false;
     }
     if s.proposals.visible { return crate::proposals::input_key(s, event, tx); }
     if s.schedules.visible { return crate::schedule_ui::input_key(s, event, tx); }

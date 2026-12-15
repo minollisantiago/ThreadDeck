@@ -12,7 +12,7 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::workspace_rail::configure_help(s, cx);
-    let viewport=cx.window_size();let body = workspace(s, viewport);
+    let viewport=cx.window_size();let body = workspace(s, viewport, cx.is_reduced_motion());
     let body=if crate::window_chrome::enabled() { crate::window_chrome::frame(s, cx, body) } else { body };
     // The image lightbox covers/centers in the full window, including its custom
     // titlebar, like Electron's fixed dialog even when the window is maximized.
@@ -20,7 +20,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
         .child(body).child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el))
 }
-fn workspace(s: &State, window_size: (f32, f32)) -> El {
+fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if let Some(startup) = crate::startup::view(s) { return startup; }
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };
@@ -128,10 +128,14 @@ fn workspace(s: &State, window_size: (f32, f32)) -> El {
     } else { conversation };
     // Keep the covered document mounted: opening/cancelling search must not
     // recreate its composer, lose its reading position or expose hidden controls.
-    let search_active = s.finder.active;
+    let overlay = if s.finder.active {
+        Some(crate::search_workspace::view(s))
+    } else {
+        s.moonlight.as_ref().map(|scene| scene.view(s, reduced_motion))
+    };
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
-        .child(if search_active { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
-        .child(if search_active { crate::search_workspace::view(s).absolute(0.0, 0.0) } else { el() });
+        .child(if overlay.is_some() { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
+        .child(overlay.map_or_else(el, |view| view.absolute(0.0, 0.0)));
     el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(crate::session_controls::modal(s)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
 }
 

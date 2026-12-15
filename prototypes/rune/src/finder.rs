@@ -104,7 +104,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 }
 pub fn remember_focus(s:&mut State,tx:&Tx){if !s.finder.active{s.finder.return_focus=tx.focused().map(str::to_owned);}}
 pub fn focus_conversation(s: &State, tx: &mut Tx) {
-    if !s.schedules.visible && !s.proposals.visible && !s.plugins.visible && !s.catch_up.visible
+    if s.conversation_visible()
         && let Some(key) = s.draft_key() { tx.focus(format!("composer-{key}"), true); }
     else if !s.detached && !s.preferences.sidebar_hidden { tx.focus("sidebar-search", true); }
     else { tx.blur(); }

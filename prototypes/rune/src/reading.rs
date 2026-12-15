@@ -28,6 +28,8 @@ impl Reading {
     }
 }
 pub fn leave(s: &mut State, tx: &mut Tx) {
+    // Every section that takes the transcript out of the tree ends the scene.
+    s.moonlight = None;
     if s.demo || s.replay_mode || s.cursor.is_empty() { return; }
     let Some(thread) = s.thread.clone() else { return; };
     let expanded = s.composer.expanded || s.catch_up.visible;

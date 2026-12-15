@@ -61,6 +61,7 @@ mod local_preview;
 mod profile_popup;
 mod accent_card;
 mod interface_popup;
+mod moonlight;
 mod composer_chrome;
 mod composer;
 mod navigation;
@@ -125,6 +126,7 @@ struct State {
     inventory_busy: bool,
     preferences: appearance::Preferences,
     shell: shell::Shell,
+    moonlight: Option<moonlight::Scene>,
     identity: identity::Identity,
     chat_header: chat_header::Header,
     reading: reading::Reading,
@@ -154,6 +156,9 @@ struct State {
 }
 
 impl State {
+    fn conversation_visible(&self) -> bool {
+        self.moonlight.is_none() && !self.catch_up.visible && !self.plugins.visible && !self.proposals.visible && !self.schedules.visible
+    }
     fn draft_key(&self) -> Option<&String> { self.project_draft.as_ref().or(self.thread.as_ref()) }
     fn composer_stale(&self) -> bool { if self.project_draft.is_some() { !self.chat_header.connected() } else { self.transcript_stale } }
     fn save_preferences(&mut self) {
@@ -194,6 +199,7 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    s.moonlight = None;
     s.schedules.visible = false;
     s.proposals.visible = false;
     s.plugins.visible = false;
@@ -464,7 +470,7 @@ fn initial() -> State {
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
         seen: catch_up.initial_read.clone(), inventory_busy: false,
-        preferences, shell: shell::Shell::new(preference_error), identity: identity::Identity::new(),
+        preferences, shell: shell::Shell::new(preference_error), moonlight: None, identity: identity::Identity::new(),
         chat_header: chat_header::Header::default(),
         reading: reading::Reading::default(),
         unread: unread::Unread::default(),

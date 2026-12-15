@@ -123,7 +123,7 @@ pub fn accept(s: &mut State, snapshot: &Snapshot) {
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let mut d = s.desktop.borrow_mut();
     d.views.remove(&s.desktop_id);
-    if s.window_focused && s.window_visible && !s.plugins.visible && !s.proposals.visible && !s.schedules.visible && !s.catch_up.visible && !s.replay_mode && !s.project_browser.open { if let Some(thread) = &s.thread { d.views.insert(s.desktop_id.clone(), thread.clone()); } }
+    if s.window_focused && s.window_visible && s.conversation_visible() && !s.replay_mode && !s.project_browser.open { if let Some(thread) = &s.thread { d.views.insert(s.desktop_id.clone(), thread.clone()); } }
     else { d.views.remove(&s.desktop_id); }
     let mut changed = false;
     while let Ok(event) = d.events.try_recv() { changed = true; match event {

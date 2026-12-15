@@ -86,6 +86,7 @@ fn update_batch(s: &mut State) {
     s.catch_up.entries.sort_by(|a, b| groups[&a.project_id].cmp(&groups[&b.project_id]).then_with(|| attention(&b.session.status).cmp(&attention(&a.session.status))).then_with(|| b.session.updated_at.cmp(&a.session.updated_at)));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    s.moonlight = None;
     s.finder.clear();
     s.schedules.visible = false;
     s.proposals.visible = false;
@@ -129,7 +130,7 @@ fn request(s: &mut State, entry: Entry, retry: bool) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.catch_up.disabled { return false; } let mut changed = false;
-    if s.window_focused && !s.finder.active && s.controls.supports("history") && s.chat_header.connected() && !s.plugins.visible && !s.proposals.visible && !s.schedules.visible && !s.catch_up.visible && !s.composer.expanded && !s.preview.open && !s.project_browser.open && !s.rename.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
+    if s.window_focused && !s.finder.active && s.controls.supports("history") && s.chat_header.connected() && s.conversation_visible() && !s.composer.expanded && !s.preview.open && !s.project_browser.open && !s.rename.open && !s.models.open && !s.commands.open && s.controls.stop_thread.is_none() && s.shell.popup.is_none() && !s.away && !s.transcript_stale && !s.cursor.is_empty()
         && s.messages.iter().any(|m| transcript::role(m) == transcript::Role::Assistant) {
         if let Some(session) = s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.thread_id == s.thread) {
             if let Some(thread) = &s.thread {

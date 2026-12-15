@@ -26,7 +26,11 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
         .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
         .hover_fill(t.row).focus_fill(t.row).hover_motion(motion(animated), motion(animated))
         .focus_ring(2.0, 2.0, t.accent).frame_motion(Anim::INSTANT)
-        .child(symbol(name, if selected { t.ink } else { t.muted }, animated).group_color(t.text))
+        .child({
+            let ink = if selected { t.ink } else { t.muted };
+            if name == "Hush" { shell::icon(s, name, 23.0, ink) }
+            else { symbol(name, ink, animated).group_color(t.text) }
+        })
         .on_press(callback)
 }
 /// Scope the styled help layer to the rail while it owns hover/keyboard focus.
@@ -58,7 +62,8 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     let group_gap = if short { 4.0 } else if small { 12.0 } else { 14.0 };
     let mut sections = col().key("rail-sections").role("group").label("Workspace sections").gap(group_gap).pt(15.0).min_w(36.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
-        .child(button(s, "rail-threads", "MessagesSquare", "Threads", !s.catch_up.visible && !s.schedules.visible && !s.proposals.visible && !s.plugins.visible, false, |s, tx| {
+        .child(button(s, "rail-threads", "MessagesSquare", "Threads", s.conversation_visible(), false, |s, tx| {
+            s.moonlight = None;
             s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = false;
             crate::catch_up::leave(s, tx); s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();
         }))
@@ -67,6 +72,8 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     if crate::calendar::allowed(s) {
         sections = sections.child(button(s, "rail-calendar", "CalendarRange", "Calendar", s.plugins.visible && s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }));
     }
+    sections = sections.child(button(s, "rail-moonlight", "Hush", "Moonlit grove", s.moonlight.is_some(), false, crate::moonlight::toggle)
+        .expanded(s.moonlight.is_some()).controls("moonlight-workspace"));
     let profile = el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
         .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
         .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, 30.0))
@@ -113,11 +120,13 @@ mod tests {
         for(key,y)in[("sidebar-toggle",75.0),("catch-up-trigger",131.0),("rail-threads",202.0),("rail-schedules",252.0),("rail-proposals",302.0),("rail-calendar",352.0),("rail-plugins",623.0),("theme-toggle",673.0),("settings-trigger",723.0),("rail-preview",773.0),("profile-trigger",823.0)]{
             assert_eq!(rt.presented(key).unwrap().0,[14.0,y,36.0,36.0],"{key}");
         }
+        assert_eq!(rt.presented("rail-moonlight").unwrap().0,[14.0,402.0,36.0,36.0]);
         assert!(rt.find("rail-search").is_none());assert!(rt.state.composer.outgoing.is_empty());
     }
     #[test] fn optional_calendar_does_not_leave_an_empty_rail_slot() {
         let rt=runtime(false,false,(1440.0,878.0));assert!(rt.find("rail-calendar").is_none());
-        assert_eq!(rt.presented("rail-sections").unwrap().0[3],151.0);assert_eq!(rt.presented("rail-plugins").unwrap().0[1],623.0);
+        assert_eq!(rt.presented("rail-moonlight").unwrap().0[1],352.0);
+        assert_eq!(rt.presented("rail-sections").unwrap().0[3],201.0);assert_eq!(rt.presented("rail-plugins").unwrap().0[1],623.0);
     }
     #[test] fn tooltips_wait_then_use_right_hand_source_surface_and_skip_delay() {
         for light in[false,true] {
