@@ -70,6 +70,7 @@ pub fn view(s: &State) -> El {
         let mut card = col().key(format!("finder-hit-{index}")).role("option").label(format!("{title} · {project}{}", if history { format!(" · {excerpt}") } else { String::new() }))
             .a11y_selected(active).focusable(true).focus_ring(2.0, 1.0, t.ink).w_full().padding(18.0).gap(9.0).radius(10.0)
             .fill(if active { t.row } else { t.surface }).hover_fill(t.row)
+            .on_hover_change(move|s:&mut State,inside,_|{if inside{s.finder.selected=index;}})
             .child(row().gap(7.0).center_y().child(shell::icon(s, "Hash", 13.0, t.subtle)).child(text(project).font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()))
             .child(text(title).font(TextStyle::new(15.0, 500.0).lh(23.25)).color(t.text).w_full().wrap());
         if history { card = card.child(text(excerpt).font(font(13.0)).color(t.muted).w_full().wrap()); }
@@ -93,7 +94,7 @@ pub fn view(s: &State) -> El {
             .child(col().w_full().max_w(960.0).gap(16.0).child(tabs).child(query)
                 .child(text(count).key("finder-count").role("status").font(font(11.0)).color(t.muted).w_full().wrap())))
         .child(col().key("search-results-scroll").w_full().grow(1.0).min_h(0.0).px(28.0).pb(24.0).items_center().scroll(ScrollSpec::default()).child(body))
-        .child(text("↑ ↓ Navigate results    Enter Open conversation    Esc Return").font(font(11.0)).color(t.subtle).w_full().px(28.0).py(14.0).wrap())
+        .child(text("↑ ↓ Navigate    Enter Open    Esc Return    Ctrl K Toggle titles / history    Ctrl Tab Session finder").font(font(11.0)).color(t.subtle).w_full().px(28.0).py(14.0).wrap())
 }
 
 #[cfg(test)]
@@ -148,5 +149,38 @@ mod tests {
         assert_eq!(rt.state.thread.as_deref(), Some(A));
         click(&mut rt, "search-scope-threads"); assert!(rt.state.finder.mode == Mode::Titles);
         assert_eq!(rt.state.composer.drafts[A].text.text, "Keep my unsent café draft");
+    }
+    fn key(rt:&mut Runtime<State>,key:rune::Key,cmd:bool,shift:bool){
+        rt.key(rune::KeyEvent{key,mods:rune::Mods{cmd,shift,..Default::default()}});rt.frame(0.0);
+    }
+    #[test]fn ctrl_k_cycles_session_titles_and_published_history_from_the_composer(){
+        let mut rt=runtime(true,false);rt.on_key=Some(crate::shell::input_key);click(&mut rt,"search-close");
+        key(&mut rt,rune::Key::Command('k'),true,false);assert!(rt.state.finder.active&&rt.state.finder.mode==Mode::Titles);
+        key(&mut rt,rune::Key::Text("café".into()),false,false);assert_eq!(rt.state.finder.query.text,"café");
+        key(&mut rt,rune::Key::Command('k'),true,false);assert!(rt.state.finder.mode==Mode::History);assert!(rt.state.finder.query.text.is_empty());
+        key(&mut rt,rune::Key::Command('k'),true,false);assert!(rt.state.finder.mode==Mode::Titles);
+        key(&mut rt,rune::Key::Command('k'),true,true);assert!(rt.state.finder.mode==Mode::History);
+        key(&mut rt,rune::Key::Tab,true,false);assert!(rt.state.finder.mode==Mode::Titles);
+        key(&mut rt,rune::Key::Escape,false,false);assert!(!rt.state.finder.active);
+        assert_eq!(rt.state.composer.drafts[A].text.text,"Keep my unsent café draft");assert!(rt.state.preferences.sidebar_hidden);assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test]fn double_space_is_background_only_and_resets_after_other_input(){
+        let mut rt=runtime(false,false);rt.on_key=Some(crate::shell::input_key);click(&mut rt,"search-close");
+        let original=rt.state.composer.drafts[A].text.text.clone();
+        key(&mut rt,rune::Key::Text(" ".into()),false,false);key(&mut rt,rune::Key::Text(" ".into()),false,false);
+        assert!(!rt.state.finder.active);assert_eq!(rt.state.composer.drafts[A].text.text,format!("{original}  "));
+        rt.update(|_,tx|tx.blur());rt.frame(0.0);
+        key(&mut rt,rune::Key::Text(" ".into()),false,false);assert!(!rt.state.finder.active);
+        key(&mut rt,rune::Key::Text("x".into()),false,false);
+        key(&mut rt,rune::Key::Text(" ".into()),false,false);assert!(!rt.state.finder.active);
+        key(&mut rt,rune::Key::Text(" ".into()),false,false);assert!(rt.state.finder.active&&rt.state.finder.mode==Mode::Titles);
+        assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test]fn search_shortcuts_work_from_other_sections_but_not_over_modals(){
+        let mut rt=runtime(false,false);rt.on_key=Some(crate::shell::input_key);click(&mut rt,"search-close");rt.state.proposals.visible=true;rt.frame(0.0);
+        key(&mut rt,rune::Key::Command('k'),true,false);assert!(rt.state.finder.active);assert!(rt.state.proposals.visible);
+        key(&mut rt,rune::Key::Escape,false,false);assert!(!rt.state.finder.active);
+        rt.state.shell.popup=Some(crate::shell::Popup::Interface);rt.frame(0.0);
+        key(&mut rt,rune::Key::Command('k'),true,false);assert!(!rt.state.finder.active);assert!(rt.state.shell.popup.is_some());
     }
 }

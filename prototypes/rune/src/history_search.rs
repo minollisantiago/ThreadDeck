@@ -71,7 +71,7 @@ impl Search {
             }
         }
         if !enabled { return changed; }
-        if self.dirty { self.dirty = false; self.due = Some(now + 0.12); }
+        if self.dirty { self.dirty = false; self.due = Some(now + 0.07); }
         if self.due.is_some_and(|due| now >= due) {
             self.due = None;
             self.loading = true;
@@ -105,6 +105,8 @@ fn demo_response(query: &str) -> Response {
 }
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
+    crate::finder::remember_focus(s,tx);
+    s.finder.space_prefix=None;
     if !s.finder.active || s.finder.mode != Mode::History { crate::route_history::checkpoint(s); }
     s.finder.mode = Mode::History;
     s.finder.query.clear();

@@ -73,6 +73,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
     if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
+    if finder::shortcuts(s,event,tx){return true;}
     // The full-width search owns keyboard routing while it covers the document.
     // Never let Ctrl+Enter reach the hidden conversation composer.
     if s.finder.active {
@@ -419,7 +420,7 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
         Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
         Popup::Storage => { body = body.child(crate::upload_storage::view(s)); }
         Popup::Shortcuts => {
-            for (key, description) in [("Ctrl+K", "Find a thread"), ("Ctrl+Shift+K", "Search published history"), ("↑ / ↓ · Enter", "Choose / open search result"), ("Escape", "Close menu / clear search"), ("Enter", "Newline in message draft"), ("Ctrl+Enter", "Send message"), ("Ctrl+Shift+Enter", "Queue message")] {
+            for (key, description) in [("Ctrl+K", "Find a session; press again to toggle title / message history"), ("Ctrl+Tab", "Open the fuzzy session finder"), ("Space, Space", "Find a session outside text fields and controls"), ("Ctrl+Shift+K", "Search published history directly"), ("↑ / ↓ · Enter", "Choose / open search result"), ("Escape", "Close menu / clear search"), ("Enter", "Newline in message draft"), ("Ctrl+Enter", "Send message"), ("Ctrl+Shift+Enter", "Queue message")] {
                 body = body.child(row().w_full().gap(14.0).child(text(key).font(font(11.0)).color(t.ink).w(145.0)).child(text(description).font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()));
             }
         }

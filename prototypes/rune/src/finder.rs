@@ -22,12 +22,14 @@ pub struct Finder {
     pub total: usize,
     pub mode: Mode,
     entries: Vec<Entry>,
+    pub space_prefix: Option<std::time::Instant>,
+    return_focus: Option<String>,
 }
 
 impl Finder {
     pub fn new() -> Self {
         Self { query: TextEdit::new(""), active: false, hits: vec![], selected: 0,
-            total: 0, mode: Mode::Titles, entries: vec![] }
+            total: 0, mode: Mode::Titles, entries: vec![], space_prefix:None,return_focus:None }
     }
 
     pub fn reindex(&mut self, projects: &[Project]) {
@@ -56,12 +58,14 @@ impl Finder {
         self.total = ranked.len();
         self.hits = ranked.into_iter().take(100).map(|(entry, _)| Hit { project: entry.project, session: entry.session }).collect();
         self.selected = 0;
+        self.space_prefix = None;
     }
 
     pub fn clear(&mut self) {
         self.query.clear();
         self.active = false;
         self.selected = 0;
+        self.space_prefix=None;self.return_focus=None;
     }
 }
 
@@ -82,6 +86,8 @@ fn score(query: &str, label: &str) -> f64 {
 }
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
+    remember_focus(s,tx);
+    s.finder.space_prefix=None;
     if !s.finder.active || s.finder.mode != Mode::Titles { crate::route_history::checkpoint(s); }
     if s.finder.mode != Mode::Titles { s.finder.query.clear(); }
     s.finder.mode = Mode::Titles;
@@ -92,9 +98,11 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
 }
 
 pub fn close(s: &mut State, tx: &mut Tx) {
+    let restore=s.finder.return_focus.take();
     s.finder.clear();
-    focus_conversation(s, tx);
+    if let Some(key)=restore{tx.focus(key,true);}else{focus_conversation(s, tx);}
 }
+pub fn remember_focus(s:&mut State,tx:&Tx){if !s.finder.active{s.finder.return_focus=tx.focused().map(str::to_owned);}}
 pub fn focus_conversation(s: &State, tx: &mut Tx) {
     if !s.schedules.visible && !s.proposals.visible && !s.plugins.visible && !s.catch_up.visible
         && let Some(key) = s.draft_key() { tx.focus(format!("composer-{key}"), true); }
@@ -115,10 +123,7 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
 
 pub fn input_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.shell.popup.is_some() { return false; }
-    if matches!(event.key, Key::Command('k')) && event.mods.cmd && !event.mods.alt {
-        if event.mods.shift { crate::history_search::activate(s, tx); } else { activate(s, tx); }
-        return true;
-    }
+    if shortcuts(s,event,tx){return true;}
     if !s.finder.active { return false; }
     if event.mods.cmd && event.key == Key::Enter { return true; }
     let count = if s.finder.mode == Mode::Titles { s.finder.hits.len() } else { s.search.hits().len().min(100) };
@@ -135,4 +140,28 @@ pub fn input_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     }
     tx.scroll_into_view(format!("finder-hit-{}", s.finder.selected));
     true
+}
+
+/// Preview-phase app shortcut routing: Ctrl+K works even inside native text/Vim
+/// fields. Rune stops ancestor previews at active modal/IME boundaries.
+pub fn shortcuts(s:&mut State,event:&KeyEvent,tx:&mut Tx)->bool{
+    if s.startup.configured{let status=s.startup.status();if !status.ready||status.error.is_some(){s.finder.space_prefix=None;return false;}}
+    if s.shell.popup.is_some()||s.preview.open||s.controls.stop_thread.is_some()||s.models.open||s.commands.open||s.project_browser.open||s.rename.open||s.choosing_project||s.schedules.editor.is_some()||s.schedules.confirmation.is_some()||crate::workspace_rail::modal_open(s){s.finder.space_prefix=None;return false;}
+    let k=event.is_command('k')&&!event.mods.alt;
+    let desktop=event.mods.cmd&&!event.mods.alt&&!event.mods.shift&&event.key==Key::Tab;
+    if tx.key_repeat(){s.finder.space_prefix=None;return k||desktop;}
+    if k||desktop{
+        s.finder.space_prefix=None;
+        if k&&(event.mods.shift||s.finder.active&&s.finder.mode==Mode::Titles){crate::history_search::activate(s,tx);}else{activate(s,tx);}
+        return true;
+    }
+    let space=matches!(&event.key,Key::Text(value)if value==" ")&&!event.mods.cmd&&!event.mods.ctrl&&!event.mods.alt&&!event.mods.logo;
+    // Native controls retain Space activation, and text fields retain literal
+    // spaces. Only an unfocused app background owns the double-Space chord.
+    if space&&!tx.text_focused()&&tx.focused().is_none()&&!s.finder.active{
+        let now=std::time::Instant::now();
+        if s.finder.space_prefix.take().is_some_and(|first|now.duration_since(first)<=std::time::Duration::from_millis(350)){activate(s,tx);}
+        else{s.finder.space_prefix=Some(now);}return true;
+    }
+    s.finder.space_prefix=None;false
 }

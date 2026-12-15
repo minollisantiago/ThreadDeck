@@ -16,7 +16,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let body=if crate::window_chrome::enabled() { crate::window_chrome::frame(s, cx, body) } else { body };
     // The image lightbox covers/centers in the full window, including its custom
     // titlebar, like Electron's fixed dialog even when the window is maximized.
-    el().w_full().h_full().child(body).child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el))
+    el().w_full().h_full().on_key_preview(crate::finder::shortcuts)
+        .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
+        .child(body).child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el))
 }
 fn workspace(s: &State, window_size: (f32, f32)) -> El {
     if let Some(startup) = crate::startup::view(s) { return startup; }
