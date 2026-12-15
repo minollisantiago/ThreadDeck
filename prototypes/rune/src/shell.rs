@@ -343,9 +343,6 @@ pub fn browser(s: &State) -> El {
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(if let Some(error) = &s.manual_unread.borrow().error { text(error).key("manual-unread-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
-        .child(row().w_full().min_h(64.0).center_y()
-            .child(el().key("bottom-finder").role("button").label("Find conversation · Ctrl+K").focusable(true).h(40.0).px(12.0).radius(8.0).border(1.0, t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
-                .child(row().gap(10.0).center_y().child(icon(s, "Search", 14.0, t.muted)).child(text("Find conversation  Ctrl K").font(font(11.0)).color(t.muted))).on_press(finder::activate)))
 }
 fn visible(s: &State, session: &crate::client::Session) -> bool {
     session.thread_id.is_some() && match s.preferences.filter {
