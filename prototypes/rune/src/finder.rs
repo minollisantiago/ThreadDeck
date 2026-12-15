@@ -148,11 +148,12 @@ pub fn shortcuts(s:&mut State,event:&KeyEvent,tx:&mut Tx)->bool{
     if s.startup.configured{let status=s.startup.status();if !status.ready||status.error.is_some(){s.finder.space_prefix=None;return false;}}
     if s.shell.popup.is_some()||s.preview.open||s.controls.stop_thread.is_some()||s.models.open||s.commands.open||s.project_browser.open||s.rename.open||s.choosing_project||s.schedules.editor.is_some()||s.schedules.confirmation.is_some()||crate::workspace_rail::modal_open(s){s.finder.space_prefix=None;return false;}
     let k=event.is_command('k')&&!event.mods.alt;
-    let desktop=event.mods.cmd&&!event.mods.alt&&!event.mods.shift&&event.key==Key::Tab;
+    let desktop=event.mods.cmd&&!event.mods.alt&&event.key==Key::Tab;
     if tx.key_repeat(){s.finder.space_prefix=None;return k||desktop;}
     if k||desktop{
         s.finder.space_prefix=None;
-        if k&&(event.mods.shift||s.finder.active&&s.finder.mode==Mode::Titles){crate::history_search::activate(s,tx);}else{activate(s,tx);}
+        if desktop&&s.finder.active{crate::search_workspace::cycle_scope(s,tx);}
+        else if k&&(event.mods.shift||s.finder.active&&s.finder.mode==Mode::Titles){crate::history_search::activate(s,tx);}else{activate(s,tx);}
         return true;
     }
     let space=matches!(&event.key,Key::Text(value)if value==" ")&&!event.mods.cmd&&!event.mods.ctrl&&!event.mods.alt&&!event.mods.logo;

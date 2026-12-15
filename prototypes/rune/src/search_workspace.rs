@@ -18,6 +18,27 @@ fn mode(s: &mut State, mode: Mode, tx: &mut Tx) {
     }
     tx.focus("thread-search", true);
 }
+pub(crate) fn cycle_scope(s: &mut State, tx: &mut Tx) {
+    mode(s, if s.finder.mode == Mode::Titles { Mode::History } else { Mode::Titles }, tx);
+}
+fn keyboard_hints(s: &State) -> El {
+    let t = s.preferences.theme();
+    let mut footer = row().key("search-keyboard-hints").role("group").label("Search keyboard shortcuts")
+        .w_full().px(28.0).py(14.0).gap(16.0).center_y().flex_wrap();
+    // Electron's Kbd: 20px high/min-width, 4px radius/padding, 12px/16px
+    // medium system sans, shared rule border and hover-surface background.
+    for (key, keys, label) in [
+        ("navigate", "↑ ↓", "Navigate"), ("open", "Enter", "Open"),
+        ("return", "Esc", "Return"), ("scope", "Ctrl K", "Toggle titles / history"),
+        ("tabs", "Ctrl Tab", "Switch search tabs"),
+    ] {
+        footer = footer.child(row().key(format!("search-hint-{key}")).gap(6.0).center_y()
+            .child(el().key(format!("search-keycap-{key}")).h(20.0).min_w(20.0).px(4.0).center().radius(4.0).border(1.0, t.rule).fill(t.hover)
+                .child(text(keys).font(TextStyle::new(12.0, 500.0).lh(16.0).family(rune::Family::Named("Segoe UI, Roboto, Helvetica Neue, Noto Sans, Arial"))).color(t.muted)))
+            .child(text(label).font(font(11.0)).color(t.subtle)));
+    }
+    footer
+}
 fn edited(s: &mut State, _: &mut Tx) {
     s.finder.selected = 0;
     if s.finder.mode == Mode::History { s.search.invalidate(); } else { s.finder.rank(); }
@@ -94,7 +115,7 @@ pub fn view(s: &State) -> El {
             .child(col().w_full().max_w(960.0).gap(16.0).child(tabs).child(query)
                 .child(text(count).key("finder-count").role("status").font(font(11.0)).color(t.muted).w_full().wrap())))
         .child(col().key("search-results-scroll").w_full().grow(1.0).min_h(0.0).px(28.0).pb(24.0).items_center().scroll(ScrollSpec::default()).child(body))
-        .child(text("↑ ↓ Navigate    Enter Open    Esc Return    Ctrl K Toggle titles / history    Ctrl Tab Session finder").font(font(11.0)).color(t.subtle).w_full().px(28.0).py(14.0).wrap())
+        .child(keyboard_hints(s))
 }
 
 #[cfg(test)]
@@ -175,6 +196,34 @@ mod tests {
         key(&mut rt,rune::Key::Text(" ".into()),false,false);assert!(!rt.state.finder.active);
         key(&mut rt,rune::Key::Text(" ".into()),false,false);assert!(rt.state.finder.active&&rt.state.finder.mode==Mode::Titles);
         assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test]fn ctrl_tab_cycles_both_search_scopes_without_losing_query_or_draft(){
+        let mut rt=runtime(true,false);rt.on_key=Some(crate::shell::input_key);
+        click(&mut rt,"thread-search");
+        key(&mut rt,rune::Key::Text("café".into()),false,false);
+        for shift in [false,false,true,true] {
+            let history=rt.state.finder.mode==Mode::Titles;
+            key(&mut rt,rune::Key::Tab,true,shift);
+            assert_eq!(rt.state.finder.mode==Mode::History,history);
+            assert!(rt.state.finder.active);assert_eq!(rt.state.finder.query.text,"café");
+            assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("thread-search")&&e.focused));
+        }
+        assert_eq!(rt.state.composer.drafts[A].text.text,"Keep my unsent café draft");
+        assert!(rt.state.composer.outgoing.is_empty());assert!(rt.state.preferences.sidebar_hidden);
+    }
+    #[test]fn ctrl_tab_opens_titles_from_conversation_and_cycles_from_a_focused_tab(){
+        let mut rt=runtime(false,false);rt.on_key=Some(crate::shell::input_key);click(&mut rt,"search-close");
+        key(&mut rt,rune::Key::Tab,true,false);assert!(rt.state.finder.active&&rt.state.finder.mode==Mode::Titles);
+        rt.update(|_,tx|tx.focus("search-scope-threads",true));rt.frame(0.0);
+        key(&mut rt,rune::Key::Tab,true,false);assert!(rt.state.finder.mode==Mode::History);
+        key(&mut rt,rune::Key::Tab,false,false);assert!(rt.state.finder.mode==Mode::History);
+    }
+    #[test]fn keyboard_hints_have_individual_electron_sized_caps(){
+        let rt=runtime(false,false);
+        for key in ["navigate","open","return","scope","tabs"] {
+            let rect=rt.presented(&format!("search-keycap-{key}")).unwrap().0;
+            assert_eq!(rect[3],20.0);assert!(rect[2]>=20.0);
+        }
     }
     #[test]fn search_shortcuts_work_from_other_sections_but_not_over_modals(){
         let mut rt=runtime(false,false);rt.on_key=Some(crate::shell::input_key);click(&mut rt,"search-close");rt.state.proposals.visible=true;rt.frame(0.0);

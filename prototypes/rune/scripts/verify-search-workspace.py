@@ -95,7 +95,20 @@ exit $p.ExitCode"""
                 result = next(n['rect'] for n in nodes if n.get('key') == 'finder-hit-0' and 'rect' in n)
                 assert search[0] == 530 and result[0] >= 550 and result[2] > 750, (search, result)
                 assert any(n.get('key') == 'collapse-ThreadDeck' for n in nodes)
+                for cap in ['navigate', 'open', 'return', 'scope', 'tabs']:
+                    rect = next(n['rect'] for n in nodes if n.get('key') == f'search-keycap-{cap}' and 'rect' in n)
+                    assert rect[3] == 20 and rect[2] >= 20, (cap, rect)
             print('PASS: title results use the main document width in dark/light; project navigation remains visible.', flush=True)
+            cycle = [key(.6, 'Tab', ctrl=True), typed(1.0, 'lagoon'), key(1.8, 'Tab', ctrl=True)]
+            nodes, _ = capture('ctrl-tab-history', cycle)
+            assert any(n.get('key') == 'thread-search' and n.get('text') == 'lagoon' and n.get('focused') for n in nodes)
+            assert any('full-width excerpt' in n.get('text', '') for n in nodes)
+            nodes, _ = capture('ctrl-tab-titles', cycle + [key(2.4, 'Tab', ctrl=True)])
+            assert any(n.get('key') == 'thread-search' and n.get('text') == 'lagoon' and n.get('focused') for n in nodes)
+            assert any(n.get('key') == 'search-scope-threads' and 'checked' in n.get('states', []) for n in nodes)
+            nodes, _ = capture('ctrl-shift-tab', cycle + [key(2.4, 'Tab', ctrl=True, shift=True), key(2.7, 'Tab', ctrl=True, shift=True)])
+            assert any('full-width excerpt' in n.get('text', '') for n in nodes)
+            print('PASS: Ctrl+Tab and Ctrl+Shift+Tab cycle search scopes while preserving the query and input focus; footer uses Electron-sized keycaps.', flush=True)
             history = [tap(.6, 'sidebar-search'), tap(.95, 'search-scope-messages'), typed(1.2, 'lagoon')]
             nodes, _ = capture('messages', history)
             assert any('full-width excerpt' in n.get('text', '') for n in nodes)
