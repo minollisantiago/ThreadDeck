@@ -12,7 +12,7 @@ const CSP: &str = "default-src 'none'; script-src 'nonce-threaddeck-audio'; styl
 #[cfg(any(windows, test))]
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct Metadata { mime: String, light: bool, waveform: Option<String> }
+struct Metadata { mime: String, light: bool, waveform: Option<String>, #[serde(default)] theme: Option<std::collections::BTreeMap<String,String>> }
 #[cfg(any(windows, test))]
 fn block(reader: &mut impl Read, max: usize) -> Result<Vec<u8>, String> {
     let mut size = [0; 8]; reader.read_exact(&mut size).map_err(|e| e.to_string())?;
@@ -23,7 +23,8 @@ fn block(reader: &mut impl Read, max: usize) -> Result<Vec<u8>, String> {
 fn receive(reader: &mut impl Read) -> Result<(Metadata, Vec<u8>), String> {
     let metadata: Metadata = serde_json::from_slice(&block(reader, 1024)?).map_err(|e| e.to_string())?;
     if !["audio/ogg", "audio/mpeg", "audio/wav", "audio/mp4", "audio/webm", "audio/flac"].contains(&metadata.mime.as_str())
-        || metadata.waveform.as_ref().is_some_and(|s| s.len() > 344 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b))) { return Err("Unsupported audio metadata".into()); }
+        || metadata.waveform.as_ref().is_some_and(|s| s.len() > 344 || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)))
+        || metadata.theme.as_ref().is_some_and(|theme|theme.len()>10||theme.iter().any(|(key,value)|!["surface","row","text","muted","subtle","accent","ink","ground","hover","rule"].contains(&key.as_str())||![7,9].contains(&value.len())||!value.starts_with('#')||!value[1..].bytes().all(|b|b.is_ascii_hexdigit()))) { return Err("Unsupported audio metadata".into()); }
     Ok((metadata, block(reader, LIMIT)?))
 }
 #[cfg(any(windows, test))]
@@ -111,5 +112,10 @@ fn run() -> Result<(), String> {
         assert!(block(&mut (LIMIT as u64 + 1).to_le_bytes().as_slice(), LIMIT).is_err());
         assert!(block(&mut [3u64.to_le_bytes().as_slice(), b"x"].concat().as_slice(), LIMIT).is_err());
         assert!(CSP.contains("connect-src 'none'")); assert!(!CSP.contains("unsafe-eval"));
+    }
+    #[test]fn presentation_theme_accepts_only_bounded_color_tokens(){
+        let theme=br##"{"mime":"audio/wav","light":false,"waveform":null,"theme":{"accent":"#f77c9dff","row":"#222229"}}"##;
+        assert!(receive(&mut packet(theme,b"test").as_slice()).is_ok());
+        for theme in [br#"{"mime":"audio/wav","light":false,"waveform":null,"theme":{"accent":"url(https://example.com)"}}"#.as_slice(),br##"{"mime":"audio/wav","light":false,"waveform":null,"theme":{"background-image":"#ffffff"}}"##]{assert!(receive(&mut packet(theme,b"test").as_slice()).is_err());}
     }
 }

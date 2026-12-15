@@ -127,7 +127,7 @@ impl Render<'_> {
             Node::Rule => el().key(key).w_full().h(1.0).my(10.0).fill(t.rule).role("separator"),
             Node::File(id) => {
                 if !self.used.insert(id.clone()) { return el(); }
-                self.message.attachments.iter().find(|file| &file.id == id).map_or_else(el, |file| attachments::card(s, &self.message.id, file))
+                self.message.attachments.iter().find(|file| &file.id == id).map_or_else(el, |file| attachments::card(s, &self.message.id, file).my(9.0))
             }
             Node::Image { url, label, thumbnail } => attachments::proxy_card(s, &key, url, label, *thumbnail),
             Node::Container(accent, children) => {
@@ -157,7 +157,9 @@ pub fn view(s: &State, message: &Message, index: usize) -> El {
     let mut render = Render { s, message, used: HashSet::new(), strip: crate::transcript::operator(message).is_some(), streaming: index + 1 == s.shown_messages().len() };
     let mut out = render.nodes(&message.rich.nodes, "body");
     if message.rich.nodes.is_empty() && !crate::transcript::body(message).is_empty() { out = out.child(rich_text::view(s, message, index)); }
-    for file in &message.attachments { if render.used.insert(file.id.clone()) { out = out.child(attachments::card(s, &message.id, file)); } }
+    let mut attachments=col().w_full().my(18.0).gap(8.0);let mut count=0;
+    for file in &message.attachments { if render.used.insert(file.id.clone()) { attachments=attachments.child(attachments::card(s,&message.id,file));count+=1; } }
+    if count>0{out=out.child(attachments);}
     out
 }
 

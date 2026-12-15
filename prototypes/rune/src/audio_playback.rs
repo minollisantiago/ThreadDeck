@@ -35,16 +35,19 @@ impl Player {
         }
     }
 }
-pub fn launch(bytes: Vec<u8>, mime: &str, light: bool, waveform: Option<String>) -> Result<Player, String> {
+pub fn launch(bytes: Vec<u8>, mime: &str, preferences: &crate::appearance::Preferences, waveform: Option<String>) -> Result<Player, String> {
     if bytes.is_empty() || bytes.len() > LIMIT || self::mime("", Some(mime)) != Some(mime) { return Err("Audio must be a supported nonempty file up to 50 MiB. Download remains available.".into()); }
     #[cfg(not(windows))]
-    { let _ = (bytes, light, waveform); Err("Native audio playback currently requires Windows WebView2. Download remains available.".into()) }
+    { let _ = (bytes, preferences, waveform); Err("Native audio playback currently requires Windows WebView2. Download remains available.".into()) }
     #[cfg(windows)]
     {
         use std::{io::{Read, Write}, process::{Command, Stdio}, sync::{Mutex, mpsc}};
         static ACTIVE: Mutex<Option<mpsc::Sender<()>>> = Mutex::new(None);
         let app = std::env::current_exe().map_err(|e| e.to_string())?;
-        let helper = app.parent().ok_or("Application directory unavailable")?.join("threaddeck-audio-player.exe");
+        let directory=app.parent().ok_or("Application directory unavailable")?;
+        // Versioned companions keep existing client/player windows untouched.
+        let bundled=directory.join(format!("{}-audio-player.exe",app.file_stem().unwrap_or_default().to_string_lossy()));
+        let helper=if bundled.is_file(){bundled}else{directory.join("threaddeck-audio-player.exe")};
         let mut child = Command::new(helper).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
             .map_err(|e| format!("Could not start audio companion: {e}. Download remains available."))?;
         let mut input = child.stdin.take().ok_or("Audio input unavailable")?;
@@ -53,7 +56,10 @@ pub fn launch(bytes: Vec<u8>, mime: &str, light: bool, waveform: Option<String>)
         std::thread::spawn(move || { let mut bytes = [0; 6]; if output.take(6).read_exact(&mut bytes).is_ok() && bytes == *b"ready\n" { let _ = ack.send(()); } });
         let (shutdown, stop) = mpsc::channel();
         let waveform = waveform.filter(|s| s.len() <= 344 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=".contains(&b)));
-        let metadata = serde_json::to_vec(&serde_json::json!({"mime":mime,"light":light,"waveform":waveform})).map_err(|e| e.to_string())?;
+        let t=preferences.theme();
+        let css=|c:rune::Color|format!("#{:02x}{:02x}{:02x}{:02x}",(rune::color::srgb_encode(c.r)*255.0).round().clamp(0.0,255.0)as u8,(rune::color::srgb_encode(c.g)*255.0).round().clamp(0.0,255.0)as u8,(rune::color::srgb_encode(c.b)*255.0).round().clamp(0.0,255.0)as u8,(c.a*255.0).round().clamp(0.0,255.0)as u8);
+        let theme:std::collections::BTreeMap<_,_>=[("surface",t.surface),("row",t.row),("text",t.text),("muted",t.muted),("subtle",t.subtle),("accent",t.accent),("ink",t.ink),("ground",t.ground),("hover",t.hover),("rule",t.rule)].into_iter().map(|(key,value)|(key,css(value))).collect();
+        let metadata = serde_json::to_vec(&serde_json::json!({"mime":mime,"light":preferences.mode==crate::appearance::Mode::Light,"waveform":waveform,"theme":theme})).map_err(|e| e.to_string())?;
         if let Ok(mut active) = ACTIVE.lock() { if let Some(previous) = active.replace(shutdown.clone()) { let _ = previous.send(()); } }
         std::thread::spawn(move || {
             let _ = input.write_all(&(metadata.len() as u64).to_le_bytes()).and_then(|_| input.write_all(&metadata))
@@ -70,6 +76,6 @@ pub fn launch(bytes: Vec<u8>, mime: &str, light: bool, waveform: Option<String>)
         assert_eq!(mime("a.ogg", Some("text/html")), None); assert_eq!(mime("a.ogg.html", None), None);
         assert_eq!(mime("a", Some("AUDIO/OPUS; codecs=opus")), Some("audio/ogg"));
         assert_eq!(mime("a.wav", Some("application/octet-stream")), Some("audio/wav"));
-        assert!(launch(vec![], "audio/wav", false, None).is_err());
+        assert!(launch(vec![], "audio/wav", &Default::default(), None).is_err());
     }
 }

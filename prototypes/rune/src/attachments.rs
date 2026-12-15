@@ -2,6 +2,7 @@ use crate::{State, client::Attachment};
 use rune::{Image, ImageCache, Latest, El, TextStyle, Tx, col, el, row, text};
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
+#[path="attachment_ui.rs"] mod presentation;
 
 pub struct Preview {
     pub worker: Latest<(u64, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
@@ -44,7 +45,7 @@ impl Preview {
         match result {
             Ok(bytes) if self.audio_mime.is_some() => { self.audio = Some(bytes); self.status = "Audio ready · open the player, then explicitly press Play · playback never transcribes or sends".into(); }
             Ok(bytes) if self.image_type => {
-                if let Some(cache) = &self.cache { self.image = Some(cache.load_scaled(bytes, 800.0, 1.0)); }
+                if let Some(cache) = &self.cache { self.image = Some(cache.load_scaled(bytes, 4096.0, 1.0)); }
                 self.status = "Image preview · open attachment for full size".into();
             }
             Ok(bytes) => match String::from_utf8(bytes) {
@@ -83,7 +84,7 @@ pub fn render_html(s: &mut State, _: &mut Tx) {
 pub fn play_audio(s: &mut State, _: &mut Tx) {
     if s.preview.player.is_some() { return; }
     let (Some(bytes), Some(mime)) = (s.preview.audio.clone(), s.preview.audio_mime) else { return; };
-    match crate::audio_playback::launch(bytes, mime, s.preferences.mode == crate::appearance::Mode::Light, s.preview.waveform.clone()) {
+    match crate::audio_playback::launch(bytes, mime, &s.preferences, s.preview.waveform.clone()) {
         Ok(player) => { s.preview.player = Some(player); s.preview.status = "Opening audio player · no microphone, transcription or sending · close this preview to stop".into(); }
         Err(error) => s.preview.status = error,
     }
@@ -240,50 +241,16 @@ fn request_thumbnail(s: &mut State, message: &str, file: &Attachment) {
     s.thumbnails.queue.push_back((file.id.clone(), format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}", file.id)));
 }
 pub fn card(s: &State, message: &str, file: &Attachment) -> El {
-    let t = s.preferences.theme(); let image = is_image(file);
-    let mut card = col().key(format!("attachment-card-{}", file.id)).w_full().max_w(if image { 420.0 } else { 320.0 })
-        .my(9.0).radius(15.0).clip_rounded(15.0).fill(t.surface).border(1.0, t.rule);
-    if image {
-        let thumb = s.thumbnails.items.get(&file.id);
-        let mut picture = el().key(format!("preview-{}", file.id)).role("button").label(format!("Enlarge {}", file.filename)).focusable(true)
-            .w_full().h(180.0).center().fill(t.ground).focus_ring(2.0, -2.0, t.ink);
-        if let Some(pixels) = thumb.and_then(|thumb| thumb.image.as_ref()).filter(|image| image.size().is_some() && image.error().is_none()) {
-            picture = picture.child(el().key(format!("inline-image-{}", file.id)).role("image").label(file.filename.clone()).w_full().h_full().pixels_fit(pixels.pixels(), rune::SurfaceFit::Fit));
-        } else {
-            let label = thumb.and_then(|thumb| thumb.error.as_deref()).unwrap_or(if file.size > 10 * 1024 * 1024 { "Preview exceeds 10 MiB" } else if s.thumbnails.items.len() >= 32 && thumb.is_none() { "Open image to preview" } else { "Loading image…" });
-            picture = picture.child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.subtle).wrap().padding(12.0));
-        }
-        let id = message.to_owned(); let attachment = file.clone();
-        picture = picture.on_press(move |s: &mut State, _: &mut Tx| open(s, &id, &attachment));
-        let id = message.to_owned(); let attachment = file.clone();
-        card = card.child(picture.on_visible(move |s: &mut State, visible, tx| { if visible { request_thumbnail(s, &id, &attachment); tx.request_poll(); } }));
-    }
-    let mut details = col().padding(if image { 12.0 } else { 18.0 }).gap(10.0).w_full()
-        .child(text(file.filename.clone()).font(TextStyle::new(12.0, 500.0)).color(t.text).w_full().wrap())
-        .child(text(format!("{} bytes", file.size)).font(TextStyle::new(11.0, 400.0)).color(t.subtle));
-    let mut actions = row().w_full().gap(12.0);
-    if !image {
-        let id = message.to_owned(); let attachment = file.clone();
-        actions = actions.child(link_button(s, format!("preview-{}", file.id), if crate::audio_playback::mime(&file.filename, file.content_type.as_deref()).is_some() { "Preview audio" } else { "Preview file" }, move |s, _| open(s, &id, &attachment)));
-        if s.controls.supports("audio-prompt") && crate::audio_playback::mime(&file.filename, file.content_type.as_deref()).is_some() {
-            let id = message.to_owned(); let attachment = file.clone();
-            actions = actions.child(link_button(s, format!("forward-audio-{}", file.id), "Use as prompt", move |s, _| crate::composer::forward_audio(s, &id, &attachment))
-                .disabled(!crate::composer::can_forward_audio(s, message, file))
-                .help("Uploads this published recording as your draft's one audio prompt (up to 10 MiB). Only explicit Send/Queue transcribes and publishes it."));
-        }
-    }
-    if let Some(thread) = &s.thread {
-        if [thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) {
-            let url = format!("http://127.0.0.1:{}/api/chat/threads/{thread}/messages/{message}/attachments/{}", s.port, file.id);
-            actions = actions.child(link_button(s, format!("attachment-{}", file.id), "Open attachment", move |s, tx| {
-                if let Err(e) = tx.open_url_then(&url, |s: &mut State, result, _| { if let Err(e) = result { s.composer.error = Some(e.to_string()); } }) { s.composer.error = Some(e.to_string()); }
-            }));
-            let id = message.to_owned(); let file = file.clone(); let too_large = file.size > 50 * 1024 * 1024;
-            actions = actions.child(link_button(s, format!("download-{}", file.id), "Download", move |s, tx| save(s, &id, &file, tx))
-                .help(if too_large { "Native downloads support files up to 50 MiB. Use Open attachment for larger files." } else { "Save attachment to a new file on your device" }).disabled(s.downloads.busy || too_large));
-        }
-    }
-    details = details.child(actions); card.child(details)
+    presentation::card(s,message,file)
+}
+pub fn staged(s:&State)->El{presentation::staged(s)}
+pub fn is_image_preview(s:&State)->bool{s.preview.open&&s.preview.image_type}
+pub fn image_dialog(s:&State,viewport:(f32,f32))->Option<El>{(s.preview.open&&s.preview.image_type).then(||presentation::image_dialog(s,viewport))}
+fn open_external(s:&mut State,message:&str,file:&Attachment,tx:&mut Tx){
+    let Some(thread)=&s.thread else{return;};
+    if ![thread.as_str(),message,file.id.as_str()].iter().all(|id|crate::identity::valid_id(id)){return;}
+    let url=format!("http://127.0.0.1:{}/api/chat/threads/{thread}/messages/{message}/attachments/{}",s.port,file.id);
+    if let Err(error)=tx.open_url_then(&url,|s:&mut State,result,_|{if let Err(error)=result{s.composer.error=Some(error.to_string());}}){s.composer.error=Some(error.to_string());}
 }
 
 #[cfg(test)] mod tests {
@@ -304,9 +271,4 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
         save_new(&path, b"existing").unwrap(); assert!(save_new(&path, b"replacement").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"existing"); std::fs::remove_file(path).unwrap();
     }
-}
-fn link_button(s: &State, key: String, label: &str, action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    let t = s.preferences.theme();
-    el().key(key).role("button").label(label).focusable(true).min_h(28.0).px(4.0).radius(6.0).center().hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
-        .child(text(label).font(TextStyle::new(11.0, 400.0)).color(t.ink)).on_press(action)
 }

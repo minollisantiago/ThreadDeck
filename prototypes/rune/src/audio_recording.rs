@@ -99,12 +99,12 @@ fn attach(s: &mut State) {
         crate::upload_refs::upload(|owner| crate::client::upload_bytes(port, &recording.name, &recording.bytes, owner))
             .and_then(|value| { let mut file: File = serde_json::from_value(value).map_err(|e| e.to_string())?;
                 if uuid::Uuid::parse_str(&file.id).is_err() || file.name != recording.name || !file.available { return Err("Invalid recording upload acknowledgement".into()); }
-                file.audio_prompt = true; Ok(file) })
+                file.audio_prompt = true;file.size=Some(recording.bytes.len() as u64); Ok(file) })
     });
 }
 pub fn preview(s: &mut State, _: &mut rune::Tx) {
     let Some(recording) = &s.composer.recording.retained else { return; };
-    match crate::audio_playback::launch(recording.bytes.as_ref().clone(), &recording.mime, s.preferences.mode == crate::appearance::Mode::Light, None) {
+    match crate::audio_playback::launch(recording.bytes.as_ref().clone(), &recording.mime, &s.preferences, None) {
         Ok(player) => s.composer.recording.player = Some(player), Err(error) => s.composer.error = Some(error),
     }
 }

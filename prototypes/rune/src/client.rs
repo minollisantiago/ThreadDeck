@@ -51,6 +51,9 @@ pub struct Attachment {
     #[serde(default)] pub url: Option<String>,
     #[serde(default)] pub proxy_url: Option<String>,
     #[serde(default)] pub waveform: Option<String>,
+    #[serde(default)] pub width: Option<u32>,
+    #[serde(default)] pub height: Option<u32>,
+    #[serde(default)] pub duration_secs: Option<f64>,
 }
 
 pub fn post(port: u16, path: &str, value: &Value) -> Result<Value, String> {

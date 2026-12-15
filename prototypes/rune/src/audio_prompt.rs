@@ -31,7 +31,7 @@ pub fn toggle(s: &mut State, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn file(name: &str, audio: bool) -> File { File { id: uuid::Uuid::new_v4().to_string(), name: name.into(), available: true, audio_prompt: audio } }
+    fn file(name: &str, audio: bool) -> File { File { id: uuid::Uuid::new_v4().to_string(), name: name.into(), available: true, audio_prompt: audio, size:None } }
     #[test] fn audio_requires_both_intent_and_capability_and_cannot_invoke() {
         let files = vec![file("voice.OGG", true)];
         assert!(problem("", &files, true).is_none()); assert!(problem("A note", &files, true).is_none());

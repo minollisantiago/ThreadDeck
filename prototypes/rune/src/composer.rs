@@ -9,6 +9,7 @@ fn available() -> bool { true }
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct File {
     pub id: String, pub name: String, #[serde(default = "available")] pub available: bool,
+    #[serde(default, skip_serializing_if="Option::is_none")] pub size: Option<u64>,
     #[serde(default, rename = "audioPrompt", skip_serializing_if = "std::ops::Not::not")] pub audio_prompt: bool,
 }
 impl File {
@@ -298,14 +299,15 @@ fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     s.composer.uploads.request((s.port, thread.to_owned(), uploads), |(port, thread, uploads)| {
         let files = uploads.into_iter().map(|upload| {
             let explicit_audio = matches!(&upload, Upload::PublishedAudio { .. });
+            let mut size=match &upload{Upload::Path(path)=>path.metadata().ok().map(|m|m.len()),Upload::Image(image)=>Some(image.png().len() as u64),_=>None};
             let value = match upload {
                 Upload::PublishedAudio { path, name } => crate::attachments::download(port, &path, 10 * 1024 * 1024)
                     .and_then(|bytes| if bytes.is_empty() { Err("Published audio is empty. Download or choose another recording.".into()) }
-                        else { crate::upload_refs::upload(|owner| client::upload_bytes(port, &name, &bytes, owner)) }),
+                        else { size=Some(bytes.len() as u64);crate::upload_refs::upload(|owner| client::upload_bytes(port, &name, &bytes, owner)) }),
                 Upload::Path(path) => crate::upload_refs::upload(|owner| client::upload(port, &path, owner)),
                 Upload::Image(image) => crate::upload_refs::upload(|owner| client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png(), owner)),
             };
-            value.and_then(|v| { let mut file: File = serde_json::from_value(v).map_err(|e| e.to_string())?; file.audio_prompt = explicit_audio; Ok(file) })
+            value.and_then(|v| { let mut file: File = serde_json::from_value(v).map_err(|e| e.to_string())?; file.audio_prompt = explicit_audio;file.size=size; Ok(file) })
         }).collect(); (thread, files)
     });
 }
@@ -330,7 +332,7 @@ pub fn restore(s: &mut State, id: &str) {
 mod tests {
     use super::*;
     #[test] fn explicit_forward_intent_is_not_downgraded_when_capability_disappears() {
-        let mut forwarded = File { id: uuid::Uuid::new_v4().to_string(), name: "voice.wav".into(), available: true, audio_prompt: true };
+        let mut forwarded = File { id: uuid::Uuid::new_v4().to_string(), name: "voice.wav".into(), available: true, audio_prompt: true, size:None };
         uploaded_audio_intent(&mut forwarded, &[], false); assert!(forwarded.audio_prompt);
         assert!(crate::audio_prompt::problem("", &[forwarded.clone()], false).is_some());
         let mut plain = forwarded.clone(); plain.audio_prompt = false;

@@ -147,7 +147,7 @@ pub fn flush(s: &mut State) -> bool {
     #[test] fn audio_selection_is_revisioned_and_restored_without_claiming_payload_availability() {
         let root = std::env::temp_dir().join(format!("rune-audio-draft-{}", uuid::Uuid::new_v4()));
         let id = "1580548865910898688";
-        let mut data = Data::default(); data.files.push(File { id: uuid::Uuid::new_v4().to_string(), name: "voice.ogg".into(), available: true, audio_prompt: false });
+        let mut data = Data::default(); data.files.push(File { id: uuid::Uuid::new_v4().to_string(), name: "voice.ogg".into(), available: true, audio_prompt: false, size:None });
         let first = write(&root, id, "", &data, false, None, None).unwrap();
         data.files[0].audio_prompt = true;
         let second = write(&root, id, &first.revision, &data, false, None, None).unwrap();

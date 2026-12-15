@@ -34,7 +34,7 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
 pub fn configure_help(s: &State, cx: &mut Cx<State>) {
     let dark = s.preferences.mode == Mode::Dark;
     let interface=s.shell.popup==Some(Popup::Interface);
-    let chat=s.shell.composer_hovered||s.composer.focused||s.shell.latest_hovered||s.shell.latest_focused;
+    let chat=s.shell.composer_hovered||s.composer.focused||s.shell.latest_hovered||s.shell.latest_focused||s.shell.attachment_hovered||s.shell.attachment_focused||s.preview.open;
     let look = if interface || chat || s.shell.rail.hovered || s.shell.rail.focused {
         let t = s.preferences.theme();
         HelpLook::system(dark).fill(t.surface).ink(t.text).ring(1.0, t.rule).radius(6.0)
