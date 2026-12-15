@@ -27,7 +27,7 @@ drafts/windows as part of a rename.
 - [x] Window-local bounded thread/search back/forward navigation (buttons and
       Alt+Left/Right); search queries/modes restored, drafts never replayed.
 - [x] Conversation find next/previous matches.
-- [x] Unread divider and resume-reading navigation: whole-response re-entry for
+- [x] Unread divider and automatic whole-response re-entry for
       appended/edited published messages, bounded reading-cache checkpoints and
       persisted read-timestamp fallback. No read receipt from the divider itself.
 - [x] Safe static HTML attachment preview with a separate opaque-sandboxed,

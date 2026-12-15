@@ -2107,11 +2107,11 @@ exit $p.ExitCode"""
 
             for mode in ['resume-edit', 'resume-append']:
                 reset(mode)
-                nodes, _ = capture(mode, [tap(.6, 'thread-0'), tap(1.2, 'thread-1'), tap(1.8, 'thread-0'), tap(2.6, 'resume-reading')], 3.3)
+                nodes, _ = capture(mode, [tap(.6, 'thread-0'), tap(1.2, 'thread-1'), tap(1.8, 'thread-0')], 3.3)
                 assert any(n.get('key') == 'unread-divider' and 'rect' in n for n in nodes)
-                assert any(n.get('key') == 'resume-reading' and 'rect' in n for n in nodes)
+                assert not any(n.get('key') == 'resume-reading' for n in nodes)
                 assert not state['submits']
-                print(f'PASS: {mode} re-entry exposes an unread response boundary and Resume reading without sending.')
+                print(f'PASS: {mode} re-entry keeps the unread response boundary without a Resume reading button or sending.')
 
             reset('preview-source')
             nodes, _ = capture('numbered-file-preview', [tap(.6, 'thread-0'), tap(1.1, f'preview-{FILE}'), tap(1.8, 'copy-preview')], 3)

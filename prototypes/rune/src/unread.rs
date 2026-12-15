@@ -51,12 +51,18 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     if s.unread.resume { s.unread.baseline = None; s.unread.read_at = None; s.unread.resume = false; }
     false
 }
-pub fn reveal(s: &mut State, tx: &mut Tx) {
-    if let Some(id) = s.unread.target.clone() { s.navigation.active = false; s.navigation.target = None; s.away = true; tx.scroll_into_view(id); }
-}
-
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn unread_boundary_keeps_the_divider_without_a_resume_button() {
+        let mut s=crate::initial();s.demo=true;s.replay_mode=false;s.thread=Some("100000000000000001".into());
+        let mut message=crate::replay::stress_messages().into_iter().find(|m|transcript::role(m)==Role::Assistant).unwrap();
+        message.body="Unread published response".into();s.messages=vec![message];
+        let index=s.messages.iter().position(|m|transcript::role(m)==Role::Assistant).unwrap();
+        let target=s.messages[transcript::group_start(&s.messages,index)].id.clone();s.unread.target=Some(target.clone());
+        let mut rt=rune::Runtime::new(s,crate::ui::view,(1440.0,940.0),rune::Env::new(true,1.0));rt.frame(0.0);
+        assert!(rt.find("resume-reading").is_none());assert!(rt.find("unread-divider").is_some());
+        assert_eq!(rt.state.unread.target.as_deref(),Some(target.as_str()));assert!(rt.state.composer.outgoing.is_empty());
+    }
     #[test] fn detects_appended_responses_and_edits_but_not_old_prepended_history() {
         let mut messages = crate::replay::stress_messages();
         for (i, message) in messages.iter_mut().enumerate() { message.id = (100 + i).to_string(); }

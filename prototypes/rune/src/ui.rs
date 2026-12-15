@@ -89,10 +89,6 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
             if !away { s.changed_while_away = false; } changed
         }).child(document).child(crate::compose_ui::outgoing(s));
     let mut transcript = col().key("transcript-host").w_full().grow(1.0).min_h(0.0).child(viewport);
-    if s.unread.target.as_ref().is_some_and(|id| s.messages.iter().any(|m| &m.id == id)) {
-        transcript = transcript.child(el().pin(None, Some(12.0), Some(12.0), None)
-            .child(button(t, "resume-reading", "Resume reading", false, crate::unread::reveal).border(1.0, t.rule)));
-    }
     if s.away {
         transcript = transcript.child(crate::composer_chrome::latest(s));
     }
