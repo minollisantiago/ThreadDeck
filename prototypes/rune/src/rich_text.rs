@@ -55,7 +55,7 @@ pub fn style(s: &State) -> MarkdownStyle {
         .heading_margin(1, 16.0, 12.0).heading_margin(2, 16.0, 12.0).heading_margin(3, 16.0, 12.0)
         .paragraph_margin(0.0, 16.0).list(22.0, 4.0).list_markers_outside(true)
         .code_block(t.surface, t.rule).code_block_radius(12.0).code_block_padding(20.0, 26.0)
-        .inline_code_bg(t.row).inline_code_text(t.text).quote(t.accent, 4.0, 17.0, t.muted)
+        .inline_code_bg(t.row).inline_code_text(t.text).quote(t.accent, 0.0, 0.0, t.muted).quote_margin(20.0,20.0)
         .table(t.rule, t.surface).table_font(TextStyle::new(12.0, 400.0).lh(22.2)).table_cell_padding(12.0, 10.0)
         .table_margin(20.0, 20.0).rule(t.rule).selection(t.accent.alpha(0.25))
 }
@@ -78,6 +78,7 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
     };
     let diff_frame = code_frame.clone();
     md.selectable(true).streaming(streaming)
+        .quote_frame(move|quote,_|crate::accent_card::frame("",8.0,t.surface,t.accent).px(17.0).py(12.0).child(quote))
         .streaming_motion(false).tasks_read_only().scroll_wide(true).wrap_anywhere(true)
         .code_frame_key((key, &s.clipboard.key, s.clipboard.phase, s.preferences.mode == Mode::Dark))
         .code_frame(move |card, c| code_frame(card, c.index, c.source))

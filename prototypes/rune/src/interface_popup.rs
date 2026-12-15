@@ -134,7 +134,7 @@ mod tests {
         click(&mut rt,"settings-trigger");rt.key(rune::Key::Escape.into());rt.frame(0.0);assert!(rt.state.shell.popup.is_none());
     }
     #[test] fn keyboard_shortcuts_handoff_uses_existing_dialog(){let mut rt=runtime(false);click(&mut rt,"shortcuts-open");assert!(rt.state.shell.popup==Some(Popup::Shortcuts));assert!(rt.find("interface-heading").is_none());}
-    #[test] fn native_tools_are_preserved_in_the_profile_menu(){let mut rt=runtime(false);click(&mut rt,"popup-close");click(&mut rt,"profile-trigger");assert!(rt.find("diagnostics-toggle").is_some());assert!(rt.find("replay-mode").is_some());}
+    #[test] fn native_tools_are_preserved_in_the_profile_menu(){let mut rt=runtime(false);click(&mut rt,"popup-close");click(&mut rt,"profile-trigger");assert!(rt.find("diagnostics-toggle").is_none());click(&mut rt,"profile-native-toggle");assert!(rt.find("diagnostics-toggle").is_some());assert!(rt.find("replay-mode").is_some());}
     #[test] fn open_popup_traps_tab_navigation_and_guards_hidden_actions(){
         let mut rt=runtime(false);
         for _ in 0..20{rt.key(rune::Key::Tab.into());rt.frame(0.0);let focused=rt.elements().into_iter().find(|e|e.focused).unwrap();assert!(focused.path.contains("dock-popup"));}

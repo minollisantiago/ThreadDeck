@@ -8,6 +8,7 @@ pub enum CopyState { #[default] Idle, Pending, Copied, Failed(String) }
 pub struct Context { project: String, session: Session }
 #[derive(Default)]
 pub struct Header {
+    pub last_success_at: Option<u64>,
     selection: Option<Context>, pub copy: CopyState, pub open_error: Option<String>,
     clear_at: Option<f64>, verified_until: Option<f64>,
 }
@@ -15,6 +16,7 @@ impl Header {
     pub fn connected(&self) -> bool { self.verified_until.is_some() }
     pub fn invalidate(&mut self) { self.verified_until = None; }
     pub fn accept_snapshot(&mut self, snapshot: &Snapshot, now: f64) {
+        self.last_success_at = snapshot.last_success_at;
         let wall = SystemTime::now().duration_since(UNIX_EPOCH).map_or(u64::MAX, |d| d.as_millis() as u64);
         self.verified_until = fresh_for(snapshot.health.as_deref(), snapshot.last_success_at, wall).map(|remaining| now + remaining);
     }

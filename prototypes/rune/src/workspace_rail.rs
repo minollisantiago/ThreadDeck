@@ -70,7 +70,8 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     let profile = el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
         .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
         .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, 30.0))
-        .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx));
+        .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx))
+        .on_screen_layout(|s:&mut State,rect|s.profile_popup.anchor=Some(rect));
     col().key("workspace-rail").role("navigation").label("Workspace controls").w(64.0).h_full().px(11.0)
         .pt(if short { 11.0 } else if small { 19.0 } else { 23.0 }).pb(if short { 11.0 } else if small { 15.0 } else { 19.0 }).gap(gap)
         .fill(t.surface).border(1.0, t.rule).radius(14.0).items_center().scroll(ScrollSpec::default())

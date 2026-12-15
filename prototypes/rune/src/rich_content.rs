@@ -133,11 +133,11 @@ impl Render<'_> {
             Node::Container(accent, children) => {
                 let color = accent.map_or(t.accent, |color| appearance::hex(&format!("#{color:06x}")));
                 let inner = self.nodes(children, path);
-                col().key(key).w_full().my(8.0).padding(17.0).radius(12.0).clip_rounded(12.0).fill(t.surface).border_sides([0.0, 0.0, 0.0, 4.0], color).child(inner)
+                crate::accent_card::frame(key,12.0,t.surface,color).my(16.0).padding(17.0).child(inner)
             }
             Node::Group(children) => self.nodes(children, path).key(key),
             Node::Embed { title, href, children } => {
-                let mut card = col().key(key.clone()).w_full().max_w(440.0).my(8.0).padding(17.0).gap(8.0).radius(12.0).clip_rounded(12.0).fill(t.surface).border_sides([0.0, 0.0, 0.0, 4.0], t.accent);
+                let mut card = crate::accent_card::frame(key.clone(),12.0,t.surface,t.accent).max_w(440.0).my(16.0).padding(17.0).gap(8.0);
                 if !title.is_empty() {
                     let heading = text(title.clone()).font(TextStyle::new(14.0, 600.0).lh(25.9)).color(if href.is_some() { t.ink } else { t.text }).w_full().wrap();
                     card = card.child(if let Some(href) = href { let url = href.clone(); el().key(format!("{key}-link")).role("button").label(format!("Open {title}")).focusable(true).focus_ring(2.0, 2.0, t.ink).child(heading).on_press(move |s: &mut State, tx: &mut Tx| external(s, &url, tx)) } else { heading });

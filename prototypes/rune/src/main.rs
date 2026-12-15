@@ -58,6 +58,8 @@ mod sidebar_resize;
 mod audio_bridge;
 mod inline_audio;
 mod local_preview;
+mod profile_popup;
+mod accent_card;
 mod interface_popup;
 mod composer_chrome;
 mod composer;
@@ -114,6 +116,7 @@ struct State {
     preview: attachments::Preview,
     inline_audio: inline_audio::Audio,
     local_preview: Option<local_preview::Host>,
+    profile_popup: profile_popup::ProfilePopup,
     thumbnails: attachments::Thumbnails,
     downloads: attachments::Downloads,
     navigation: navigation::Navigation,
@@ -457,6 +460,7 @@ fn initial() -> State {
         preview: attachments::Preview::new(),
         inline_audio: Default::default(),
         local_preview: None,
+        profile_popup: Default::default(),
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
         seen: catch_up.initial_read.clone(), inventory_busy: false,

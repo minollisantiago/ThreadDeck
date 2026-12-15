@@ -1,6 +1,6 @@
 //! Native version of the rounded Electron rail, grouped thread browser and dock menus.
-use crate::{State, appearance::{self, Dark, Filter, Mode, Theme}, finder, identity, open_thread};
-use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, el, row, text, text_input};
+use crate::{State, appearance::{self, Dark, Filter, Mode}, finder, open_thread};
+use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -45,14 +45,6 @@ fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
     let base = el().size(size, size).a11y_hidden();
     if let Some(image) = s.shell.icons.get(name) { base.pixels(image.pixels()).pixels_tint(tint) } else { base }
-}
-fn action(s: &State, key: impl Into<String>, label: impl Into<String>, selected: bool,
-    callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    let t = s.preferences.theme(); let label = label.into();
-    el().key(key).role("button").label(label.clone()).focusable(true).min_h(34.0).px(9.0).radius(7.0)
-        .fill(if selected { t.row } else { t.surface }).hover(t.hover).focus_ring(2.0, 2.0, t.ink)
-        .child(text(label).font(font(11.0)).color(if selected { t.ink } else { t.muted }).wrap())
-        .on_press(callback)
 }
 fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
@@ -367,6 +359,7 @@ pub(crate) fn avatar(s: &State, size: f32) -> El {
 pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
     if popup == Popup::Interface {return crate::interface_popup::view(s,viewport);}
+    if popup == Popup::Profile {return crate::profile_popup::view(s,viewport);}
     if popup == Popup::Threads {
         let mut menu = col().key("dock-popup").role("dialog").label("Group threads").w(160.0).padding(5.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
             .anchored_fit("thread-options", Side::Bottom, Align::End, 4.0).focus_return("thread-options").modal_tx(true, close);
@@ -381,38 +374,7 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let mut body = col().w_full().gap(12.0).padding(18.0);
     match popup {
         Popup::Interface => unreachable!("interface uses the measured production popover"),
-        Popup::Profile => {
-            let name = s.identity.profile.as_ref().map_or("Local operator", |p| p.display_name.as_str());
-            let username = s.identity.profile.as_ref().map_or("Your space, on this machine".into(), |p| format!("@{}", p.username));
-            body = body.child(row().gap(12.0).center_y().child(avatar(s, 46.0)).child(col().gap(4.0).grow(1.0).min_w(0.0)
-                .child(text(name).font(TextStyle::new(14.0, 600.0)).color(t.text).w_full().wrap())
-                .child(text(username).font(font(11.0)).color(t.muted).w_full().wrap())))
-                .child(label(t, "IDENTITY")).child(text("Discord user ID").font(font(11.0)).color(t.text))
-                .child(text_input(&s.identity.input, font(11.0)).key("profile-id").label("Discord user ID · 17 to 20 digits").single_line()
-                    .invalid(s.identity.error.as_ref().is_some_and(|e| e.starts_with("Enter a Discord user ID")))
-                    .described_by(if s.identity.error.is_some() { "identity-error" } else { "" })
-                    .placeholder("Your Discord user ID", t.subtle).color(t.text).w_full().h(38.0).padding(9.0).radius(7.0).fill(t.ground).border(1.0, t.rule).focus_ring(2.0, 1.0, t.ink)
-                    .on_edit(|s: &mut State| &mut s.identity.input).on_submit(|s: &mut State, _: &mut Tx| identity::connect(s)))
-                .child(action(s, "profile-load", if s.identity.loading { "Loading…" } else { "Load profile" }, false, |s, _| identity::connect(s)).disabled(s.identity.loading))
-                .child(row().gap(7.0)
-                    .child(action(s, "profile-refresh", "Refresh name & avatar", false, |s, _| identity::request(s, s.preferences.profile.clone())))
-                    .child(action(s, "profile-local", "Use local profile", false, |s, _| identity::request(s, "local".into()))))
-                .child(text("Display identity only—not message authorship. Find your ID in Discord with Developer Mode enabled.").font(font(10.0)).color(t.subtle).w_full().wrap());
-            if let Some(profile) = &s.identity.profile {
-                if identity::valid_id(&profile.id) {
-                    let url = format!("https://discord.com/users/{}", profile.id);
-                    body = body.child(action(s, "discord-profile", "View Discord profile ↗", false, move |s, tx| { if let Err(e) = tx.open_url_redacted(&url) { s.identity.error = Some(e.to_string()); } }));
-                }
-            }
-            if let Some(error) = &s.identity.error { body = body.child(text(error.clone()).key("identity-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
-            body = body.child(label(t, "BACKEND")).child(text(if s.demo { "Offline fixture · no network requests" } else { "Local backend · connection status, not Discord presence" }).font(font(10.0)).color(t.muted).w_full().wrap());
-            body = body.child(label(t,"NATIVE CLIENT"))
-                .child(action(s,"diagnostics-toggle",if s.preferences.diagnostics{"Hide renderer diagnostics"}else{"Show renderer diagnostics"},s.preferences.diagnostics,|s,_|{s.preferences.diagnostics=!s.preferences.diagnostics;s.save_preferences();}))
-                .child(action(s,"replay-mode","Streaming replay",false,|s,tx|{close(s,tx);crate::show_replay(s);}))
-                .child(action(s,"refresh","Refresh projects",false,|s,_|crate::refresh(s)))
-                .child(if !s.demo{action(s,"upload-storage-open","Upload storage",false,crate::upload_storage::open)}else{el()})
-                .child(if cfg!(windows)&&!s.demo{action(s,"desktop-settings-open","Desktop notifications and quit",false,|s,tx|{s.shell.popup=Some(Popup::Desktop);tx.focus("popup-close",true);})}else{el()});
-        }
+        Popup::Profile => unreachable!("profile uses its source-matched popover"),
         Popup::Threads => unreachable!("grouping uses its compact anchored menu"),
         Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
         Popup::Storage => { body = body.child(crate::upload_storage::view(s)); }
@@ -431,7 +393,6 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
             .child(icon_button(s, "popup-close", "Close menu", "X", false, close)))
         .child(body.min_h(0.0).scroll(ScrollSpec::default()))
 }
-fn label(t: Theme, value: &str) -> El { text(value).font(font(10.0)).color(t.subtle).w_full().wrap() }
 
 #[cfg(test)]
 mod thread_sidebar_tests {
