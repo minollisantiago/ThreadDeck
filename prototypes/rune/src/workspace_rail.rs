@@ -4,8 +4,8 @@ use crate::{State, appearance::{self, Mode}, shell::{self, Popup}};
 use rune::{Anim, Cx, Curve, Easing, El, HelpLook, Icon, ScrollSpec, Side, TextStyle, Tx, col, el};
 
 #[derive(Default)]
-pub struct Rail { hovered: bool, focused: bool, preview_notice: bool }
-pub fn modal_open(s:&State)->bool {s.shell.rail.preview_notice}
+pub struct Rail { hovered: bool, focused: bool }
+pub fn modal_open(_: &State)->bool {false}
 
 fn motion(animated: bool) -> Anim {
     if animated { Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0)).into() } else { Anim::INSTANT }
@@ -90,22 +90,12 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
             }))
             .child(button(s, "settings-trigger", "Settings", "App controls", false, true, |s, tx| shell::toggle_popup(s, Popup::Interface, tx))
                 .help("Customize interface").expanded(s.shell.popup == Some(Popup::Interface)).controls("dock-popup"))
-            .child(button(s,"rail-preview","Monitor","Open local app preview",false,false,|s,tx|{s.shell.rail.preview_notice=true;tx.focus("rail-preview-close",true);})
+            .child(button(s,"rail-preview","Monitor","Open local app preview",false,false,crate::local_preview::open)
                 .help("Local app preview (experimental)"))
             .child(profile))
 }
-/// The Electron-only experimental preview engine is not silently substituted
-/// with a less safe embedded browser or a new process. This is an honest UI stub.
-pub fn overlay(s:&State)->El {
-    if !s.shell.rail.preview_notice {return el();}let t=s.preferences.theme();
-    el().key("rail-preview-notice").role("dialog").label("Local app preview availability").absolute(0.0,0.0).w_full().h_full().padding(24.0).center().fill(rune::Color::BLACK.alpha(0.55))
-        .focus_return("rail-preview").modal_tx(true,|s:&mut State,_|s.shell.rail.preview_notice=false)
-        .child(col().w_full().max_w(440.0).padding(24.0).gap(16.0).radius(12.0).fill(t.surface).border(1.0,t.rule)
-            .child(rune::text("Local app preview (experimental)").font(TextStyle::new(16.0,500.0)).color(t.text).w_full().wrap())
-            .child(rune::text("This experimental Electron preview is not implemented in the Rust client yet. No application, browser, service or collection was started.").font(TextStyle::new(12.0,400.0).lh(20.4)).color(t.muted).w_full().wrap())
-            .child(el().key("rail-preview-close").role("button").label("Close").focusable(true).w_full().h(36.0).center().radius(8.0).fill(t.row).focus_ring(2.0,2.0,t.accent)
-                .child(rune::text("Close").font(TextStyle::new(12.0,400.0)).color(t.text)).on_press(|s:&mut State|s.shell.rail.preview_notice=false)))
-}
+/// Preview now owns a separate native window, not an in-chat availability modal.
+pub fn overlay(_: &State)->El {el()}
 
 #[cfg(test)]
 mod tests {
@@ -165,13 +155,9 @@ mod tests {
         rt.pointer_move(200.0,500.0);rt.frame(0.0);rt.frame(0.1);hover(&mut rt,"rail-proposals");
         assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Proposals"));
     }
-    #[test] fn preview_notice_blocks_hidden_composer_and_search_shortcuts() {
-        let mut s=crate::initial();s.demo=false;s.replay_mode=false;s.thread=Some("100000000000000001".into());s.shell.rail.preview_notice=true;
-        let mut rt=rune::Runtime::new(s,|_,_|el(),(1440.0,878.0),rune::Env::new(true,1.0));
-        rt.on_key=Some(shell::input_key);rt.frame(0.0);
-        for key in[rune::Key::Command('k'),rune::Key::Enter] {
-            rt.key(rune::KeyEvent {key,mods:rune::Mods {cmd:true,..Default::default()}});rt.frame(0.0);
-        }
-        assert!(!rt.state.finder.active);assert!(rt.state.composer.outgoing.is_empty());
+    #[test] fn synthetic_preview_never_launches_a_browser_or_sends() {
+        let mut s=crate::initial();s.demo=true;s.replay_mode=false;
+        crate::local_preview::open(&mut s,&mut rune::Tx::default());
+        assert!(s.local_preview.is_none());assert!(s.composer.outgoing.is_empty());
     }
 }

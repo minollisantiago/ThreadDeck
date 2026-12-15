@@ -41,7 +41,7 @@ codegen-units = 16
 debug = 0
 
 [target."cfg(windows)".dependencies]
-wry = { version = "0.58.2", default-features = false }
+wry = { version = "0.58.2", default-features = false, features = ["devtools"] }
 threaddeck-html-windows = { path = "html-windows" }
 tao = { version = "0.35", default-features = false, features = ["rwh_06"] }
 tempfile = "3"

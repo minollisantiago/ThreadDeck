@@ -1,4 +1,5 @@
-//! Narrow safe adapter for a WebView2 request firewall. Never linked by Rune UI.
+//! Narrow safe WebView2 adapters. Never linked by the primary chat executable.
+#[cfg(windows)] pub mod app_preview;
 #[cfg(windows)]
 pub fn deny_network(webview: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
                      environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment) -> Result<(), String> {

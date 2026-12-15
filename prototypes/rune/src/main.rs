@@ -57,6 +57,7 @@ mod workspace_rail;
 mod sidebar_resize;
 mod audio_bridge;
 mod inline_audio;
+mod local_preview;
 mod interface_popup;
 mod composer_chrome;
 mod composer;
@@ -112,6 +113,7 @@ struct State {
     composer: composer::Composer,
     preview: attachments::Preview,
     inline_audio: inline_audio::Audio,
+    local_preview: Option<local_preview::Host>,
     thumbnails: attachments::Thumbnails,
     downloads: attachments::Downloads,
     navigation: navigation::Navigation,
@@ -268,6 +270,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= desktop::poll(s, tx);
     changed |= audio_recording::poll(s, tx);
     changed |= inline_audio::poll(s, tx);
+    changed |= local_preview::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);
     changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
@@ -453,6 +456,7 @@ fn initial() -> State {
         routes: route_history::History::default(),
         preview: attachments::Preview::new(),
         inline_audio: Default::default(),
+        local_preview: None,
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
         seen: catch_up.initial_read.clone(), inventory_busy: false,
