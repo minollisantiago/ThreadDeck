@@ -61,6 +61,7 @@ mod audio_bridge;
 mod inline_audio;
 mod local_preview;
 mod profile_popup;
+mod dialogs;
 mod accent_card;
 mod interface_popup;
 mod moonlight;
@@ -89,6 +90,7 @@ struct State {
     thread: Option<String>,
     project_draft: Option<String>,
     choosing_project: bool,
+    project_picker: project_create::Picker,
     title: String,
     messages: Vec<Message>,
     status: String,
@@ -449,7 +451,7 @@ fn initial() -> State {
             Session { id: String::new(), title: "Fuzzy matching playground".into(), thread_id: Some("1580548865910898692".into()), guild_id: None, status: "idle".into(), updated_at: 5, response_at: None, agent_count: 0 },
             Session { id: String::new(), title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None, agent_count: 0 },
         ] }] } else { vec![] },
-        project: 0, thread: stress.then(|| "1580548865910898688".into()), project_draft: None, choosing_project: false,
+        project: 0, thread: stress.then(|| "1580548865910898688".into()), project_draft: None, choosing_project: false, project_picker: Default::default(),
         title: if stress { "1,000-message virtualized history · synthetic" } else { "Choose a conversation" }.into(),
         messages: if stress { replay::stress_messages() } else { vec![] },
         status: if stress { "Synthetic dataset · no network requests · variable-height rows" }

@@ -1,7 +1,7 @@
 //! Explicit reviewed starting prompt, approach and revision. No prefix duplication:
 //! the backend adds the approach instruction exactly once, after reservation.
 use crate::{State, proposal_actions, proposals::{self, Proposal}, session_controls::button};
-use rune::{El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text_input};
+use rune::{El, TextEdit, TextStyle, Tx, col, el, row, text_input};
 use serde_json::{Value, json};
 
 pub const APPROACHES: [(&str, &str, &str); 3] = [
@@ -58,7 +58,7 @@ pub fn can_close(s: &mut State, tx: &mut Tx) -> bool {
     s.proposals.actions.launch_editor.as_mut().unwrap().error = Some("Close/discard this reviewed launch editor explicitly before closing the window. Unsaved prompt and approach are retained here.".into());
     tx.focus("proposal-launch-close", true); false
 }
-pub fn modal(s: &State) -> El {
+pub fn modal(s: &State,viewport:(f32,f32)) -> El {
     let a = &s.proposals.actions; let Some(e) = &a.launch_editor else { return el(); }; let t = s.preferences.theme();
     let disabled = a.busy || e.operation_id.is_some();
     let project = s.projects.iter().find(|p| p.id == e.original.project_id).map_or(e.original.project_id.as_str(), |p| p.name.as_str());
@@ -80,8 +80,8 @@ pub fn modal(s: &State) -> El {
     if e.operation_id.is_some() { body = body.child(proposals::copy(s, "Submitted once. Close to inspect the durable reviewed payload and delivery status. This editor cannot submit again.").role("status")); }
     if e.discard { body = body.child(proposals::copy(s, "Discard unsaved launch prompt and approach? Already dispatched work is not undone or cancelled.").role("alert"))
         .child(button(s, "proposal-launch-keep", "Keep reviewing", |s, _| s.proposals.actions.launch_editor.as_mut().unwrap().discard = false)); }
-    el().key("proposal-launch-dialog").role("dialog").label("Review real proposal session launch").absolute(0.0, 0.0).w_full().h_full().padding(24.0).center().fill(crate::appearance::hex("#000000").alpha(0.65)).focus_return("proposals-refresh").modal_tx(true, |s, _| close(s))
-        .child(col().w_full().max_w(760.0).max_h(800.0).padding(24.0).radius(14.0).fill(t.surface).border(1.0, t.rule).scroll(ScrollSpec::default()).child(body))
+    crate::dialogs::overlay("proposal-launch-dialog","Review real proposal session launch","proposals-refresh",|s,_|close(s))
+        .child(crate::dialogs::scroll_body(crate::dialogs::frame(s,"proposal-launch-panel",700.0).padding(24.0).child(body),(viewport.1-32.0).min(800.0)))
 }
 #[cfg(test)] mod tests {
     use super::*;

@@ -1,6 +1,6 @@
 //! Rename is a real session metadata action, never an agent command/prompt.
-use crate::{State, client::{self, Session}, session_controls::button};
-use rune::{El, Latest, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
+use crate::{State, client::{self, Session}, dialogs};
+use rune::{El, Latest, TextEdit, TextStyle, Tx, el, row, text, text_input};
 const SESSION_PATH: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC.remove(b'_').remove(b'-').remove(b'.').remove(b'~').remove(b'!').remove(b'\'').remove(b'(').remove(b')').remove(b'*');
 
 pub struct Rename {
@@ -16,6 +16,7 @@ pub fn available(s: &State) -> bool { !s.demo && !s.replay_mode && s.chat_header
 pub fn open(s: &mut State, tx: &mut Tx) {
     if !available(s) || s.rename.saving { return; } let Some(session) = selected(s).cloned() else { return; };
     s.rename.title = TextEdit::new(session.title.clone()); s.rename.target = Some(session);
+    s.rename.title.set_selection(0,s.rename.title.text.len());
     s.rename.open = true; s.rename.uncertain = false; s.rename.checking = false; s.rename.error = None; s.rename.invocation = None;
     s.commands.open = false; tx.focus("rename-title", true);
 }
@@ -24,6 +25,7 @@ pub fn open_invocation(s: &mut State, arguments: &str) {
     let Some(session) = selected(s).cloned() else { return; };
     s.rename.invocation = s.thread.as_ref().and_then(|id| s.composer.drafts.get(id)).map(|draft| draft.text.text.clone());
     s.rename.title = TextEdit::new(if arguments.trim().is_empty() { session.title.clone() } else { arguments.trim().into() });
+    s.rename.title.set_selection(0,s.rename.title.text.len());
     s.rename.target = Some(session); s.rename.open = true; s.rename.uncertain = false; s.rename.checking = false; s.rename.error = None; s.commands.open = false;
 }
 fn valid(value: &str) -> bool {
@@ -81,22 +83,28 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
 }
 pub fn modal(s: &State) -> El {
     if !s.rename.open { return el(); } let t = s.preferences.theme(); let r = &s.rename; let font = TextStyle::new(12.0, 400.0).lh(20.0);
-    let mut body = col().w_full().max_w(580.0).padding(20.0).gap(14.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
-        .child(text("Rename conversation").font(TextStyle::new(16.0, 500.0)).color(t.text))
-        .child(text("Changes the session title and linked Discord thread name. Does not send a prompt.").font(font).color(t.subtle).w_full().wrap())
-        .child(text_input(&r.title, font).key("rename-title").label("Conversation name · 1–100 characters").single_line().color(t.text).w_full().h(40.0).padding(9.0).radius(8.0).fill(t.row).focus_ring(2.0, 2.0, t.ink)
+    let mut body = dialogs::frame(s,"rename-panel",440.0).padding(23.0)
+        .child(text("Rename conversation").font(dialogs::font(16.0)).color(t.text).mb(12.0))
+        .child(text("Changes the session title and linked Discord thread name.").font(TextStyle::new(12.0,400.0).lh(19.2)).color(t.muted).w_full().wrap().mb(18.0))
+        .child(text("Name").font(dialogs::font(12.0)).color(t.text).mb(8.0))
+        .child(text_input(&r.title, dialogs::font(15.0)).key("rename-title").label("Conversation name · 1–100 characters").single_line().color(t.text).w_full().h(40.0).px(12.0).py(8.0).radius(8.0).fill(t.surface).border(1.0,t.rule).focus_ring(1.0,-1.0,crate::appearance::mix(t.surface,t.text,0.84))
             .disabled(r.saving || r.checking).invalid(!valid(&r.title.text)).described_by(if r.error.is_some() { "rename-error" } else { "" })
             .on_edit(|s: &mut State| &mut s.rename.title).on_submit(|s: &mut State, _: &mut Tx| save(s)));
-    if let Some(error) = &r.error { body = body.child(text(error).key("rename-error").role("alert").font(font).color(t.danger).w_full().wrap()); }
-    if r.uncertain { body = body.child(button(s, "rename-check", if r.checking { "Checking…" } else { "Check current name" }, |s, _| { s.rename.checking = true; crate::refresh(s); }).disabled(r.saving || r.checking)); }
-    body = body.child(row().gap(10.0)
-        .child(button(s, "rename-cancel", "Cancel", |s, _| s.rename.open = false).disabled(r.saving || r.checking))
-        .child(button(s, "rename-save", if r.saving { "Saving…" } else { "Save name" }, |s, _| save(s)).disabled(r.saving || r.checking || r.uncertain || !valid(&r.title.text))));
-    el().key("rename-dialog").role("dialog").label("Rename conversation").absolute(0.0, 0.0).w_full().h_full().padding(24.0).center().fill(crate::appearance::hex("#000000").alpha(0.6))
-        .focus_return(s.thread.as_ref().map_or(String::new(), |thread| format!("composer-{thread}")))
-        .modal_tx(true, |s: &mut State, _: &mut Tx| { if !s.rename.saving && !s.rename.checking { s.rename.open = false; } }).child(body)
+    if let Some(error) = &r.error { body = body.child(text(error).key("rename-error").role("alert").font(font).color(t.danger).w_full().wrap().mt(12.0)); }
+    if r.uncertain { body = body.child(dialogs::action(s, "rename-check", if r.checking { "Checking…" } else { "Check current name" },false,false, |s, _| { s.rename.checking = true; crate::refresh(s); }).disabled(r.saving || r.checking)); }
+    body = body.child(row().w_full().justify_end().gap(8.0).mt(20.0)
+        .child(dialogs::action(s, "rename-cancel", "Cancel",false,false, |s, _| s.rename.open = false).disabled(r.saving || r.checking))
+        .child(dialogs::action(s, "rename-save", if r.saving { "Saving…" } else { "Save" },true,false, |s, _| save(s)).disabled(r.saving || r.checking || r.uncertain || !valid(&r.title.text))));
+    dialogs::overlay("rename-dialog","Rename conversation",s.thread.as_ref().map_or(String::new(), |thread| format!("composer-{thread}")),|s, _| { if !s.rename.saving && !s.rename.checking { s.rename.open = false; } }).child(body)
 }
 #[cfg(test)] mod tests {
+    #[test]fn rename_presentation_matches_electron_width_and_name_field(){
+        let mut s=crate::initial();s.demo=true;s.replay_mode=false;s.rename.open=true;s.rename.title=rune::TextEdit::new("Dialog fixture");
+        let mut rt=rune::Runtime::new(s,crate::ui::view,(1440.0,940.0),rune::Env::new(true,1.0));rt.frame(0.0);
+        let panel=rt.presented("rename-panel").unwrap().0;assert_eq!(panel[0],500.0);assert_eq!(panel[2],440.0);assert!((242.0..267.0).contains(&panel[3]),"{panel:?}");
+        assert_eq!(rt.presented("rename-title").unwrap().0[3],40.0);
+        rt.update(|_,tx|tx.focus("rename-title",true));rt.frame(0.0);rt.key(rune::Key::Escape.into());rt.frame(0.0);assert!(!rt.state.rename.open);assert!(rt.state.composer.outgoing.is_empty());
+    }
     #[test] fn session_path_preserves_the_real_inventory_id_prefix() {
         assert_eq!(percent_encoding::percent_encode(b"ses_fixture", super::SESSION_PATH).to_string(), "ses_fixture");
     }

@@ -1,6 +1,6 @@
 //! Capability-gated session controls over the existing client bridge.
 use crate::{State, client};
-use rune::{El, Latest, TextStyle, Tx, col, el, row, text};
+use rune::{El, Latest, TextStyle, Tx, el, row, text};
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -63,11 +63,10 @@ pub fn connection(s: &State) -> El {
 }
 pub fn modal(s: &State) -> El {
     if s.controls.stop_thread.is_none() { return el(); } let t = s.preferences.theme();
-    el().key("stop-confirmation").role("dialog").label("Stop the current turn?").absolute(0.0, 0.0).w_full().h_full().padding(28.0).center().fill(crate::appearance::hex("#000000").alpha(0.65))
-        .focus_return("stop-turn").modal_tx(true, |s: &mut State, _: &mut Tx| s.controls.stop_thread = None)
-        .child(col().w_full().max_w(460.0).padding(24.0).gap(18.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
-            .child(text("Stop the current turn?").font(TextStyle::new(16.0, 500.0)).color(t.text))
+    crate::dialogs::overlay("stop-confirmation","Stop the current turn?","stop-turn",|s, _| s.controls.stop_thread = None)
+        .child(crate::dialogs::frame(s,"stop-panel",440.0).padding(23.0).gap(18.0)
+            .child(text("Stop the current turn?").font(crate::dialogs::font(16.0)).color(t.text))
             .child(text("This also clears queued prompts for this thread. Your unsent draft is kept.").font(TextStyle::new(12.0, 400.0).lh(22.2)).color(t.muted).w_full().wrap())
-            .child(row().gap(12.0).child(button(s, "cancel-stop", "Cancel", |s, _| s.controls.stop_thread = None))
-                .child(button(s, "confirm-stop", "Stop and clear queue", |s, _| confirm_stop(s)))) )
+            .child(row().w_full().justify_end().gap(8.0).flex_wrap().child(crate::dialogs::action(s, "cancel-stop", "Cancel",false,false, |s, _| s.controls.stop_thread = None))
+                .child(crate::dialogs::action(s, "confirm-stop", "Stop and clear queue",true,true, |s, _| confirm_stop(s)))) )
 }

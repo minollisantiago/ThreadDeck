@@ -1,6 +1,6 @@
 //! Native schedule forms. Emit only editable changed fields, never advanced settings.
 use crate::{State, schedules::Schedule, session_controls::button};
-use rune::{El, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
+use rune::{El, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 use serde_json::{Value, json};
 
 const PRESETS: [(&str, &str, &str); 3] = [
@@ -126,7 +126,7 @@ fn field(s: &State, key: &str, label: &str, get: fn(&mut Editor) -> &mut TextEdi
         .on_edit(move |s: &mut State| get(s.schedules.editor.as_mut().unwrap()));
     col().w_full().gap(4.0).child(copy(s, label)).child(if multiline { input } else { input.single_line() })
 }
-pub fn modal(s: &State) -> El {
+pub fn modal(s: &State,viewport:(f32,f32)) -> El {
     let t = s.preferences.theme();
     if let Some(editor) = &s.schedules.editor {
         let busy = s.schedules.ops.busy; let disabled = busy || editor.submitted;
@@ -157,26 +157,27 @@ pub fn modal(s: &State) -> El {
         if editor.submitted { body = body.child(copy(s, "This form was submitted once. Close to check the durable operation result; this form cannot submit again.").role("status")); }
         if editor.discard { body = body.child(copy(s, "Discard unsaved schedule changes? Nothing already dispatched will be cancelled.").role("alert"))
             .child(button(s, "schedule-editor-keep", "Keep editing", |s, _| { if let Some(e) = &mut s.schedules.editor { e.discard = false; } })); }
-        return dialog(s, "schedule-editor-dialog", "Schedule editor", body, |s, _| close(s));
+        return dialog(s, "schedule-editor-dialog", "Schedule editor", body,viewport, |s, _| close(s));
     }
     if let Some((action, task)) = &s.schedules.confirmation {
         let run = action == "run"; let busy = s.schedules.ops.busy;
-        let mut body = col().w_full().gap(14.0).child(copy(s, format!("{} {}?", if run { "Run now:" } else { "Delete:" }, task.title())).font(TextStyle::new(16.0, 500.0)))
+        let mut body = col().w_full().gap(14.0).child(copy(s, if run{"Run this schedule now?"}else{"Delete this schedule?"}).font(TextStyle::new(18.0, 500.0)))
+            .child(copy(s,task.title()).font(TextStyle::new(14.0,600.0)))
             .child(copy(s, if run { if task.kind == "at" { "Consumes the one-time occurrence (a pre-run skip can also remove it). Dispatch does not mean the AI turn finished." } else { "Dispatches an occurrence and advances its next planned time. Dispatch does not mean the AI turn finished." } } else { "Permanently removes the routine. Does not stop an AI session or shell command already underway." }));
         if run { if let Some(command) = &task.pre_run { body = body.child(copy(s, format!("WARNING: this existing shell command will execute on the Kimaki machine too:\n{command}")).key("schedule-run-shell-warning").role("alert").color(t.danger)); } }
-        body = body.child(row().gap(8.0).child(button(s, "schedule-confirm-cancel", "Cancel", |s, _| s.schedules.confirmation = None).disabled(busy))
-            .child(button(s, "schedule-confirm-submit", if run { "Confirm Run now" } else { "Confirm delete schedule" }, |s, _| {
+        body = body.child(row().w_full().justify_end().gap(8.0).flex_wrap().pt(10.0).child(crate::dialogs::action(s, "schedule-confirm-cancel", "Cancel",false,false, |s, _| s.schedules.confirmation = None).disabled(busy))
+            .child(crate::dialogs::action(s, "schedule-confirm-submit", if run { "Run now" } else { "Delete schedule" },true,!run, |s, _| {
                 let Some((action, task)) = &s.schedules.confirmation else { return; };
                 let request = json!({"action":action,"id":task.id,"revision":task.revision});
                 crate::schedule_operations::submit(s, request); s.schedules.confirmation = None;
             }).disabled(busy || s.schedules.ops.locked() || !crate::schedules::writable(s))));
-        return dialog(s, "schedule-action-dialog", "Confirm schedule action", body, |s, _| { if !s.schedules.ops.busy { s.schedules.confirmation = None; } });
+        return dialog(s, "schedule-action-dialog", "Confirm schedule action", body,viewport, |s, _| { if !s.schedules.ops.busy { s.schedules.confirmation = None; } });
     }
     el()
 }
-fn dialog(s: &State, key: &str, label: &str, body: El, close: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    let t = s.preferences.theme(); el().key(key).role("dialog").label(label).absolute(0.0, 0.0).w_full().h_full().padding(24.0).center().fill(crate::appearance::hex("#000000").alpha(0.65)).focus_return("schedules-refresh").modal_tx(true, close)
-        .child(col().w_full().max_w(760.0).max_h(800.0).padding(24.0).radius(14.0).fill(t.surface).border(1.0, t.rule).scroll(ScrollSpec::default()).child(body))
+fn dialog(s: &State, key: &str, label: &str, body: El,viewport:(f32,f32), close: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    crate::dialogs::overlay(key,label,"schedules-refresh",close)
+        .child(crate::dialogs::scroll_body(crate::dialogs::frame(s,&format!("{key}-panel"),if key=="schedule-action-dialog"{560.0}else{700.0}).padding(24.0).child(body),(viewport.1-32.0).min(800.0)))
 }
 
 #[cfg(test)] mod tests {

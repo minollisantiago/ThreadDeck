@@ -18,7 +18,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // titlebar, like Electron's fixed dialog even when the window is maximized.
     el().w_full().h_full().on_key_preview(crate::finder::shortcuts)
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
-        .child(body).child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el))
+        .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
+        .child(crate::schedule_editor::modal(s,viewport)).child(crate::proposal_actions::modal(s,viewport)).child(crate::proposal_launch::modal(s,viewport))
+        .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el))
 }
 fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if let Some(startup) = crate::startup::view(s, reduced_motion) { return startup; }
@@ -132,7 +134,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
         .child(if overlay.is_some() { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
         .child(overlay.map_or_else(el, |view| view.absolute(0.0, 0.0)));
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(crate::session_controls::modal(s)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::project_browser::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s)).child(crate::schedule_editor::modal(s)).child(crate::proposal_actions::modal(s)).child(crate::proposal_launch::modal(s)).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
 }
 
 fn conversation_state(s: &State) -> El {

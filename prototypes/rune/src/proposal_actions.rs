@@ -2,7 +2,7 @@
 //! The backend has no decision operation lookup: a missing acknowledgement stays
 //! uncertain across restart, even if a later inventory looks unchanged.
 use crate::{State, client, operation_journal::{Journal, Record, request_id}, proposals::{self, Proposal}, session_controls::button};
-use rune::{El, Latest, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text_input};
+use rune::{El, Latest, TextEdit, TextStyle, Tx, col, el, row, text_input};
 use serde_json::{Value, json};
 
 pub struct Editor {
@@ -209,7 +209,7 @@ pub fn status(s: &State) -> El {
     }
     body
 }
-pub fn modal(s: &State) -> El {
+pub fn modal(s: &State,viewport:(f32,f32)) -> El {
     let a = &s.proposals.actions; let Some(e) = &a.editor else { return el(); }; let t = s.preferences.theme();
     let disabled = a.busy || e.submitted;
     let mut body = col().w_full().gap(12.0).child(proposals::copy(s, format!("Review decision: {}\n{}", e.status, e.original.title)).font(TextStyle::new(18.0, 500.0)))
@@ -222,8 +222,8 @@ pub fn modal(s: &State) -> El {
     if e.submitted { body = body.child(proposals::copy(s, "Submitted once. Close to inspect its retained result; this form cannot submit again.").role("status")); }
     if e.discard { body = body.child(proposals::copy(s, "Discard unsaved decision fields? Already dispatched actions are not cancelled.").role("alert"))
         .child(button(s, "proposal-editor-keep", "Keep editing", |s, _| s.proposals.actions.editor.as_mut().unwrap().discard = false)); }
-    el().key("proposal-decision-dialog").role("dialog").label("Review proposal decision").absolute(0.0, 0.0).w_full().h_full().padding(24.0).center().fill(crate::appearance::hex("#000000").alpha(0.65)).focus_return("proposals-refresh").modal_tx(true, |s, _| close(s))
-        .child(col().w_full().max_w(760.0).max_h(800.0).padding(24.0).radius(14.0).fill(t.surface).border(1.0, t.rule).scroll(ScrollSpec::default()).child(body))
+    crate::dialogs::overlay("proposal-decision-dialog","Review proposal decision","proposals-refresh",|s,_|close(s))
+        .child(crate::dialogs::scroll_body(crate::dialogs::frame(s,"proposal-decision-panel",700.0).padding(24.0).child(body),(viewport.1-32.0).min(800.0)))
 }
 
 #[cfg(test)] mod tests {
