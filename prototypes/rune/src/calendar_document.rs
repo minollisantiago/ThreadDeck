@@ -153,12 +153,13 @@ fn detail(s: &State, r: &Report, b: &Block, session: &Session) -> El {
                 .child(tool(s, "calendar-detail-close", "Close activity details", "X", |s, _| s.plugins.calendar_view.selected = None)))
             .child(body.max_h(560.0).scroll(ScrollSpec::default()).border_sides([1.0, 0.0, 0.0, 0.0], t.rule)).child(footer))
 }
-pub(super) fn view(s: &State) -> El {
+pub(super) fn view(s: &State, reduced: bool) -> El {
     let w = &s.plugins.calendar_view; let t = s.preferences.theme();
     let mut out = col().key("calendar-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule).child(toolbar(s));
     out = out.child(crate::calendar_collection::status(s));
     if let Some(e) = &w.error { out = out.child(muted(s, format!("{e}{}", if w.report.is_some() { " Showing the last collected report." } else { "" })).key("calendar-error").role("alert").color(t.danger).padding(13.0).mx(20.0).my(12.0).radius(8.0).border(1.0, t.rule)); }
     if allowed(s) && let Some(r) = &w.report { out = out.child(presentation::timeline(s, r)); }
+    else if allowed(s) && (w.busy || w.refreshing) { out = out.child(loading(s, reduced)); }
     else {
         out = out.child(col().key("calendar-empty").role("status").w_full().grow(1.0).min_h(0.0).padding(40.0).gap(14.0).center()
             .child(crate::shell::icon(s, "CalendarRange", 32.0, t.ink))
@@ -166,6 +167,29 @@ pub(super) fn view(s: &State) -> El {
             .child(muted(s, if !allowed(s) { "Enable available Calendar in Plugins to explore reports." } else { "Refresh to review collecting activity for this range. Existing WeekTrace commands and scheduled reports remain unchanged." }).max_w(460.0)));
     }
     out
+}
+fn loading(s: &State, reduced: bool) -> El {
+    let w = &s.plugins.calendar_view; let t = s.preferences.theme();
+    let collecting = w.refreshing;
+    let mut footer = row().w_full().min_h(48.0).px(20.0).gap(10.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
+        .child(muted(s, if collecting { "Collecting retained activity" } else { "Loading report" }).grow(1.0));
+    if !reduced { footer = footer.child(button(s, "calendar-loom-pause", if w.loom.paused() { "Resume animation" } else { "Pause animation" }, Some(if w.loom.paused() { "Play" } else { "Pause" }), false, |s, tx| s.plugins.calendar_view.loom.toggle(tx.t()))); }
+    let copy = col().w_full().max_w(400.0).gap(14.0)
+        .child(crate::shell::icon(s, "Brand", 38.0, t.ink))
+        .child(text(if collecting { "COLLECTING ACTIVITY" } else { "LOADING REPORT" }).font(font(9.0).tracking(1.5)).color(t.ink))
+        .child(text(if collecting { "Building calendar" } else { "Loading calendar" }).font(TextStyle::new(28.0, 500.0)).color(t.text).w_full().wrap())
+        .child(muted(s, if collecting { "Reading session history and Git commits for the selected dates." } else if w.saved.is_some() { "Opening the saved report." } else { "Checking for a saved report." }).max_w(340.0))
+        .child(muted(s, "You can keep using threads while this runs.").font(font(10.0)).mt(8.0));
+    let mut days = col().gap(26.0).pin(None, Some(80.0), Some(26.0), None).a11y_hidden();
+    if let Some(request) = &w.request && let (Ok(from), Ok(to)) = (date(&request.from), date(&request.to)) {
+        for day in 0..=(to - from).num_days().clamp(0, 6) { days = days.child(muted(s, (from + chrono::Duration::days(day)).format("%a").to_string()).font(font(8.0))); }
+    }
+    el().key("calendar-loading").role("region").label("Calendar loading").w_full().grow(1.0).min_h(300.0)
+        .child(crate::loading_loom::background(s, false, reduced))
+        .child(col().w_full().h_full()
+            .child(el().w_full().grow(1.0).min_h(0.0).padding(40.0).center_y().child(copy.role("status")))
+            .child(footer))
+        .child(days)
 }
 fn repository_detail(s: &State, r: &Report, project: usize, day: usize) -> El {
     let t=s.preferences.theme();let p=&r.data.projects[project];

@@ -108,7 +108,10 @@ fn dismiss(s: &mut State) {
     match request_id(&r.request).and_then(|id| w.journal.dismiss(id)) { Ok(()) => { w.record = None; w.error = None; w.dismiss_checked = false; }, Err(e) => w.error = Some(e) }
 }
 pub fn view(s: &State) -> El {
-    if s.plugins.calendar_view.visible { return crate::calendar::view(s); }
+    view_with_motion(s, false)
+}
+pub fn view_with_motion(s: &State, reduced: bool) -> El {
+    if s.plugins.calendar_view.visible { return crate::calendar::view_with_motion(s, reduced); }
     let w = &s.plugins; let t = s.preferences.theme();
     let mut body = col().w_full().grow(1.0).min_h(0.0).padding(24.0).gap(16.0).scroll(ScrollSpec::default())
         .child(crate::proposals::copy(s, "OPTIONAL TOOLS").color(t.subtle))

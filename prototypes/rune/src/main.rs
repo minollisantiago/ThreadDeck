@@ -25,6 +25,7 @@ mod pins;
 mod project_browser;
 mod rename;
 mod startup;
+mod loading_loom;
 mod window_chrome;
 mod window_state;
 mod live_snapshot;
@@ -150,6 +151,7 @@ struct State {
     later_observed: HashSet<String>,
     manual_unread: read_actions::Shared, manual_observed: HashSet<String>, manual_read_allowed: bool,
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
+    startup_loom: loading_loom::Motion,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
     desktop: desktop::Shared, desktop_waker: Option<rune::Waker>, desktop_id: String, window_visible: bool,
@@ -492,6 +494,7 @@ fn initial() -> State {
         later_observed: HashSet::new(),
         manual_unread: read_actions::new(demo), manual_observed: HashSet::new(), manual_read_allowed: true,
         startup, startup_status: None,
+        startup_loom: Default::default(),
         detached: false, pending_thread: None, windows: Default::default(),
         desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
     }

@@ -134,7 +134,7 @@ fn supervise(config: Config, status: Arc<Mutex<Status>>, log: PathBuf, sender: m
         }
     }
 }
-pub fn view(s: &State) -> Option<El> {
+pub fn view(s: &State, reduced: bool) -> Option<El> {
     if !s.startup.configured { return None; } let status = s.startup.status(); if status.ready && status.error.is_none() { return None; }
     let t = s.preferences.theme(); let mut content = col().key("desktop-startup").role("region").label("ThreadDeck startup").w_full().max_w(620.0).padding(28.0).gap(20.0).radius(14.0).fill(t.surface)
         .child(text("Starting ThreadDeck Rust").font(TextStyle::new(20.0, 500.0)).color(t.text));
@@ -145,7 +145,17 @@ pub fn view(s: &State) -> Option<El> {
         if let Err(error) = tx.open_path(&s.startup.log) { s.shell.error = Some(format!("Could not open startup log: {error}")); }
     }));
     if let Some(error) = &s.shell.error { content = content.child(text(error.clone()).role("alert").font(TextStyle::new(12.0, 400.0)).color(t.danger).w_full().wrap()); }
-    Some(el().w_full().h_full().fill(t.ground).center().padding(24.0).child(content))
+    if !reduced { content = content.child(crate::session_controls::button(s, "startup-loom-pause", if s.startup_loom.paused() { "Resume animation" } else { "Pause animation" }, |s, tx| s.startup_loom.toggle(tx.t()))); }
+    Some(el().w_full().h_full().fill(t.ground)
+        .child(crate::loading_loom::background(s, true, reduced))
+        .child(el().w_full().h_full().center().padding(24.0).child(content)))
+}
+
+#[cfg(test)]
+pub(crate) fn fixture() -> Arc<Startup> {
+    let mut startup = create(None);
+    Arc::get_mut(&mut startup).unwrap().configured = true;
+    startup
 }
 
 #[cfg(test)] mod tests {

@@ -110,6 +110,7 @@ pub(crate) fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Resu
     Ok(Loaded { status, raw })
 }
 pub struct Workspace {
+    pub(crate) loom: crate::loading_loom::Motion,
     pub visible: bool, pub(crate) request: Option<Request>, pub(crate) report: Option<Report>, raw: Option<Value>, pub(crate) saved: Option<String>,
     from: TextEdit, to: TextEdit, zone: TextEdit, projects: TextEdit, saved_input: TextEdit,
     worker: Latest<Result<Loaded, String>>, pub(crate) busy: bool, pub(crate) refreshing: bool, error: Option<String>, next_poll: f64,
@@ -123,7 +124,7 @@ pub struct Workspace {
     settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
+    pub fn new() -> Self { Self { loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -239,8 +240,9 @@ fn commits(s: &State, values: &[Commit]) -> El {
     let mut out = col().w_full().gap(6.0); for c in values { out = out.child(copy(s, format!("{} · {}\n{}\n{}", c.subject, c.hash, c.files.join("\n"), c.stats.as_ref().map(|d| format!("+{} −{} · {} binary", d.added,d.deleted,d.binary)).unwrap_or_else(|| "Diff statistics unavailable".into())))); } out
 }
 pub fn view(s: &State) -> El {
-    document::view(s)
+    document::view(s, false)
 }
+pub fn view_with_motion(s: &State, reduced: bool) -> El { document::view(s, reduced) }
 pub fn overlays(s: &State) -> El { document::overlays(s) }
 pub fn sidebar(s: &State) -> El {
     let t=s.preferences.theme();let mut out=col().key("calendar-sidebar").w(430.0).h_full().px(19.0).py(23.0).fill(t.surface).radius(14.0).border(1.0,t.rule).scroll(ScrollSpec::default());
@@ -339,6 +341,14 @@ pub fn sidebar(s: &State) -> El {
         assert_eq!(rt.presented("calendar-day-0").unwrap().0[2],846.0,"viewport {:?}, measured {}",rt.presented("calendar-days"),rt.state.plugins.calendar_view.timeline_width);
         assert_eq!(rt.presented("calendar-block-0").unwrap().0[3],52.0);
         assert!(rt.state.composer.outgoing.is_empty());assert!(!rt.state.plugins.calendar_collection.dispatching);
+    }
+    #[test] fn existing_report_stays_visible_while_collecting_instead_of_mounting_a_loader() {
+        let mut s=crate::initial();s.demo=true;
+        s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
+        accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);
+        s.plugins.calendar_view.refreshing=true;s.plugins.calendar_view.busy=true;
+        let mut rt=rune::Runtime::new(s,|s,_|view(s),(896.0,878.0),rune::Env::new(true,1.0));rt.frame(0.0);
+        assert!(rt.find("calendar-timeline").is_some());assert!(rt.find("calendar-loom").is_none());
     }
     #[test] fn summary_heatmap_keeps_unavailable_distinct_from_zero_and_full_report_charts() {
         let mut s=crate::initial();s.demo=true;s.plugins.visible=true;

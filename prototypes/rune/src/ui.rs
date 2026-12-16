@@ -21,7 +21,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body).child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el))
 }
 fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
-    if let Some(startup) = crate::startup::view(s) { return startup; }
+    if let Some(startup) = crate::startup::view(s, reduced_motion) { return startup; }
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };
     let utility_visible = s.preferences.diagnostics || s.replay_mode || s.navigation.open || s.before.is_some() || s.messages.len() > 50 || s.older_error.is_some();
@@ -118,7 +118,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
         .child(if hidden { el() } else { crate::sidebar_resize::handle(s, window_size.0).absolute(sidebar_width, 0.0) });
     let mut workspace = row().w_full().h_full().padding(12.0).fill(t.ground);
     if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
-    let pane = if s.plugins.visible { crate::plugins::view(s) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
+    let pane = if s.plugins.visible { crate::plugins::view_with_motion(s, reduced_motion) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s,(window_size.0-if s.detached{24.0}else{100.0+if hidden{0.0}else{sidebar_width+12.0}}).max(0.0))).child(if s.catch_up.visible { crate::catch_up::view(s,window_size.0) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };
