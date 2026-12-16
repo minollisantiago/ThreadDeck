@@ -7,6 +7,11 @@ poses (18s / 3.4s), bottom-up WebGL coordinates, palette and light/dark blends a
 preserved. Color math runs in sRGB like WebGL, then converts back for Rune.
 
 - Startup decorates the existing service status, error, retry and log controls.
+  Its centered 430px drafting column now follows Electron's startup container:
+  90px crosshair brand with a 2.5s scan, identity, 358px hatch-bordered stage
+  frame, registration corners, live task count and local-privacy footer.
+  Unlike Electron's optional summary preparation, the Rust supervisor has only
+  three tasks; it displays three real rows and never invents a fourth operation.
 - Calendar uses the loom for loading/collection with no report; a retained report
   stays visible during refresh. Disabled and idle Calendar states remain static.
 - Pause/resume freezes the current pose and excludes paused time on resume.

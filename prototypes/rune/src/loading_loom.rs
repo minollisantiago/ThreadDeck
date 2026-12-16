@@ -11,7 +11,7 @@ impl Motion {
         if let Some(at) = self.paused_at.take() { self.offset -= now - at; }
         else { self.paused_at = Some(now); }
     }
-    fn timing(&self, reduced: bool, visible: bool, base: f32) -> (bool, f32) {
+    pub(crate) fn timing(&self, reduced: bool, visible: bool, base: f32) -> (bool, f32) {
         if reduced { return (false, base); }
         (visible && !self.paused(), base + (self.offset + self.paused_at.unwrap_or_default()) as f32)
     }
@@ -121,7 +121,7 @@ mod tests {
             let mut spec = AppSpec::new("Loading shader parity", (1440.0, 940.0), initial, crate::ui::view);
             spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
             spec.families = ("JetBrains Mono", "JetBrains Mono");
-            App::new(spec).srgb_blend(true).args(vec!["--snap".into(), format!("{directory}/{name}.png"), "--at".into(), "1".into(), "--fps".into(), "30".into()]).run();
+            App::new(spec).srgb_blend(true).args(vec!["--snap".into(), format!("{directory}/{name}.png"), "--scale".into(), "1".into(), "--at".into(), "0.3".into(), "--fps".into(), "10".into()]).run();
         }
     }
 }

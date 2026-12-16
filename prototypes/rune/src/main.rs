@@ -25,6 +25,7 @@ mod pins;
 mod project_browser;
 mod rename;
 mod startup;
+mod startup_ui;
 mod loading_loom;
 mod window_chrome;
 mod window_state;

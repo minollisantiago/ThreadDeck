@@ -1,6 +1,6 @@
 //! Own only a service-supervisor lease. Never kill or replace external services.
 use crate::State;
-use rune::{El, TextStyle, col, el, text};
+use rune::El;
 use serde::Deserialize;
 use std::{fs, io::{BufRead, BufReader, Write}, path::PathBuf, process::{Child, Command, Stdio}, sync::{Arc, Mutex, OnceLock, Weak, mpsc}, thread, time::{Duration, Instant, SystemTime}};
 
@@ -22,8 +22,10 @@ impl Config {
             format!("export PATH={} THREADDECK_STARTUP_LEASE={} PORT={}; exec {} {}", quote(&self.node_path), quote(lease), self.port, quote(&self.node), quote(&format!("{}/scripts/services.mjs", self.root)))]
     }
 }
-#[derive(Clone, Debug, PartialEq)] pub struct Status { pub stages: [String; 3], pub ready: bool, pub error: Option<String> }
-impl Default for Status { fn default() -> Self { Self { stages: ["Starting Windows Subsystem for Linux".into(), "Waiting for Linux".into(), "Waiting for Linux".into()], ready: false, error: None } } }
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Phase { Pending, Working, Ready }
+impl Phase { pub fn label(self) -> &'static str { match self { Self::Pending => "Waiting", Self::Working => "Starting", Self::Ready => "Ready" } } }
+#[derive(Clone, Debug, PartialEq)] pub struct Status { pub stages: [String; 3], pub phases: [Phase; 3], pub ready: bool, pub error: Option<String> }
+impl Default for Status { fn default() -> Self { Self { stages: ["Starting Windows Subsystem for Linux".into(), "Waiting for Linux".into(), "Waiting for Linux".into()], phases: [Phase::Working, Phase::Pending, Phase::Pending], ready: false, error: None } } }
 #[derive(Deserialize)] struct Event { phase: String, state: String, #[serde(default)] detail: String }
 fn progress(status: &mut Status, flags: &mut [bool; 3], line: &str) {
     let Some(raw) = line.strip_prefix("THREADDECK_STARTUP ") else { return; };
@@ -31,6 +33,7 @@ fn progress(status: &mut Status, flags: &mut [bool; 3], line: &str) {
     let Some(index) = ["wsl", "backend", "kimaki"].iter().position(|phase| *phase == event.phase) else { return; };
     if !["pending", "working", "ready"].contains(&event.state.as_str()) { return; }
     status.stages[index] = event.detail.chars().take(2048).collect(); flags[index] = event.state == "ready";
+    status.phases[index] = match event.state.as_str() { "ready" => Phase::Ready, "working" => Phase::Working, _ => Phase::Pending };
 }
 enum Message { Retry, Stop, Line(u64, String) }
 pub struct Startup { pub configured: bool, pub port: Option<u16>, status: Arc<Mutex<Status>>, sender: Option<mpsc::Sender<Message>>, pub log: PathBuf }
@@ -136,25 +139,18 @@ fn supervise(config: Config, status: Arc<Mutex<Status>>, log: PathBuf, sender: m
 }
 pub fn view(s: &State, reduced: bool) -> Option<El> {
     if !s.startup.configured { return None; } let status = s.startup.status(); if status.ready && status.error.is_none() { return None; }
-    let t = s.preferences.theme(); let mut content = col().key("desktop-startup").role("region").label("ThreadDeck startup").w_full().max_w(620.0).padding(28.0).gap(20.0).radius(14.0).fill(t.surface)
-        .child(text("Starting ThreadDeck Rust").font(TextStyle::new(20.0, 500.0)).color(t.text));
-    for (name, detail) in ["WSL", "Dashboard", "Kimaki"].into_iter().zip(status.stages) { content = content.child(text(format!("{name} · {detail}")).role("status").font(TextStyle::new(12.0, 400.0)).color(t.muted).w_full().wrap()); }
-    if let Some(error) = status.error { content = content.child(text(error).role("alert").font(TextStyle::new(12.0, 400.0)).color(t.danger).w_full().wrap())
-        .child(crate::session_controls::button(s, "retry-desktop-startup", "Retry startup", |s, _| s.startup.retry()).disabled(!s.startup.can_retry())); }
-    content = content.child(crate::session_controls::button(s, "open-startup-log", "Open startup log", |s, tx| {
-        if let Err(error) = tx.open_path(&s.startup.log) { s.shell.error = Some(format!("Could not open startup log: {error}")); }
-    }));
-    if let Some(error) = &s.shell.error { content = content.child(text(error.clone()).role("alert").font(TextStyle::new(12.0, 400.0)).color(t.danger).w_full().wrap()); }
-    if !reduced { content = content.child(crate::session_controls::button(s, "startup-loom-pause", if s.startup_loom.paused() { "Resume animation" } else { "Pause animation" }, |s, tx| s.startup_loom.toggle(tx.t()))); }
-    Some(el().w_full().h_full().fill(t.ground)
-        .child(crate::loading_loom::background(s, true, reduced))
-        .child(el().w_full().h_full().center().padding(24.0).child(content)))
+    Some(crate::startup_ui::view(s, &status, reduced))
 }
 
 #[cfg(test)]
 pub(crate) fn fixture() -> Arc<Startup> {
+    fixture_status(Status::default())
+}
+#[cfg(test)]
+pub(crate) fn fixture_status(status: Status) -> Arc<Startup> {
     let mut startup = create(None);
     Arc::get_mut(&mut startup).unwrap().configured = true;
+    *startup.status.lock().unwrap() = status;
     startup
 }
 
@@ -171,6 +167,16 @@ pub(crate) fn fixture() -> Arc<Startup> {
         let mut status = Status::default(); let mut flags = [false; 3];
         for line in ["not protocol", "THREADDECK_STARTUP {}", "THREADDECK_STARTUP {\"phase\":\"other\",\"state\":\"ready\"}"] { progress(&mut status, &mut flags, line); }
         assert_eq!(flags, [false; 3]); progress(&mut status, &mut flags, "THREADDECK_STARTUP {\"phase\":\"kimaki\",\"state\":\"ready\",\"detail\":\"Reusing existing bot\"}"); assert_eq!(flags, [false, false, true]); assert!(!status.ready);
+        assert_eq!(status.phases, [Phase::Working, Phase::Pending, Phase::Ready]);
+    }
+    #[test] fn task_states_only_follow_supervisor_events_and_do_not_claim_snapshot_readiness() {
+        let mut status=Status::default();let mut flags=[false;3];
+        for phase in ["wsl","backend","kimaki"] {
+            progress(&mut status,&mut flags,&format!("THREADDECK_STARTUP {{\"phase\":\"{phase}\",\"state\":\"ready\",\"detail\":\"Verified\"}}"));
+        }
+        assert_eq!(status.phases,[Phase::Ready;3]);assert_eq!(flags,[true;3]);assert!(!status.ready);
+        progress(&mut status,&mut flags,"THREADDECK_STARTUP {\"phase\":\"backend\",\"state\":\"working\",\"detail\":\"Checking again\"}");
+        assert_eq!(status.phases[1],Phase::Working);assert!(!flags[1]);
     }
     #[test] fn release_removes_only_the_owned_lease_and_reaps_its_own_child() {
         let path = std::env::temp_dir().join(format!("rune-owned-{}.lease", uuid::Uuid::new_v4())); fs::write(&path, b"").unwrap();
