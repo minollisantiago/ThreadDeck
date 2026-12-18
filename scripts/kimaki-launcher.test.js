@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createServer } from 'node:http'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -72,6 +75,25 @@ describe('fork-first Kimaki startup', () => {
     const running = await startPreferredKimaki(f.options)
     expect(running.reused).toBe(true); expect(f.commands).toEqual([])
     await running.stop(); expect(f.children).toHaveLength(0)
+  })
+  it.each(['fork', 'regular'])('keeps a reused %s supervisor alive until stopped instead of exiting with code 13', async mode => {
+    // Vitest's own event-loop handles mask this bug. Use an otherwise idle Node
+    // subprocess, like the WSL launcher, and never contact or start a real bot.
+    const source = `
+      import { startPreferredKimaki } from ${JSON.stringify(new URL('./kimaki-launcher.mjs', import.meta.url).href)};
+      const running = await startPreferredKimaki({
+        probe: async () => ({ running: true, ready: true, mode: ${JSON.stringify(mode)}, pid: 123 }),
+        launch: () => { throw new Error('Must not launch a bot when reusing one'); },
+      });
+      console.log('ready');
+      setTimeout(() => { void running.stop(); }, 100).unref();
+      process.exitCode = (await running.done).code;
+      await running.stop();
+      console.log('stopped');
+    `
+    const result = await promisify(execFile)(process.execPath, ['--input-type=module', '--eval', source], { timeout: 2000 })
+    expect(result.stdout).toBe('ready\nstopped\n')
+    expect(result.stderr).not.toContain('unsettled top-level await')
   })
   it('does not replace an unready external bot', async () => {
     const f = fixture([], { running: true, ready: false, mode: 'regular', pid: 99 })
@@ -160,6 +182,30 @@ describe('prepared fork and live probe (fake HTTP only)', () => {
     expect(await probeKimaki(env)).toMatchObject({ ready: true, mode: 'fork' })
     ready = false; expect(await probeKimaki(env)).toMatchObject({ running: true, ready: false })
     ready = true; mode = 'regular'; expect(await probeKimaki(env)).toMatchObject({ ready: true, mode: 'regular' })
+  })
+  it('keeps the actual CLI wrapper alive after ready and exits cleanly without stopping the reused service', async () => {
+    const root = await directory(); await writeFile(path.join(root, 'lock-token'), 'c'.repeat(64))
+    const server = createServer((request, response) => {
+      if (request.url === '/health') return response.end(JSON.stringify({ status: 'ok', pid: 456 }))
+      if (request.headers.authorization !== `Bearer ${'c'.repeat(64)}`) return response.writeHead(401).end()
+      if (request.url === '/kimaki/status') return response.end(JSON.stringify({ pid: 456, opencode: { connected: true }, guilds: [{}] }))
+      response.end(JSON.stringify({ ok: true, value: { protocol: 1, ready: true, capabilities: ['history', 'changes', 'prompt', 'queue', 'files', 'catalog', 'abort'] } }))
+    })
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+    cleanups.push(() => new Promise(resolve => server.close(resolve)))
+    const env = { ...process.env, KIMAKI_DATA_DIR: root, KIMAKI_LOCK_PORT: String(server.address().port) }
+    const child = spawn(process.execPath, [fileURLToPath(new URL('./kimaki-launcher.mjs', import.meta.url))], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+    let output = '', errors = ''
+    child.stdout.on('data', chunk => { output += chunk }); child.stderr.on('data', chunk => { errors += chunk })
+    const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })))
+    cleanups.push(async () => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM'); await exited })
+    await vi.waitFor(() => expect(output).toContain('Connected to running Kimaki fork'))
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(child.exitCode, errors).toBeNull()
+    child.kill('SIGTERM') // Only our synthetic wrapper; the fake external service remains alive.
+    expect(await exited).toEqual({ code: 0, signal: null })
+    expect(errors).not.toContain('unsettled top-level await')
+    expect(await probeKimaki(env)).toMatchObject({ pid: 456, ready: true, mode: 'fork' })
   })
   it('stops only the synthetic child it started and detects permanent failures', async () => {
     const child = spawnKimaki([process.execPath, '-e', 'console.error("Invalid bot token"); setInterval(() => {}, 1000)'], { graceMs: 300 })
