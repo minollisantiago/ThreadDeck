@@ -107,9 +107,14 @@ export async function startPreferredKimaki({ cwd, env = process.env, args = [], 
   const report = (state, detail, mode) => progress({ phase: 'kimaki', state, detail, ...(mode && { mode }) })
   const reused = state => {
     report('ready', state.mode === 'fork' ? 'Connected to running Kimaki fork' : 'Running regular Kimaki—desktop chat unavailable (reused)', state.mode)
+    // An unresolved Promise and signal listeners do not keep Node alive. Unlike
+    // an owned child, a reused bot supplies no referenced event-loop handle;
+    // keep this supervisor alive until its parent releases it, without owning
+    // or stopping the external bot. Otherwise Node exits with code 13 after ready.
+    const keepAlive = setInterval(() => {}, 60_000)
     let finish
     const done = new Promise(resolve => { finish = resolve })
-    return { mode: state.mode, reused: true, done, stop: async () => finish({ code: 0 }) }
+    return { mode: state.mode, reused: true, done, stop: async () => { clearInterval(keepAlive); finish({ code: 0 }) } }
   }
   async function waitForExisting(initial) {
     let state = initial
