@@ -15,6 +15,16 @@ afterEach(() => {
 })
 function frame() { return screen.getByTitle('study.html') }
 async function loaded() { await waitFor(() => expect(frame().getAttribute('srcdoc')).toContain('Attachment')) }
+function expectInteractiveContent(original: string) {
+  const preview = frame().getAttribute('srcdoc')!
+  expect(preview.includes(original), 'original attachment content is preserved').toBe(true)
+  // Parse only the generated shell, not another copy of a multi-MiB bundle.
+  const document = new DOMParser().parseFromString(preview.replace(original, ''), 'text/html')
+  expect(document.head.querySelector('base')?.getAttribute('href')).toBe('about:srcdoc')
+  // Interactive previews normalize the document, but must retain every byte of
+  // these body fragments, including bundled scripts, comments and whitespace.
+  expect(document.body.innerHTML).toBe('')
+}
 
 it('asks before enabling scripts and defaults to safe static preview on refusal', async () => {
   render(<HtmlPreview name="study.html" url="/file" close={vi.fn()} />)
@@ -31,12 +41,12 @@ it('asks before enabling scripts and defaults to safe static preview on refusal'
   expect(frame().hasAttribute('inert')).toBe(true)
 })
 
-it('enables original HTML only after consent, keeps origin isolation, and supports revoking trust', async () => {
+it('enables normalized interactive HTML only after consent, keeps origin isolation, and supports revoking trust', async () => {
   render(<HtmlPreview name="study.html" url="/file" close={vi.fn()} />)
   expect(screen.queryByTitle('study.html')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Unsafe preview' }))
   await loaded()
-  expect(frame().getAttribute('srcdoc')).toBe(html)
+  expectInteractiveContent(html)
   expect(frame().getAttribute('sandbox')).toBe('allow-scripts')
   expect(frame().hasAttribute('inert')).toBe(false)
   expect(frame().getAttribute('referrerpolicy')).toBe('no-referrer')
@@ -72,7 +82,7 @@ it('previews bundled interactive HTML larger than 2 MiB after explicit consent',
   render(<HtmlPreview name="study.html" url="/large-file" close={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Unsafe preview' }))
   await loaded()
-  expect(frame().getAttribute('srcdoc')).toBe(bundled)
+  expectInteractiveContent(bundled)
   expect(frame().getAttribute('sandbox')).toBe('allow-scripts')
   expect(screen.queryByRole('alert')).toBeNull()
 })
@@ -80,11 +90,14 @@ it('previews bundled interactive HTML larger than 2 MiB after explicit consent',
 it('accepts HTML exactly at the 10 MiB attachment limit', async () => {
   const bundled = html.padEnd(10 * 1024 * 1024, ' ')
   vi.stubGlobal('fetch', vi.fn(async () => new Response(bundled)))
-  render(<HtmlPreview name="study.html" url="/boundary" close={vi.fn()} />)
+  const { container } = render(<HtmlPreview name="study.html" url="/boundary" close={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Unsafe preview' }))
   await loaded()
-  expect(frame().getAttribute('srcdoc')?.length).toBe(bundled.length)
+  expect(new TextEncoder().encode(bundled).byteLength).toBe(10 * 1024 * 1024)
+  expectInteractiveContent(bundled)
   expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+  expect(container.querySelector('pre')?.textContent === bundled, 'source retains the full boundary-size download').toBe(true)
 })
 
 it.each([true, false])('cancels oversized HTML downloads with content-length present: %s', async declared => {

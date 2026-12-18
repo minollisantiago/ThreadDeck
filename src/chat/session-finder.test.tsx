@@ -15,17 +15,24 @@ beforeEach(() => {
 })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'); Reflect.deleteProperty(HTMLDialogElement.prototype, 'close') })
 
-function setup() {
-  const create = vi.fn(), select = vi.fn()
-  render(<SessionFinder projects={projects} sessions={[{ id: 's', projectId: 'a', title: 'Existing session', status: 'idle', updatedAt: 1, agentCount: 0, threadId: 't', guildId: null }]} create={create} select={select} close={vi.fn()} history={vi.fn()} />)
-  return { create, select }
+function setup(initialNewThread = false) {
+  const create = vi.fn(), select = vi.fn(), newSession = vi.fn(), history = vi.fn()
+  render(<SessionFinder projects={projects} sessions={[{ id: 's', projectId: 'a', title: 'Existing session', status: 'idle', updatedAt: 1, agentCount: 0, threadId: 't', guildId: null }]} initialNewThread={initialNewThread} create={create} select={select} close={vi.fn()} history={history} newSession={newSession} />)
+  return { create, select, newSession, history }
 }
 
-it('shows the new-thread shortcut and selects the first project on click', () => {
-  const { create } = setup()
-  const action = screen.getByRole('button', { name: /New thread \/ OpenCode session/ })
-  expect(action.querySelector('kbd')?.textContent).toBe('Ctrl / ⌘ N')
+it('offers history search from the session finder without creating a thread', () => {
+  const { history, create, newSession } = setup()
+  const action = screen.getByRole('button', { name: /Search conversation history/ })
+  expect(action.getAttribute('aria-keyshortcuts')).toBe('Control+K Meta+K')
   fireEvent.click(action)
+  expect(history).toHaveBeenCalledOnce()
+  expect(create).not.toHaveBeenCalled()
+  expect(newSession).not.toHaveBeenCalled()
+})
+
+it('focuses the dedicated project picker and selects the first project on Enter', () => {
+  const { create } = setup(true)
   const input = screen.getByRole('textbox', { name: 'Find a project' })
   expect(document.activeElement).toBe(input)
   expect(screen.getByRole('button', { name: /ThreadDeck/ }).classList.contains('selected')).toBe(true)
@@ -33,9 +40,18 @@ it('shows the new-thread shortcut and selects the first project on click', () =>
   expect(create).toHaveBeenCalledExactlyOnceWith(projects[0])
 })
 
+it('filters and opens an existing session without requesting creation', () => {
+  const { select, create, newSession } = setup()
+  const input = screen.getByRole('textbox', { name: 'Find a session' })
+  fireEvent.change(input, { target: { value: 'Existing' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(select).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 's' }))
+  expect(create).not.toHaveBeenCalled()
+  expect(newSession).not.toHaveBeenCalled()
+})
+
 it('navigates projects, resets selection on fuzzy filtering, and handles no results', () => {
-  const { create } = setup()
-  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'n', ctrlKey: true })
+  const { create } = setup(true)
   const input = screen.getByRole('textbox', { name: 'Find a project' })
   fireEvent.keyDown(input, { key: 'ArrowUp' })
   expect(screen.getByRole('button', { name: /ThreadDeck/ }).classList.contains('selected')).toBe(true)
@@ -57,16 +73,33 @@ it('navigates projects, resets selection on fuzzy filtering, and handles no resu
   expect(create).toHaveBeenCalledTimes(2)
 })
 
-it('supports the Meta shortcut from any dialog control and resets when returning to sessions', () => {
-  const { select } = setup()
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Close session finder' }), { key: 'n', metaKey: true })
+it.each([{ ctrlKey: true }, { metaKey: true }])('requests parent-owned creation from any session-finder control with %j', modifiers => {
+  const { select, create, newSession } = setup()
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Close session finder' }), { key: 'n', ...modifiers })
+  expect(newSession).toHaveBeenCalledOnce()
+  expect(create).not.toHaveBeenCalled()
+  expect(select).not.toHaveBeenCalled()
+  // The parent replaces dialogs; an isolated finder does not toggle itself.
+  expect(screen.getByRole('textbox', { name: 'Find a session' })).toBeTruthy()
+  expect(screen.queryByRole('textbox', { name: 'Find a project' })).toBeNull()
+})
+
+it.each([{ ctrlKey: true }, { metaKey: true }])('opens history search through the parent with %j', modifiers => {
+  const { history, newSession, create } = setup()
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'k', ...modifiers })
+  expect(history).toHaveBeenCalledOnce()
+  expect(newSession).not.toHaveBeenCalled()
+  expect(create).not.toHaveBeenCalled()
+})
+
+it('highlights projects on pointer movement in the dedicated picker', () => {
+  const { create } = setup(true)
   const input = screen.getByRole('textbox', { name: 'Find a project' })
   fireEvent.keyDown(input, { key: 'ArrowDown' })
   fireEvent.mouseMove(screen.getByRole('button', { name: /Kitchen/ }))
   expect(screen.getByRole('button', { name: /Kitchen/ }).classList.contains('selected')).toBe(true)
-  fireEvent.keyDown(input, { key: 'n', metaKey: true })
-  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Find a session' }), { key: 'Enter' })
-  expect(select).toHaveBeenCalledOnce()
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(create).toHaveBeenCalledExactlyOnceWith(projects[2])
 })
 
 function setupCurrentProject() {
@@ -87,12 +120,14 @@ it.each([{ ctrlKey: true }, { shiftKey: true }, {}, { ctrlKey: true, shiftKey: t
   expect(create).not.toHaveBeenCalled()
 })
 
-it('keeps Ctrl+N toggling between projects and sessions without creating a thread', () => {
+it.each([{ ctrlKey: true }, { metaKey: true }])('keeps the creation picker and query unchanged on unshifted N with %j', modifiers => {
   const create = setupCurrentProject()
-  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'n', ctrlKey: true })
-  expect(screen.getByRole('textbox', { name: 'Find a session' })).toBeTruthy()
-  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'n', ctrlKey: true })
-  expect(screen.getByRole('textbox', { name: 'Find a project' })).toBeTruthy()
+  const input = screen.getByRole('textbox', { name: 'Find a project' })
+  fireEvent.change(input, { target: { value: 'Kim' } })
+  fireEvent.keyDown(input, { key: 'n', ...modifiers })
+  expect(screen.queryByRole('textbox', { name: 'Find a session' })).toBeNull()
+  expect(input.getAttribute('aria-label')).toBe('Find a project')
+  expect(input).toHaveProperty('value', 'Kim')
   expect(create).not.toHaveBeenCalled()
 })
 
