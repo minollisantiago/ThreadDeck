@@ -546,8 +546,8 @@ fn application(detached: bool) -> App<State> {
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
     let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=") && arg != "--native-chrome").collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
-        .on_focus(|s, focused, _| { s.window_focused = focused; if focused { catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s); } })
-        .on_visibility(|s, visible, _| s.window_visible = visible)
+        .on_focus(|s, focused, tx| { s.window_focused = focused; if !focused { s.startup_loom.release_pointer(tx.t()); } if focused { catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s); } })
+        .on_visibility(|s, visible, tx| { s.window_visible = visible; if !visible { s.startup_loom.release_pointer(tx.t()); } })
         .on_placement(window_state::observe)
         .on_close_request(|s, tx| if proposal_actions::can_close(s, tx) && schedule_editor::can_close(s, tx) && draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
         .on_close(|s, _| desktop::closed(s))

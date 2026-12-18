@@ -92,14 +92,15 @@ pub fn view(s: &State, status: &Status, reduced: bool) -> El {
     content = content.child(utilities);
     if let Some(error) = &s.shell.error { content = content.child(copy(error, 12.0, t.danger).role("alert").mt(12.0)); }
     let footer = copy("LOCAL · YOUR SESSIONS STAY ON YOUR MACHINE", 10.0, t.muted).key("startup-privacy").font(font(10.0).tracking(0.3)).align(Align::Center).px(14.0).py(18.0);
-    el().key("desktop-startup").role("region").label("ThreadDeck startup").w_full().h_full().fill(t.ground)
+    let surface = el().key("desktop-startup").role("region").label("ThreadDeck startup").w_full().h_full().fill(t.ground)
         .child(crate::loading_loom::background(s, true, reduced))
         .child(el().w_full().h_full().center().child(col().key("startup-shell").w_full().max_w(430.0).h_full()
             .child(el().key("startup-plane").pin(Some(22.0), Some(34.0), Some(22.0), Some(80.0)).fill(t.ground).a11y_hidden()
                 .shader(ElementShader::new(include_str!("loading/startup-plane.wgsl")).uniform_color(t.accent).uniform_color(t.text)))
             .child(el().key("startup-scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default())
                 .child(el().w_full().h_full().min_h(760.0).center().child(content)))
-            .child(footer)))
+            .child(footer)));
+    crate::loading_loom::startup_input(surface, reduced)
 }
 
 #[cfg(test)]

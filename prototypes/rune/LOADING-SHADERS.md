@@ -20,10 +20,19 @@ preserved. Color math runs in sRGB like WebGL, then converts back for Rune.
 - Only backgrounds are shaded. Rune's shader failure fallback leaves status and
   controls intact on a plain themed surface. Progress is never simulated.
 
-The startup port currently uses Electron's centered pointer pose, without its
-optional pointer/press distortion. Rune schedules the shader on its native frame
-clock rather than Electron's 30fps WebGL loop; device performance is not implied
-by headless screenshot timings.
+Startup follows the pointer with Electron's exponential smoothing rate (7/s).
+Holding the background increases the local weave displacement (`.2 + hold*.55`)
+and selected-thread glow (`.32 + hold*.5`). Pointer coordinates are clamped,
+bottom-up and local to the startup surface, so resizing and the native titlebar
+do not shift the distortion. Buttons, including disabled retry, and the titlebar
+are excluded from starting a hold. Release outside, cancellation, blur and hiding
+the window clear pressure. Reduced motion resets the centered, unpressed pose.
+
+Two live uniform packets carry the previous and target poses. The shader evaluates
+the exponential between input events, avoiding per-frame UI rebuilds or a second
+CPU animation loop. Pause uses the same frozen clock for both weave and pointer.
+Rune schedules the shader on its native frame clock rather than Electron's 30fps
+WebGL loop; device performance is not implied by headless screenshot timings.
 
 ## Verification
 
@@ -32,6 +41,8 @@ cd prototypes/rune
 ~/.cargo/bin/cargo test --locked --bin threaddeck-rune-prototype
 THREADDECK_LOADING_SNAPSHOT=/tmp/opencode/threaddeck-loom \
   ~/.cargo/bin/cargo test --locked loading_previews -- --ignored --nocapture
+THREADDECK_LOADING_SNAPSHOT=/tmp/opencode/threaddeck-pointer \
+  ~/.cargo/bin/cargo test --locked startup_pointer_previews -- --ignored --nocapture
 ```
 
 The opt-in GPU test renders both loaders in dark and light themes using synthetic
