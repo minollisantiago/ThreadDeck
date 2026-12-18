@@ -1,4 +1,5 @@
 import { isActive, isAttention, type Project, type Session } from '../../shared/model'
+import { pinnedThreadLimit } from './thread-window'
 
 export type Filter = 'active' | 'all' | 'working' | 'attention' | 'recent' | 'later'
 export type Grouping = 'project' | 'state'
@@ -22,11 +23,17 @@ export function stateGroups(projects: Project[], verified: boolean, unread: Read
 
 export function visibleProjects(projects: Project[], query: string, filter: Filter, now: number, verified: boolean, unread: ReadonlySet<string> = new Set(), pinned: ReadonlySet<string> = new Set(), selectedSession?: string | null, later: ReadonlySet<string> = new Set()) {
   const search = query.trim().toLocaleLowerCase()
+  // Older saved preferences may exceed the new pin limit. Preserve their flags,
+  // but only the newest ten non-deferred pins can keep idle rows in Active.
+  const activePins = filter === 'active' ? new Set(projects.flatMap(project => project.sessions)
+    .filter(session => pinned.has(session.id) && !later.has(session.id))
+    .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
+    .slice(0, pinnedThreadLimit).map(session => session.id)) : pinned
   return projects.map(project => ({ ...project, sessions: project.sessions.filter(session => {
     const matches = !search || `${project.name} ${session.title}`.toLocaleLowerCase().includes(search)
     if (!matches) return false
     if (filter === 'later') return later.has(session.id)
-    if (filter === 'active') return !verified || isActive(session) || unread.has(session.id) || pinned.has(session.id) || session.id === selectedSession
+    if (filter === 'active') return !later.has(session.id) && (!verified || isActive(session) || unread.has(session.id) || activePins.has(session.id) || session.id === selectedSession)
     if (filter === 'working') return verified && session.agentCount > 0
     if (filter === 'attention') return unread.has(session.id) || verified && isAttention(session.status)
     if (filter === 'recent') return session.updatedAt >= now - 24 * 60 * 60 * 1000

@@ -37,6 +37,7 @@ import { WorkspaceSectionsContext, WorkspaceTabs } from './chat/sections'
 import { ProposalSidebar } from './proposals/sidebar'
 import { isGrouping, projectOrder, sessionOrder, stateGroups, visibleProjects, workingCount, type Filter, type Grouping } from './lib/view'
 import { allThreadWindow } from './lib/thread-window'
+import { PinLimitDialog } from './components/pin-limit-dialog'
 
 const emptyProjects: Project[] = []
 
@@ -146,7 +147,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const sessions = useMemo(() => projects.flatMap(p => p.sessions), [projects])
   const working = useMemo(() => verified ? workingCount(sessions) : 0, [verified, sessions])
   const attention = useMemo(() => verified ? sessions.filter(s => isAttention(s.status) || unread.has(s.id)).length : 0, [verified, sessions, unread])
-  const activeProjects = useMemo(() => verified ? projects.filter(p => p.sessions.some(s => isActive(s) || unread.has(s.id) || pins.pinned.has(s.id) || s.id === selectedSession)).length : 0, [verified, projects, unread, pins.pinned, selectedSession])
+  const activeProjects = useMemo(() => verified ? visibleProjects(projects, '', 'active', 0, verified, unread, pins.pinned, selectedSession, later.later).length : 0, [verified, projects, unread, pins.pinned, selectedSession, later.later])
   // Only Recent depends on the clock; other tabs should not re-sort on each tick.
   const recentNow = filter === 'recent' ? now : 0
   const shown = useMemo(() => projectOrder(visibleProjects(projects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later), verified, unread), [projects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later])
@@ -212,7 +213,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
     </main></>}
     {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
-  </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}</PinnedSessions.Provider></LaterSessions.Provider>
+  </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }
 
 function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Snapshot | null; sessionId: string; transportError: boolean }) {

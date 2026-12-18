@@ -1,5 +1,7 @@
 # Thread limits: scope and necessity audit
 
+> **Policy revised 2026-12-18:** the current sidebar uses a hard **30 All sessions per project**, **10 new pins globally** with a warning on excess attempts, and no Later sessions in Active. Legacy pins are preserved, but only ten non-Later pins grant idle Active membership. The 50/60 requirements and validation below record the original December 8 audit, not the current limits. See [thread-list-scaling.md](thread-list-scaling.md) for current behavior.
+
 Date: 2026-12-08. Status: **All window and selective cleanup applied in the working tree; bounded upstream inventory remains follow-up work**. The original inventory/ownership ledger below is retained as historical evidence, not a statement that removed modules still exist.
 
 Origin: https://discord.com/channels/1526236793048141935/1579532638736351297
