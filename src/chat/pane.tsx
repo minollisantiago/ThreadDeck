@@ -15,6 +15,7 @@ import { useConversation } from './use-conversation'
 import { ChatState } from './chat-state'
 import { OutgoingMessage } from './outgoing-message'
 import { ConversationSkeleton } from './conversation-skeleton'
+import { ConversationEmpty } from './conversation-empty'
 import { SidebarToggle } from './sidebar-toggle'
 import { groupPublishedMessages, localOperatorPrompt } from './message-groups'
 import { TooltipHint } from '../components/ui/tooltip'
@@ -272,13 +273,18 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const forwardAttachment = useCallback((name: string, url: string) => transcriptActions.current.forwardAudio(name, url), [])
   const block = bridgeError || conversation.error
   const loading = !block && (!info || conversation.loading)
+  const empty = !session && !pending && !outgoing.length && !block && !loading
   return <main className="chat-pane" data-chat-ready>
     <header className="chat-pane-header">{mobileSidebar && !workspace?.railHost && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>{session && <><SessionStatus session={session} verified={Boolean(workspace?.sessionStatusVerified)} className="chat-thread-status" /><SessionActions session={session} /></>}</header>
     {preview ? <HtmlPreview name={preview.name} url={preview.url} close={() => setPreview(null)} /> : <>
-      {(!expanded || block || loading) && <div ref={transcript} className={`chat-transcript ${block || loading ? 'chat-transcript-state' : ''}`} tabIndex={0} aria-label="Conversation messages" aria-busy={loading} onScroll={remember}>
+      {(!expanded || block || loading) && <div ref={transcript} className={`chat-transcript ${block || loading ? 'chat-transcript-state' : empty ? 'chat-transcript-empty' : ''}`} tabIndex={0} aria-label="Conversation messages" aria-busy={loading} onScroll={remember}>
         {block ? <ChatState title="Can’t connect to this conversation" detail={block}><button onClick={() => setRetry(value => value + 1)}>Reconnect</button>{links && <a href={links.browser} target="_blank" rel="noreferrer">Continue in Discord ↗</a>}</ChatState> : loading ? session ? <ConversationSkeleton /> : <ChatState loading title="Preparing your workspace" detail="Connecting to Kimaki before your next thread." /> : <>
         {conversation.before && <button className="chat-load-earlier" onClick={async () => { const el = transcript.current; if (!el) return; const height = el.scrollHeight; savingPage.current = true; try { await conversation.earlier(); requestAnimationFrame(() => { el.scrollTop += el.scrollHeight - height; savingPage.current = false }) } catch { savingPage.current = false; setOperationError('Could not load earlier messages') } }}>Load earlier messages</button>}
-        {!session && <div className="chat-welcome"><h2>Start a conversation</h2><p>Your first prompt creates a linked Kimaki session and Discord thread in {project.name}.</p></div>}
+        {empty && <ConversationEmpty projectName={project.name} disabled={draft.conflict || forwarding} hasDraft={Boolean(draft.draft.text.length)} choose={text => {
+          if (draft.conflict || pending || forwarding || draft.current.current.text.length) return
+          draft.save({ text, anchor: text.length, head: text.length })
+          requestAnimationFrame(() => window.dispatchEvent(new Event('threaddeck:composer-focus')))
+        }} />}
         {session && <PublishedMessages messages={conversation.messages} threadId={session.threadId} busy={busy} stale={conversation.stale} discordUrl={links?.browser} preview={previewAttachment} forwardAudio={info?.capabilities.includes('audio-prompt') && !conversation.stale && !pending && !forwarding ? forwardAttachment : undefined} />}
         {outgoing.filter(item => !isPublished(item, conversation.messages)).map(item => <OutgoingMessage key={item.id} text={item.text} files={item.attachments || item.files.map(id => ({ id, name: 'Attached file' }))} state={item.state} queued={item.delivery === 'queue'} canRestore={!draft.conflict && !draft.draft.text && !draft.draft.files.length} restore={() => { if (!draft.conflict && !draft.current.current.text && !draft.current.current.files.length) draft.save({ text: item.text, files: item.attachments || [], anchor: item.text.length, head: item.text.length }) }} />)}
       </> }</div>}

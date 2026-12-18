@@ -1,0 +1,27 @@
+.chat-transcript.chat-transcript-empty { display: flex; align-items: safe center; container-type: inline-size; }
+.chat-empty { position: relative; isolation: isolate; width: 100%; min-height: 320px; display: flex; align-items: center; padding: 32px 0; }
+.chat-empty-copy { position: relative; z-index: 1; width: 48%; min-width: 0; }
+.chat-empty-copy > p { margin: 0 0 25px; font-size: 12px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
+.chat-empty-prompts { display: flex; flex-direction: column; gap: 10px; }
+.chat-empty-label { color: var(--subtle); font-size: 11px; margin-bottom: 3px; }
+.chat-empty-prompts button { width: 100%; min-height: 36px; border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; text-align: left; color: var(--muted); font: 11px/1.6 var(--font); }
+.chat-empty-prompts button:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); }
+.chat-empty-prompts button:focus-visible, .chat-empty-motion:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.chat-empty-prompts button:disabled { opacity: .5; cursor: default; }
+.chat-empty-draft-hint { display: block; margin-top: 12px; font-size: 10px; line-height: 1.7; color: var(--subtle); }
+.chat-empty-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; mask-image: linear-gradient(90deg, transparent 48%, black 60%); }
+.chat-empty[data-engine=webgl] .chat-empty-canvas { opacity: 1; }
+.chat-empty-weave { position: absolute; left: 57%; right: 0; top: 0; bottom: 0; pointer-events: none; mask-image: radial-gradient(ellipse, black 15%, transparent 70%); }
+.chat-empty-weave svg { width: 100%; height: 100%; fill: none; stroke: var(--accent); stroke-width: .7; opacity: .35; }
+.chat-empty[data-engine=webgl] .chat-empty-weave { visibility: hidden; }
+.chat-empty-motion { position: absolute; z-index: 1; right: 18px; bottom: 15px; display: grid; place-items: center; min-width: 28px; min-height: 28px; border-radius: 5px; color: var(--subtle); }
+.chat-empty-motion:hover { color: var(--text); background: var(--hover); }
+@container (max-width: 550px) {
+  .chat-empty { min-height: 290px; }
+  .chat-empty-copy { width: 65%; }
+  .chat-empty-copy > p { font-size: 11px; }
+  .chat-empty-canvas { mask-image: linear-gradient(90deg, transparent 65%, black 78%); }
+  .chat-empty-weave { left: 70%; }
+  .chat-empty-motion { right: 0; bottom: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .chat-empty-motion { display: none; } }
