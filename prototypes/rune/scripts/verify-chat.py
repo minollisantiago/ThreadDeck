@@ -706,6 +706,23 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--text-preview-only' in sys.argv:
+                reset('preview-source')
+                nodes, _ = capture('text-preview-source', [tap(.6, 'thread-0'), tap(1.1, f'preview-{FILE}'), tap(1.8, 'copy-preview')], 3)
+                box = next(n['rect'] for n in nodes if n.get('key') == 'attachment-preview-document' and 'rect' in n)
+                assert box[0] == 530 and box[2] > 850, box
+                assert any(n.get('key') == 'preview-line-number-2' and n.get('text') == '3' for n in nodes)
+                assert any(n.get('text') == 'third line' for n in nodes)
+                assert any(n.get('key') == 'download-preview' for n in nodes)
+                assert not state['submits']
+                shutil.copy2(root / 'text-preview-source/screen.png', '/tmp/opencode/rune-text-preview-source.png')
+                nodes, native_state = capture('text-preview-escape', [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'Keep my unsent draft'),
+                    tap(1.7, f'preview-{FILE}'), {'t': 2.4, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}, {'t': 2.7, 'type': 'key', 'name': 'Escape'}], 3.5)
+                assert not any(n.get('key') == 'attachment-preview-document' for n in nodes)
+                assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'Keep my unsent draft'
+                assert not state['submits']
+                print('PASS: document-width text preview, source lines, Copy and Download; Escape preserves the draft and Ctrl+Enter never sends.')
+                return
             if '--vim-only' in sys.argv or len(sys.argv) == 1:
                 def modal_keys(at, names):
                     return [{'t': at + index * .12, 'type': 'key', 'name': name} for index, name in enumerate(names)]
@@ -1298,6 +1315,11 @@ exit $p.ExitCode"""
                 nodes, _ = capture('html-source', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}')], 3)
                 assert any(n.get('key') == 'render-html-preview' and 'rect' in n for n in nodes)
                 assert any('NEVER RUN' in n.get('text', '') for n in nodes)
+                preview_box = next(n['rect'] for n in nodes if n.get('key') == 'attachment-preview-document' and 'rect' in n)
+                assert preview_box[0] == 530 and preview_box[2] > 850, preview_box
+                for control in ('preview-toolbar', 'preview-source', 'copy-preview', 'download-preview', 'preview-footer'):
+                    assert any(n.get('key') == control and 'rect' in n for n in nodes), control
+                assert any(n.get('key') == f'composer-{A}' and n.get('inert') for n in nodes)
                 assert not state['submits'] and state['preview_files'].count(FILE) == 1
                 if '--html-only' in sys.argv:
                     shutil.copy2(root / 'html-source/screen.png', '/tmp/opencode/rune-html-source.png')
@@ -1308,7 +1330,7 @@ exit $p.ExitCode"""
                 nodes, _ = capture('html-render-open', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'render-html-preview')], 5.5)
                 assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes), 'Actual renderer acknowledgement is required'
                 nodes, _ = capture('html-render-close', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'render-html-preview'), tap(4.3, 'close-preview')], 5.5)
-                assert not any(n.get('key') == 'attachment-preview-dialog' for n in nodes)
+                assert not any(n.get('key') == 'attachment-preview-document' for n in nodes)
                 assert not state['submits']
                 helper = root / 'threaddeck-html-preview.exe'
                 helper.rename(root / 'unavailable-helper.exe')
@@ -1326,7 +1348,7 @@ exit $p.ExitCode"""
                         assert FILE not in state['preview_files']
                 reset('html-late')
                 nodes, _ = capture('html-late-escape', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), {'t': 1.6, 'type': 'key', 'name': 'Escape'}], 4)
-                assert not any(n.get('key') == 'attachment-preview-dialog' for n in nodes)
+                assert not any(n.get('key') == 'attachment-preview-document' for n in nodes)
                 assert not state['submits']
                 print('PASS: native HTML defaults to inert source; explicit isolated renderer and close, bounded/error/invalid fallback and late-load Escape do not submit prompts.')
                 if '--html-only' in sys.argv:

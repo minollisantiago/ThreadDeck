@@ -5,7 +5,7 @@ use rune::{Anim,Icon,Side,TextStyle,ScrollSpec};
 
 pub(super) fn icon(name:&str,size:f32,color:rune::Color)->El{
     macro_rules! glyph{($name:literal)=>{&Icon{name:concat!("attachment-",$name),view:24.0,body:include_str!(concat!("../assets/attachments/",$name,".svg"))}};}
-    let glyph:&'static Icon=match name{"FileArchive"=>glyph!("FileArchive"),"FileCode2"=>glyph!("FileCode2"),"FileSpreadsheet"=>glyph!("FileSpreadsheet"),"FileText"=>glyph!("FileText"),"Check"=>glyph!("Check"),"CircleAlert"=>glyph!("CircleAlert"),"Download"=>glyph!("Download"),"Eye"=>glyph!("Eye"),"X"=>glyph!("X"),"Image"=>glyph!("Image"),"Play"=>glyph!("Play"),"CornerUpRight"=>glyph!("CornerUpRight"),_=>glyph!("File")};
+    let glyph:&'static Icon=match name{"ArrowLeft"=>glyph!("ArrowLeft"),"Copy"=>glyph!("Copy"),"FileArchive"=>glyph!("FileArchive"),"FileCode2"=>glyph!("FileCode2"),"FileSpreadsheet"=>glyph!("FileSpreadsheet"),"FileText"=>glyph!("FileText"),"Check"=>glyph!("Check"),"CircleAlert"=>glyph!("CircleAlert"),"Download"=>glyph!("Download"),"Eye"=>glyph!("Eye"),"X"=>glyph!("X"),"Image"=>glyph!("Image"),"Play"=>glyph!("Play"),"CornerUpRight"=>glyph!("CornerUpRight"),_=>glyph!("File")};
     rune::icon(glyph,size).color(color).a11y_hidden()
 }
 fn file_icon(name:&str,preview:bool)->&'static str{
@@ -74,7 +74,7 @@ pub fn card(s:&State,message:&str,file:&Attachment)->El{
     if crate::audio_playback::mime(&file.filename,file.content_type.as_deref()).is_some(){return audio_card(s,message,file);}
     let t=s.preferences.theme();let html=crate::html_preview::is_html(&file.filename);
     let mut actions=row().gap(2.0).center_y();
-    if html{let id=message.to_owned();let file=file.clone();actions=actions.child(action(s,format!("preview-{}",file.id),"Preview HTML".into(),"Eye",false,move|s,_|open(s,&id,&file)));}
+    if document_type(file){let id=message.to_owned();let file=file.clone();actions=actions.child(action(s,format!("preview-{}",file.id),if html{"Preview HTML"}else{"Preview text"}.into(),"Eye",false,move|s,_|open(s,&id,&file)));}
     quiet_row(t,format!("attachment-card-{}",file.id),&file.filename,Some(file.size),true,html,Some((message.into(),file.clone()))).child(actions.child(download_action(s,message,file)))
 }
 fn image_card(s:&State,message:&str,file:&Attachment)->El{
@@ -126,6 +126,15 @@ pub fn image_dialog(s:&State,viewport:(f32,f32))->El{
     use super::*;
     #[test]fn attachment_sizes_follow_the_source_units(){assert_eq!(size_label(None),"—");assert_eq!(size_label(Some(0)),"0 B");assert_eq!(size_label(Some(1025)),"2 KiB");assert_eq!(size_label(Some(1048576)),"1.0 MiB");}
     #[test]fn absent_waveforms_never_invent_audio_evidence(){assert!(waveform(None).is_empty());assert!(waveform(Some("<script>")).is_empty());assert_eq!(waveform(Some("AP8=")),vec![0.0,1.0]);}
+    #[test]fn text_and_html_rows_expose_preview_without_automatically_opening(){
+        for name in ["notes.txt","report.HTML","example.rs"]{
+            let mut s=crate::initial();s.demo=true;
+            let file:Attachment=serde_json::from_value(serde_json::json!({"id":"100000000000000501","filename":name,"size":25})).unwrap();
+            s.preview.file=Some(("100000000000000099".into(),file));
+            let mut rt=rune::Runtime::new(s,|s,_|card(s,"100000000000000099",&s.preview.file.as_ref().unwrap().1),(800.0,120.0),rune::Env::new(true,1.0));rt.frame(0.0);
+            assert!(rt.find("preview-100000000000000501").is_some(),"{name}");assert!(!rt.state.preview.open);
+        }
+    }
     #[test]fn display_size_persists_locally_but_does_not_change_submission_wire_shape(){
         let file:crate::composer::File=serde_json::from_value(serde_json::json!({"id":"fixture","name":"notes.txt","size":1025})).unwrap();
         assert_eq!(file.size,Some(1025));assert_eq!(serde_json::to_value(&file).unwrap()["size"],1025);

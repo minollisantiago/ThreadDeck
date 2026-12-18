@@ -62,6 +62,7 @@ mod inline_audio;
 mod local_preview;
 mod profile_popup;
 mod dialogs;
+mod attachment_preview;
 mod accent_card;
 mod interface_popup;
 mod moonlight;

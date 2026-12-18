@@ -126,7 +126,10 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     } else { conversation };
     // Keep the covered document mounted: opening/cancelling search must not
     // recreate its composer, lose its reading position or expose hidden controls.
-    let overlay = if s.finder.active {
+    let overlay = if crate::attachments::is_document_preview(s) {
+        Some(col().key("attachment-preview-document").w_full().h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0,t.rule)
+            .child(crate::chat_header::view(s)).child(crate::attachment_preview::view(s)))
+    } else if s.finder.active {
         Some(crate::search_workspace::view(s))
     } else {
         s.moonlight.as_ref().map(|scene| scene.view(s, reduced_motion))
@@ -195,34 +198,15 @@ fn message_row(s: &State, index: usize) -> El {
 }
 
 fn preview_view(s: &State, _viewport:(f32,f32)) -> El {
-    if crate::attachments::is_image_preview(s){return el();}
+    if crate::attachments::is_image_preview(s)||crate::attachments::is_document_preview(s){return el();}
     if !s.preview.open { return el(); } let t = s.preferences.theme();
     let mut preview = col().key("attachment-preview").w_full().max_w(840.0).max_h(650.0).padding(18.0).gap(12.0).radius(12.0).fill(t.surface).border(1.0, t.rule)
         .child(row().w_full().gap(8.0).child(text(s.preview.title.clone()).font(font(12.0)).color(t.text).grow(1.0).min_w(0.0).wrap())
             .child(button(t, "close-preview", "Close preview", false, |s, _| { s.preview.close(); })))
         .child(text(s.preview.status.clone()).role("status").font(font(10.0)).color(t.muted).w_full().wrap());
-    if let Some(image) = &s.preview.image {
-        preview = preview.child(el().key("preview-image").role("image").label(s.preview.title.clone()).w_full().h(440.0).pixels_fit(image.pixels(), rune::SurfaceFit::Fit));
-        if let Some(error) = image.error() { preview = preview.child(text(error.to_string()).role("alert").font(font(10.0)).color(t.danger)); }
-    }
     if s.preview.audio.is_some() {
         preview = preview.child(button(t, "play-audio-preview", "Open audio player", false, crate::attachments::play_audio).disabled(s.preview.player.is_some()))
             .child(text("Play, pause, seek, speed and volume in a separate local-only player. No microphone permission. Unsupported formats retain the Download fallback.").font(font(10.0)).color(t.muted).w_full().wrap());
-    }
-    if s.preview.text.is_some() {
-        if s.preview.html.is_some() {
-            preview = preview.child(button(t, "render-html-preview", "Open isolated static HTML window", false, crate::attachments::render_html).disabled(s.preview.renderer.is_some()))
-                .child(text("Separate WebView2 sandbox · no scripts, network, forms or downloads. Source below stays inert; no interactive trust mode.").font(font(10.0)).color(t.muted).w_full().wrap());
-        }
-        preview = preview.child(row().w_full().gap(12.0)
-            .child(button(t, "copy-preview", if s.preview.copying { "Copying…" } else { "Copy preview" }, false, crate::attachments::copy_preview).disabled(s.preview.copying))
-            .child(text(s.preview.copy_status.clone().unwrap_or_default()).key("preview-copy-status").role("status").font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()));
-        preview = preview.child(col().key("preview-source-scroll").w_full().h(360.0).scroll(ScrollSpec::default())
-            .child(col().key("preview-source-rows").w_full().growth(GrowthSpec::default()).virtual_rows(s.preview.lines.len(), 19.8, |_, i| format!("preview-line-{i}").into(), |s: &State, i| {
-                let t = s.preferences.theme(); row().w_full().gap(14.0)
-                    .child(text((i + 1).to_string()).key(format!("preview-line-number-{i}")).font(font(11.0)).color(t.subtle).w(44.0).unselectable().a11y_hidden())
-                    .child(text(if s.preview.lines[i].is_empty() { " " } else { &s.preview.lines[i] }).selectable(true).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).wrap())
-            })));
     }
     el().key("attachment-preview-dialog").role("dialog").label(format!("Preview {}", s.preview.title)).absolute(0.0, 0.0).w_full().h_full().padding(32.0).center()
         .fill(crate::appearance::hex("#000000").alpha(0.7)).focus_return(s.preview.opener.clone())

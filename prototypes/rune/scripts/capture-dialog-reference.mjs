@@ -33,7 +33,7 @@ try {
       const value = pathname === '/api/snapshot' ? { projects: [{ id: projectId, name: 'Fixture', directory: '/fixture', sessions: [session] }], health: 'connected', lastSuccessAt: now, checkedAt: now, attentionAvailable: true, inventoryLimited: false, message: '' }
         : pathname === '/api/projects/browse' ? { directory: '/srv/projects', parent: '/srv', registered: null, locations: ['/srv/projects', '/home/operator'], guilds: ['100000000000000999'], entries: [{ name: 'threaddeck', directory: '/srv/projects/threaddeck', repository: true, registered: null }, { name: 'notes', directory: '/srv/projects/notes', repository: false, registered: null }] }
           : pathname === '/api/chat/profile' ? { profile: null }
-            : pathname === '/api/chat/info' ? { protocol: 1, actor: 'local-operator', capabilities: ['history', 'prompt', 'abort'] }
+            : pathname === '/api/chat/info' ? { protocol: 1, actor: 'local-operator', kimakiVersion: 'fixture', capabilities: ['history', 'prompt', 'abort'] }
               : pathname.endsWith('/messages') ? { messages: [], before: null, cursor: 'fixture', stale: false }
                 : pathname.endsWith('/changes') ? { cursor: 'fixture', stale: false, resync: false, changes: [] }
                   : { plugins: [], schedules: [], proposals: [] }

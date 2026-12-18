@@ -38,7 +38,9 @@ fn windows_helper() -> Result<(), String> {
     let mut event_loop = EventLoopBuilder::<()>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     std::thread::spawn(move || { let mut byte = [0]; let _ = input.read(&mut byte); let _ = proxy.send_event(()); });
-    let window = WindowBuilder::new().with_title("ThreadDeck — isolated static HTML · no scripts or network")
+    let title=std::env::args().skip(1).collect::<Vec<_>>();let title=if title.first().map(String::as_str)==Some("--title"){title.get(1).map(String::as_str).unwrap_or("HTML attachment")}else{"HTML attachment"};
+    let title:String=title.chars().filter(|c|!c.is_control()).take(180).collect();
+    let window = WindowBuilder::new().with_title(format!("{title} · isolated static HTML · ThreadDeck Rust"))
         .with_inner_size(tao::dpi::LogicalSize::new(1000., 760.)).build(&event_loop).map_err(|e| e.to_string())?;
     let mut context = WebContext::new(Some(profile.path().to_path_buf()));
     let first = Arc::new(AtomicBool::new(true));

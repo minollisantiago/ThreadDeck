@@ -65,6 +65,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
     if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
+    if crate::attachments::is_document_preview(s){return crate::attachment_preview::input_key(s,event,tx);}
     if finder::shortcuts(s,event,tx){return true;}
     // The full-width search owns keyboard routing while it covers the document.
     // Never let Ctrl+Enter reach the hidden conversation composer.

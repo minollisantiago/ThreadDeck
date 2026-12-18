@@ -35,16 +35,20 @@ impl Renderer {
     }
 }
 
-pub fn launch(html: String) -> Result<Renderer, String> {
+pub fn launch(html: String) -> Result<Renderer, String> {launch_named(html,"HTML attachment")}
+pub fn launch_named(html: String,title:&str) -> Result<Renderer, String> {
     if html.len() > LIMIT { return Err("HTML previews are limited to 10 MiB".into()); }
     #[cfg(not(windows))]
-    { let _ = html; Err("Isolated rendering currently requires Windows WebView2. Source and download remain available.".into()) }
+    { let _ = (html,title); Err("Isolated rendering currently requires Windows WebView2. Source and download remain available.".into()) }
     #[cfg(windows)]
     {
         use std::{io::{Read, Write}, process::{Command, Stdio}};
         let app = std::env::current_exe().map_err(|e| e.to_string())?;
-        let helper = app.parent().ok_or("Application directory unavailable")?.join("threaddeck-html-preview.exe");
-        let mut child = Command::new(helper).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        let directory=app.parent().ok_or("Application directory unavailable")?;
+        let bundled=directory.join(format!("{}-html-preview.exe",app.file_stem().unwrap_or_default().to_string_lossy()));
+        let helper=if bundled.is_file(){bundled}else{directory.join("threaddeck-html-preview.exe")};
+        let title:String=title.chars().filter(|c|!c.is_control()).take(180).collect();
+        let mut child = Command::new(helper).arg("--title").arg(title).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().map_err(|e| format!("Could not start isolated HTML companion: {e}. Source and download remain available."))?;
         let input = child.stdin.take().ok_or("HTML renderer input unavailable")?;
         let output = child.stdout.take().ok_or("HTML renderer acknowledgement unavailable")?;

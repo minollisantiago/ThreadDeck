@@ -9,14 +9,16 @@ pub struct Preview {
     pub image: Option<Image>, pub text: Option<String>, pub title: String,
     pub status: String, pub open: bool, revision: u64, image_type: bool,
     pub opener: String,
+    pub file: Option<(String,Attachment)>,
     pub lines: Vec<String>, pub copy_status: Option<String>, pub copying: bool,
+    pub text_characters: usize,
     pub html: Option<String>, pub renderer: Option<crate::html_preview::Renderer>, html_type: bool,
     pub audio: Option<Vec<u8>>, pub player: Option<crate::audio_playback::Player>, audio_mime: Option<&'static str>, waveform: Option<String>,
 }
 impl Preview {
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
-        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(), lines: vec![], copy_status: None, copying: false, html: None, renderer: None, html_type: false, audio: None, player: None, audio_mime: None, waveform: None } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None; }
+        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(),file:None, lines: vec![], copy_status: None, copying: false,text_characters:0, html: None, renderer: None, html_type: false, audio: None, player: None, audio_mime: None, waveform: None } }
+    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0; }
     fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
         if self.open && self.revision == revision {
             self.copying = false; self.copy_status = Some(match result { Ok(()) => "Preview copied".into(), Err(error) => format!("Could not copy preview: {error}. Try again.") });
@@ -53,9 +55,10 @@ impl Preview {
                 Ok(text) => {
                     if self.html_type { self.html = Some(text.clone()); }
                     let count = text.chars().count(); let shown: String = text.chars().take(32_000).collect();
+                    self.text_characters=count;
                     self.lines = shown.split('\n').map(|line| line.trim_end_matches('\r').to_owned()).collect();
                     self.status = if count > 32_000 { format!("Text preview · first 32,000 of {count} characters · Copy copies only this preview") }
-                        else { format!("Text preview · {} lines", self.lines.len()) }; self.text = Some(shown);
+                        else { format!("Text preview · {} {}", self.lines.len(),if self.lines.len()==1{"line"}else{"lines"}) }; self.text = Some(shown);
                 }
                 Err(_) => self.status = "Not a UTF-8 text file. Use Open attachment to download.".into(),
             },
@@ -76,7 +79,7 @@ pub fn copy_preview(s: &mut State, tx: &mut Tx) {
 pub fn render_html(s: &mut State, _: &mut Tx) {
     if s.preview.renderer.is_some() { return; }
     let Some(html) = s.preview.html.clone() else { return; };
-    match crate::html_preview::launch(html) {
+    match crate::html_preview::launch_named(html,&s.preview.title) {
         Ok(renderer) => { s.preview.renderer = Some(renderer); s.preview.status = "Opening separate isolated static HTML window · scripts, network, forms and downloads blocked. Close this preview to close that window.".into(); }
         Err(error) => s.preview.status = error,
     }
@@ -97,12 +100,12 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
         (17..=20).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit())) { return; }
     s.preview.close(); s.preview.open = true; s.preview.title = attachment.filename.clone();
     s.preview.opener = format!("preview-{}", attachment.id);
-    let extension = attachment.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    s.preview.file=Some((message.to_owned(),attachment.clone()));
     s.preview.image_type = is_image(attachment);
     s.preview.html_type = crate::html_preview::is_html(&attachment.filename);
     s.preview.audio_mime = crate::audio_playback::mime(&attachment.filename, attachment.content_type.as_deref());
     s.preview.waveform = attachment.waveform.clone();
-    let text = s.preview.html_type || ["txt", "md", "json", "rs", "ts", "tsx", "js", "css", "csv", "log", "yaml", "yml", "toml", "py", "sh"].contains(&extension.as_str());
+    let text = document_type(attachment);
     let limit = if s.preview.audio_mime.is_some() { crate::audio_playback::LIMIT } else if s.preview.image_type || s.preview.html_type { crate::html_preview::LIMIT } else { 128 * 1024 };
     if (!text && !s.preview.image_type && s.preview.audio_mime.is_none()) || attachment.size > limit as u64 {
         s.preview.status = "Preview unavailable for this type/size. Use Open attachment to download.".into(); return;
@@ -124,6 +127,10 @@ pub fn is_image(file: &Attachment) -> bool {
     let mime = file.content_type.as_deref().unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime.as_str())
         || ["png", "jpg", "jpeg", "webp", "gif"].contains(&file.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str())
+}
+pub(crate) fn document_type(file:&Attachment)->bool{
+    let extension=file.filename.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    ["html","htm","txt","md","json","rs","ts","tsx","js","css","csv","log","yaml","yml","toml","py","sh"].contains(&extension.as_str())
 }
 pub(crate) fn download(port: u16, path: &str, limit: u64) -> Result<Vec<u8>, String> {
     let config = ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(30))).build();
@@ -246,6 +253,9 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
 }
 pub fn staged(s:&State)->El{presentation::staged(s)}
 pub fn is_image_preview(s:&State)->bool{s.preview.open&&s.preview.image_type}
+pub fn is_document_preview(s:&State)->bool{s.preview.open&&!s.preview.image_type&&s.preview.audio_mime.is_none()}
+pub(crate) fn preview_icon(name:&str,size:f32,color:rune::Color)->El{presentation::icon(name,size,color)}
+pub fn save_preview(s:&mut State,tx:&mut Tx){if let Some((message,file))=s.preview.file.clone(){save(s,&message,&file,tx);}}
 pub fn image_dialog(s:&State,viewport:(f32,f32))->Option<El>{(s.preview.open&&s.preview.image_type).then(||presentation::image_dialog(s,viewport))}
 fn open_external(s:&mut State,message:&str,file:&Attachment,tx:&mut Tx){
     let Some(thread)=&s.thread else{return;};
