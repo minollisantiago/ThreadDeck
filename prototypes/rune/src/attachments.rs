@@ -13,12 +13,14 @@ pub struct Preview {
     pub lines: Vec<String>, pub copy_status: Option<String>, pub copying: bool,
     pub text_characters: usize,
     pub html: Option<String>, pub renderer: Option<crate::html_preview::Renderer>, html_type: bool,
+    pub html_mode:Option<crate::html_policy::Mode>,html_permission_revision:Option<u64>,
     pub audio: Option<Vec<u8>>, pub player: Option<crate::audio_playback::Player>, audio_mime: Option<&'static str>, waveform: Option<String>,
 }
 impl Preview {
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
-        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(),file:None, lines: vec![], copy_status: None, copying: false,text_characters:0, html: None, renderer: None, html_type: false, audio: None, player: None, audio_mime: None, waveform: None } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0; }
+        title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(),file:None, lines: vec![], copy_status: None, copying: false,text_characters:0, html: None, renderer: None, html_type: false,html_mode:None,html_permission_revision:None, audio: None, player: None, audio_mime: None, waveform: None } }
+    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.renderer = None; self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0;self.html_mode=None;self.html_permission_revision=None; }
+    pub fn html_permission_open(&self)->bool{self.open&&self.html.is_some()&&self.html_permission_revision==Some(self.revision)}
     fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
         if self.open && self.revision == revision {
             self.copying = false; self.copy_status = Some(match result { Ok(()) => "Preview copied".into(), Err(error) => format!("Could not copy preview: {error}. Try again.") });
@@ -38,7 +40,7 @@ impl Preview {
         if let Some(result) = self.renderer.as_mut().and_then(|renderer| renderer.poll()) {
             changed = true;
             self.status = match result {
-                crate::html_preview::Event::Ready => "Isolated static HTML loaded in a separate window · no scripts or network · close this preview to close that window".into(),
+                crate::html_preview::Event::Ready => if self.html_mode==Some(crate::html_policy::Mode::Interactive){"Isolated interactive HTML loaded · scripts and network enabled · close this preview or switch to safe preview to stop it"}else{"Isolated static HTML loaded in a separate window · no scripts or network · close this preview to close that window"}.into(),
                 crate::html_preview::Event::Closed => { self.renderer = None; "Isolated preview closed · source remains available".into() },
                 crate::html_preview::Event::Failed(error) => { self.renderer = None; error },
             };
@@ -76,11 +78,31 @@ pub fn copy_preview(s: &mut State, tx: &mut Tx) {
     });
 }
 
-pub fn render_html(s: &mut State, _: &mut Tx) {
+pub fn render_html(s: &mut State,tx:&mut Tx) {
     if s.preview.renderer.is_some() { return; }
+    if !s.preview.open||s.preview.html.is_none(){return;}
+    if s.preview.html_mode.is_none(){request_html_permission(s,tx);}else{launch_html(s);}
+}
+pub fn request_html_permission(s:&mut State,tx:&mut Tx){
+    if !s.preview.open||s.preview.html.is_none(){return;}
+    s.preview.html_permission_revision=Some(s.preview.revision);tx.focus("html-preview-safe",true);
+}
+pub fn choose_html_mode(s:&mut State,mode:crate::html_policy::Mode,tx:&mut Tx){
+    if !s.preview.html_permission_open(){return;}
+    s.preview.html_permission_revision=None;s.preview.html_mode=Some(mode);s.preview.renderer=None;
+    tx.focus("preview-source",true);launch_html(s);
+}
+pub fn use_safe_html(s:&mut State,tx:&mut Tx){
+    if !s.preview.open||s.preview.html.is_none(){return;}
+    s.preview.html_permission_revision=None;s.preview.html_mode=Some(crate::html_policy::Mode::Safe);s.preview.renderer=None;
+    tx.focus("preview-source",true);launch_html(s);
+}
+fn launch_html(s:&mut State){
+    let Some(mode)=s.preview.html_mode else{return;};
+    if s.demo{s.preview.status=format!("{} HTML mode selected · offline fixture",mode.argument());return;}
     let Some(html) = s.preview.html.clone() else { return; };
-    match crate::html_preview::launch_named(html,&s.preview.title) {
-        Ok(renderer) => { s.preview.renderer = Some(renderer); s.preview.status = "Opening separate isolated static HTML window · scripts, network, forms and downloads blocked. Close this preview to close that window.".into(); }
+    match crate::html_preview::launch_mode(html,&s.preview.title,mode,s.port) {
+        Ok(renderer) => { s.preview.renderer = Some(renderer); s.preview.status = if mode==crate::html_policy::Mode::Safe{"Opening separate isolated static HTML window · scripts, network, forms and downloads blocked. Close this preview to close that window."}else{"Opening separate interactive HTML window · scripts and external network enabled. Switch to safe preview or close this preview to stop it."}.into(); }
         Err(error) => s.preview.status = error,
     }
 }

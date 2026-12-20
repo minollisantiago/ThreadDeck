@@ -3,6 +3,7 @@ use crate::{State,attachments,dialogs};
 use rune::{El,GrowthSpec,ScrollSpec,TextStyle,Tx,col,el,row,text};
 pub fn close(s:&mut State,tx:&mut Tx){let opener=s.preview.opener.clone();s.preview.close();tx.focus(opener,true);}
 pub fn input_key(s:&mut State,event:&rune::KeyEvent,tx:&mut Tx)->bool{
+    if s.preview.html_permission_open(){return false;}
     if event.key==rune::Key::Escape{close(s,tx);return true;}
     event.mods.cmd&&event.key==rune::Key::Enter
 }
@@ -17,8 +18,8 @@ pub fn view(s:&State)->El{
             .child(el().h(18.0).px(4.0).radius(4.0).border(1.0,t.rule).center().child(text("Esc").font(dialogs::font(9.0)).color(t.subtle))))
         .child(text(&p.title).key("preview-filename").font(dialogs::font(12.0)).color(t.text).grow(1.0).min_w(100.0).wrap_anywhere());
     if p.html.is_some(){
-        toolbar=toolbar.child(control(s,"preview-source","Source","FileCode2",|s,tx|{s.preview.renderer=None;tx.focus("preview-source-scroll",true);}).checked(p.renderer.is_none()))
-            .child(control(s,"render-html-preview",if p.renderer.is_some(){"Preview open"}else{"Preview ↗"},"Eye",attachments::render_html).help("Open isolated static HTML in a separate window · no scripts or network").disabled(p.renderer.is_some()));
+        toolbar=toolbar.child(control(s,"preview-source","Source","FileCode2",|s,tx|{s.preview.renderer=None;s.preview.status="HTML source · rendered window closed".into();tx.focus("preview-source-scroll",true);}).checked(p.renderer.is_none()))
+            .child(control(s,"render-html-preview",if p.renderer.is_some(){"Preview open"}else{"Preview ↗"},"Eye",attachments::render_html).help("Open HTML in a separate isolated window · choose Safe or Unsafe preview before rendering").disabled(p.renderer.is_some()));
     }
     toolbar=toolbar.child(control(s,"copy-preview",if p.copying{"Copying…"}else if p.text_characters>32_000{"Copy preview"}else{"Copy"},"Copy",attachments::copy_preview).disabled(p.copying||p.text.is_none()))
         .child(control(s,"download-preview",if s.downloads.busy{"Saving…"}else{"Download"},"Download",attachments::save_preview).disabled(s.downloads.busy||p.file.as_ref().is_none_or(|(_,f)|f.size>50*1024*1024)));
@@ -38,11 +39,30 @@ pub fn view(s:&State)->El{
     }
     let mut foot=col().key("preview-footer").w_full().px(20.0).py(10.0).gap(6.0).border_sides([1.0,0.0,0.0,0.0],t.rule)
         .child(text(&p.status).key("preview-status").role("status").font(dialogs::font(10.0)).color(t.subtle).w_full().wrap());
-    if p.html.is_some(){foot=foot.child(text("Static sandbox · no scripts or network · HTML renders in a separate isolated window").font(dialogs::font(10.0)).color(t.subtle).w_full().wrap());}
+    if p.html.is_some(){
+        let interactive=p.html_mode==Some(crate::html_policy::Mode::Interactive);
+        let mut mode=row().key("preview-mode-controls").w_full().gap(12.0).center_y().flex_wrap()
+            .child(text(match p.html_mode{None=>"Source only · choose a preview mode to render this HTML attachment",Some(crate::html_policy::Mode::Safe) if p.renderer.is_none()=>"Safe mode selected · rendered window closed",Some(crate::html_policy::Mode::Safe)=>"Static sandbox · no scripts or network",Some(crate::html_policy::Mode::Interactive) if p.renderer.is_none()=>"Interactive mode selected · rendered window closed",Some(crate::html_policy::Mode::Interactive)=>"Trusted interactive sandbox · scripts and network enabled"}).key("preview-mode-label").font(dialogs::font(10.0)).color(if interactive{t.warning}else{t.subtle}).grow(1.0).min_w(0.0).wrap());
+        if p.html_mode.is_some(){mode=mode.child(control(s,"preview-change-mode",if interactive{"Switch to safe preview"}else{"Enable interactive preview…"},"Eye",move|s,tx|{if interactive{attachments::use_safe_html(s,tx);}else{attachments::request_html_permission(s,tx);}}));}
+        foot=foot.child(mode);
+    }
     if p.text_characters>32_000{foot=foot.child(text(format!("Source truncated: first 32,000 of {} characters · Copy copies only this preview. Download saves the full file.",p.text_characters)).key("preview-truncation").role("status").font(dialogs::font(10.0)).color(t.warning).w_full().wrap());}
     if let Some(status)=&p.copy_status{foot=foot.child(text(status).key("preview-copy-status").role("status").font(dialogs::font(10.0)).color(t.muted).w_full().wrap());}
     if let Some(status)=s.downloads.error.as_ref().or(s.downloads.status.as_ref()){foot=foot.child(text(status).role(if s.downloads.error.is_some(){"alert"}else{"status"}).font(dialogs::font(10.0)).color(if s.downloads.error.is_some(){t.danger}else{t.muted}).w_full().wrap());}
     body.child(foot)
+}
+pub fn permission(s:&State)->El{
+    if !s.preview.html_permission_open(){return el();}let t=s.preferences.theme();
+    let choose_safe=|s:&mut State,tx:&mut Tx|attachments::choose_html_mode(s,crate::html_policy::Mode::Safe,tx);
+    let button=|key:&str,label:&str,mode:crate::html_policy::Mode|dialogs::press(el().key(key).role("button").label(label).focusable(true).w(0.0).grow(1.0).min_w(0.0).px(12.0).py(8.0).radius(8.0).border(1.0,t.rule).center().hover_fill(t.row).focus_ring(2.0,2.0,t.ink)
+        .child(text(label).font(TextStyle::new(13.0,400.0).lh(22.1)).color(t.ink)),move|s,tx|attachments::choose_html_mode(s,mode,tx));
+    dialogs::overlay("html-preview-permission","Trust this HTML file?","preview-source",choose_safe).described_by("html-preview-permission-description").fill(rune::Color::BLACK.alpha(11.0/15.0))
+        .on_mount(|_:&mut State,tx:&mut Tx|tx.focus("html-preview-safe",true))
+        .child(dialogs::frame(s,"html-preview-permission-panel",480.0).padding(23.0)
+            .child(text("Trust this HTML file?").font(TextStyle::new(18.0,400.0).lh(30.6)).color(t.text).mb(12.0))
+            .child(text("Interactive preview runs the file’s JavaScript and allows network requests. It can send information to external sites.").key("html-preview-permission-description").font(TextStyle::new(13.0,400.0).lh(22.1)).color(t.muted).w_full().wrap())
+            .child(text("Only enable it for files you trust.").font(TextStyle::new(13.0,700.0).lh(22.1)).color(t.warning).w_full().wrap())
+            .child(row().w_full().gap(12.0).mt(20.0).child(button("html-preview-safe","Safe preview",crate::html_policy::Mode::Safe)).child(button("html-preview-unsafe","Unsafe preview",crate::html_policy::Mode::Interactive))))
 }
 
 #[cfg(test)]mod tests{
@@ -75,5 +95,29 @@ pub fn view(s:&State)->El{
     #[test]fn truncation_warning_survives_renderer_status_changes(){
         let mut rt=runtime(true);rt.state.preview.text_characters=40_000;rt.state.preview.status="Isolated static HTML loaded".into();rt.frame(0.0);
         assert!(rt.find("preview-truncation").is_some());assert!(rt.state.preview.renderer.is_none());
+    }
+    fn click(rt:&mut rune::Runtime<State>,key:&str){let(x,y)=rt.find(key).unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);}
+    #[test]fn running_html_requires_explicit_per_attachment_consent_and_safe_is_focused(){
+        let mut rt=runtime(true);rt.state.demo=true;click(&mut rt,"render-html-preview");
+        assert!(rt.state.preview.html_mode.is_none());assert!(rt.state.preview.renderer.is_none());assert!(rt.state.preview.html_permission_open());
+        assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("html-preview-safe")&&e.focused));
+        click(&mut rt,"html-preview-unsafe");assert_eq!(rt.state.preview.html_mode,Some(crate::html_policy::Mode::Interactive));assert!(!rt.state.preview.html_permission_open());
+        assert!(rt.state.composer.outgoing.is_empty());
+        click(&mut rt,"preview-change-mode");assert_eq!(rt.state.preview.html_mode,Some(crate::html_policy::Mode::Safe));
+        click(&mut rt,"preview-change-mode");assert!(rt.state.preview.html_permission_open());
+    }
+    #[test]fn escape_chooses_safe_and_stale_consent_cannot_enable_a_different_attachment(){
+        let mut rt=runtime(true);rt.state.demo=true;click(&mut rt,"render-html-preview");rt.key(rune::Key::Escape.into());rt.frame(0.0);
+        assert!(rt.state.preview.open);assert_eq!(rt.state.preview.html_mode,Some(crate::html_policy::Mode::Safe));
+        attachments::request_html_permission(&mut rt.state,&mut Tx::default());rt.state.preview.close();
+        rt.state.preview.open=true;rt.state.preview.html=Some("<script>different_attachment()</script>".into());
+        attachments::choose_html_mode(&mut rt.state,crate::html_policy::Mode::Interactive,&mut Tx::default());
+        assert!(rt.state.preview.html_mode.is_none());assert!(rt.state.preview.renderer.is_none());
+    }
+    #[test]fn trust_dialog_traps_focus_and_never_forwards_send_shortcuts(){
+        let mut rt=runtime(true);rt.state.demo=true;click(&mut rt,"render-html-preview");
+        for _ in 0..6{rt.key(rune::Key::Tab.into());rt.frame(0.0);assert!(rt.elements().iter().any(|e|e.focused&&e.path.contains("html-preview-permission")));}
+        rt.key(rune::KeyEvent{key:rune::Key::Enter,mods:rune::Mods{cmd:true,..Default::default()}});rt.frame(0.0);
+        assert!(rt.state.preview.html_permission_open());assert!(rt.state.preview.html_mode.is_none());assert!(rt.state.composer.outgoing.is_empty());
     }
 }

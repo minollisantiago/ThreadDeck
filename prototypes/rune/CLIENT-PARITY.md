@@ -32,6 +32,10 @@ drafts/windows as part of a rename.
       persisted read-timestamp fallback. No read receipt from the divider itself.
 - [x] Safe static HTML attachment preview with a separate opaque-sandboxed,
       network-denying Windows WebView2 companion; inert source remains available.
+- [x] Per-attachment Safe/Unsafe HTML consent: Safe is initially focused and Escape
+      chooses Safe. Unsafe explicitly enables scripts and external HTTP(S), without
+      app/native privileges. Switching to Safe replaces the owned renderer; trust
+      is not persisted or inherited by another attachment.
 - [x] Explicit published-audio playback in a separate local-only Windows WebView2
       companion: lazy load, pause/seek/speed/volume, waveform and error fallback.
 - [x] Explicit published-audio forwarding into a newly protected single-audio draft

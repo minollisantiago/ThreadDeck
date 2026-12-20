@@ -5,6 +5,7 @@
 mod client;
 mod attachments;
 mod html_preview;
+mod html_policy;
 mod audio_prompt;
 mod audio_playback;
 mod audio_recording;

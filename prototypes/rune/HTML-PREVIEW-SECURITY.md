@@ -15,10 +15,9 @@ updated to the already-established `interactivePreview` normalization contract,
 including its `about:srcdoc` base for fragment links; product behavior was not
 changed to satisfy those stale assertions.
 
-This dependency fix is **not** native rendered-HTML parity. The Rust attachment
-viewer still exposes inert source until an actual rendering isolation boundary
-is implemented and verified. Do not put attachment scripts into Rune's process,
-a privileged Electron origin, or the backend origin.
+This dependency fix did **not** itself implement native rendered-HTML parity.
+The subsequent native boundary is described below. Attachment scripts must never
+run in Rune's process, a privileged Electron origin, or the backend origin.
 
 Verification: nine Electron HTML-preview tests, 47 desktop integration tests and
 the TypeScript/Vite production build pass. The full JS run has 630 passing tests
@@ -28,3 +27,41 @@ older UI labels. These are not claimed green or weakened by this patch. The
 remaining audit advisory is the separate transitive `ws` dependency
 ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr));
 DOMPurify no longer appears in the audit report.
+
+## Native Safe/Unsafe HTML modes
+
+The Rust attachment viewer starts with inert, bounded source. Choosing Preview
+opens the Electron-worded **Trust this HTML file?** dialog. Safe is focused;
+Escape chooses Safe. Unsafe requires its explicit button, and authorizes only
+this open attachment. Reopening or changing attachment discards the choice.
+Enabling interactive mode from Safe asks again; switching back to Safe drops the
+interactive companion and creates a new static one, never mutating a live browser
+from interactive to static. Source/Back/attachment change close the owned browser.
+
+Both modes run in a separate temporary-profile WebView2 process, with a CSP
+sandbox and **no `allow-same-origin`**, app IPC/preload or native host objects.
+WebView2 web messages/host-object access are disabled. Device permissions,
+popups, downloads, forms, workers, child frames and external main-frame navigation
+remain blocked. Interactive mode permits inline/evaluated/external scripts,
+HTTP(S) subresources/fetches and same-document fragment navigation. Its native
+window title and the parent footer identify scripts/network as enabled.
+
+The URL resource filter rejects file/non-web schemes, obvious local hostnames,
+private literal IPs, and the current dashboard port plus the default dashboard
+port **on every host**, protecting those ports even through DNS aliases and
+redirects. This is not a general network egress firewall: a public hostname can
+resolve to a private address on other ports. Unsafe HTML can send information to
+external sites; consent is a trust decision, not a claim that arbitrary scripts
+are harmless. The bounded 10 MiB pipe has no backend credentials, file paths or
+application capabilities. Mode-specific readiness acknowledgements prevent an
+old static-only companion being reported as an interactive success.
+
+Verification uses disposable Windows executables/profiles: static script/network
+denial; interactive inline/event/external script execution and fetches; an opaque
+origin; host-object rejection; dashboard/local/file/redirect denial; disabled
+popups/forms/downloads; and closing the pipe to revoke the renderer. Public HTTP
+responses are synthetic CDP fixtures, not live external traffic. Native UI checks
+cover default Safe focus, Escape, both modes, Safe replacement, re-enable consent,
+and unchanged drafts/no prompt delivery. Unit tests reject stale consent and
+mode-like filenames. Rendering still uses a separate window; inline embedding is
+a separate presentation task.

@@ -1327,15 +1327,39 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == 'render-html-preview' and 'rect' in n for n in nodes)
                 if '--html-only' in sys.argv:
                     shutil.copy2(root / 'html-source-light/screen.png', '/tmp/opencode/rune-html-source-light.png')
-                nodes, _ = capture('html-render-open', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'render-html-preview')], 5.5)
+                permission = [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'render-html-preview')]
+                nodes, _ = capture('html-permission', permission, 3)
+                assert any(n.get('key') == 'html-preview-permission' for n in nodes)
+                assert any(n.get('key') == 'html-preview-safe' and n.get('focused') for n in nodes)
+                assert any('Only enable it for files you trust' in n.get('text', '') for n in nodes)
+                shutil.copy2(root / 'html-permission/screen.png', '/tmp/opencode/rune-html-permission.png')
+                nodes, _ = capture('html-permission-light', [tap(.3, 'theme-toggle'), *permission], 3, scale=1.25)
+                assert any(n.get('key') == 'html-preview-safe' and n.get('focused') for n in nodes)
+                nodes, _ = capture('html-permission-escape', permission + [{'t': 2.5, 'type': 'key', 'name': 'Escape'}], 5.5)
+                assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes)
+                assert not any(n.get('key') == 'html-preview-permission' for n in nodes)
+                nodes, _ = capture('html-interactive-open', permission + [tap(2.5, 'html-preview-unsafe')], 5.5)
+                assert any('Isolated interactive HTML loaded' in n.get('text', '') for n in nodes)
+                assert any(n.get('key') == 'preview-mode-label' and 'scripts and network enabled' in n.get('text', '') for n in nodes)
+                assert not state['submits']
+                nodes, _ = capture('html-switch-safe', permission + [tap(2.5, 'html-preview-unsafe'), tap(4.5, 'preview-change-mode')], 7)
+                assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes)
+                assert any(n.get('key') == 'preview-mode-label' and 'no scripts or network' in n.get('text', '') for n in nodes)
+                nodes, _ = capture('html-reenable-consent', permission + [tap(2.5, 'html-preview-safe'), tap(4.5, 'preview-change-mode')], 6)
+                assert any(n.get('key') == 'html-preview-permission' for n in nodes)
+                assert any(n.get('key') == 'html-preview-safe' and n.get('focused') for n in nodes)
+                nodes, _ = capture('html-consent-reset', permission + [tap(2.5, 'html-preview-unsafe'), tap(4.2, 'close-preview'), tap(4.8, f'preview-{FILE}'), tap(5.4, 'render-html-preview')], 6.5)
+                assert any(n.get('key') == 'html-preview-permission' for n in nodes)
+                assert any(n.get('key') == 'html-preview-safe' and n.get('focused') for n in nodes)
+                nodes, _ = capture('html-render-open', permission + [tap(2.5, 'html-preview-safe')], 5.5)
                 assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes), 'Actual renderer acknowledgement is required'
-                nodes, _ = capture('html-render-close', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'render-html-preview'), tap(4.3, 'close-preview')], 5.5)
+                nodes, _ = capture('html-render-close', permission + [tap(2.5, 'html-preview-safe'), tap(4.3, 'close-preview')], 5.5)
                 assert not any(n.get('key') == 'attachment-preview-document' for n in nodes)
                 assert not state['submits']
                 helper = root / 'threaddeck-html-preview.exe'
                 helper.rename(root / 'unavailable-helper.exe')
                 try:
-                    nodes, _ = capture('html-render-unavailable', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), tap(2, 'render-html-preview')], 3.5)
+                    nodes, _ = capture('html-render-unavailable', permission + [tap(2.5, 'html-preview-safe')], 3.5)
                     assert any('Could not start isolated HTML companion' in n.get('text', '') for n in nodes)
                     assert any('NEVER RUN' in n.get('text', '') for n in nodes)
                 finally:
@@ -1350,7 +1374,7 @@ exit $p.ExitCode"""
                 nodes, _ = capture('html-late-escape', [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}'), {'t': 1.6, 'type': 'key', 'name': 'Escape'}], 4)
                 assert not any(n.get('key') == 'attachment-preview-document' for n in nodes)
                 assert not state['submits']
-                print('PASS: native HTML defaults to inert source; explicit isolated renderer and close, bounded/error/invalid fallback and late-load Escape do not submit prompts.')
+                print('PASS: native HTML defaults to inert source; per-attachment Safe/Unsafe consent, Escape defaults safe, interactive-to-safe replacement and fresh re-enable consent; bounded/error/invalid fallback and late Escape never submit prompts.')
                 if '--html-only' in sys.argv:
                     return
             if '--schedules-only' not in sys.argv and '--proposals-only' not in sys.argv and '--plugins-only' not in sys.argv:
