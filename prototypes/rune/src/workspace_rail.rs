@@ -1,11 +1,32 @@
 //! Production rail order and hover affordances. This module is presentation only;
 //! navigation and all reviewed backend operations keep their existing handlers.
 use crate::{State, appearance::{self, Mode}, shell::{self, Popup}};
-use rune::{Anim, Cx, Curve, Easing, El, HelpLook, Icon, ScrollSpec, Side, TextStyle, Tx, col, el};
+use rune::{Anim, Cursor, Cx, Curve, Easing, El, HelpLook, Icon, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 
 #[derive(Default)]
-pub struct Rail { hovered: bool, focused: bool }
-pub fn modal_open(_: &State)->bool {false}
+pub struct Rail { hovered: bool, focused: bool, pub open: bool }
+pub fn modal_open(s: &State)->bool {s.shell.rail.open && crate::responsive::mobile(s)}
+
+fn dismiss(s: &mut State, tx: &mut Tx) {
+    s.shell.rail.open = false;
+    tx.focus("workspace-menu", true);
+}
+pub fn close_button(s: &State, key: &str, label: &str, close: fn(&mut State, &mut Tx)) -> El {
+    let t = s.preferences.theme();
+    el().key(key).role("button").label(label).focusable(true).cursor(Cursor::Pointer)
+        .size(44.0, 44.0).min_h(44.0).min_w(44.0).center().radius(8.0).hover_fill(t.row)
+        .focus_ring(2.0, 2.0, t.accent).child(shell::icon(s, "X", 20.0, t.ink)).on_press(close)
+}
+pub fn header(s: &State) -> El {
+    let t = s.preferences.theme();
+    let mut menu = col().size(44.0, 44.0).center().gap(4.0).radius(8.0).hover_fill(t.row)
+        .key("workspace-menu").role("button").label("Open workspace navigation").cursor(Cursor::Pointer)
+        .focusable(true).focus_ring(2.0, 2.0, t.accent).expanded(modal_open(s)).controls("workspace-drawer")
+        .on_press(|s: &mut State, tx: &mut Tx| { s.shell.rail.open = true; tx.focus("workspace-close", true); });
+    for _ in 0..3 { menu = menu.child(el().size(18.0, 2.0).fill(t.muted)); }
+    row().w_full().h(52.0).min_h(52.0).center_y().gap(10.0).px(7.0).child(menu)
+        .child(shell::icon(s, "Brand", 21.0, t.ink)).child(text("ThreadDeck").font(TextStyle::new(14.0, 500.0)).color(t.text))
+}
 
 fn motion(animated: bool) -> Anim {
     if animated { Curve::tween(0.15, Easing::cubic(0.4, 0.0, 0.2, 1.0)).into() } else { Anim::INSTANT }
@@ -21,6 +42,23 @@ pub(super) fn symbol(name: &str, color: rune::Color, animated: bool) -> El {
 }
 fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animated: bool, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
+    if modal_open(s) {
+        let ink = if selected { t.ink } else { t.muted };
+        let icon = match name {
+            "Hush" => shell::icon(s, name, 23.0, ink), "Profile" => shell::avatar(s, 30.0),
+            _ => symbol(name, ink, animated),
+        };
+        let navigate = !matches!(key, "theme-toggle" | "settings-trigger" | "profile-trigger");
+        return row().key(key).role("button").label(label).focusable(true).cursor(Cursor::Pointer)
+            .w_full().h(48.0).min_h(48.0).px(12.0).gap(12.0).center_y().radius(8.0)
+            .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
+            .hover_fill(t.row).focus_ring(2.0, 2.0, t.accent).child(icon)
+            .child(text(label).font(TextStyle::new(12.0, 400.0)).color(ink).unselectable())
+            .on_press(move |s: &mut State, tx: &mut Tx| {
+                if navigate { dismiss(s, tx); }
+                callback(s, tx);
+            });
+    }
     el().key(key).role("button").label(label).help(label).help_side(Side::Right).help_delay(0.35).focusable(true)
         .size(36.0, 36.0).min_h(36.0).radius(8.0).center().hover_group()
         .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
@@ -59,13 +97,15 @@ pub fn configure_help(s: &State, cx: &mut Cx<State>) {
 pub fn view(s: &State, viewport: (f32, f32)) -> El {
     let t = s.preferences.theme(); let small = viewport.0 <= 760.0; let short = viewport.1 <= 650.0;
     let gap = if short { 8.0 } else if small { 16.0 } else { 20.0 };
-    let group_gap = if short { 4.0 } else if small { 12.0 } else { 14.0 };
+    let group_gap = if short || small { 4.0 } else { 14.0 };
     let mut sections = col().key("rail-sections").role("group").label("Workspace sections").gap(group_gap).pt(15.0).min_w(36.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
         .child(button(s, "rail-threads", "MessagesSquare", "Threads", s.conversation_visible(), false, |s, tx| {
             s.moonlight = None;
             s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = false;
-            crate::catch_up::leave(s, tx); s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();crate::responsive::reveal(s,tx);
+            crate::catch_up::leave(s, tx); s.finder.clear();
+            if !crate::responsive::narrow(s) { s.preferences.sidebar_hidden = false; s.save_preferences(); }
+            crate::responsive::reveal(s,tx);
         }))
         .child(button(s, "rail-schedules", "CalendarDays", "Schedules", s.schedules.visible, false, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx);crate::responsive::reveal(s,tx); }))
         .child(button(s, "rail-proposals", "Lightbulb", "Proposals", s.proposals.visible, false, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx);crate::responsive::reveal(s,tx); }));
@@ -74,24 +114,41 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     }
     sections = sections.child(button(s, "rail-moonlight", "Hush", "Scenes", s.moonlight.is_some(), false, crate::moonlight::toggle)
         .expanded(s.moonlight.is_some()).controls("moonlight-workspace"));
-    let profile = el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
+    let profile = if small {
+        button(s, "profile-trigger", "Profile", "Profile and preferences", false, false, |s, tx| shell::toggle_popup(s, Popup::Profile, tx))
+    } else { el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
         .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
         .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, 30.0))
-        .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx))
+        .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx)) }
         .on_screen_layout(|s:&mut State,rect|s.profile_popup.anchor=Some(rect));
-    col().key("workspace-rail").role("navigation").label("Workspace controls").w(64.0).h_full().px(11.0)
+    let rail = col().key("workspace-rail").role("navigation").label("Workspace controls").h_full().fill(t.surface).scroll(ScrollSpec::default());
+    let rail = if small {
+        let count = crate::catch_up::unseen(s);
+        let review = if count == 0 { "Review summary".to_owned() } else { format!("Review summary ({count})") };
+        rail.w_full().px(16.0).py(12.0).gap(8.0)
+            .child(row().w_full().center_y().min_h(56.0).gap(10.0).pb(12.0).border_sides([0.0,0.0,1.0,0.0],t.rule)
+                .child(shell::icon(s,"Brand",23.0,t.ink))
+                .child(text("Workspace").font(TextStyle::new(15.0,500.0)).color(t.text).grow(1.0))
+                .child(close_button(s,"workspace-close","Close workspace navigation",dismiss)))
+            .child(button(s,"sidebar-toggle","SidebarToggle","Thread browser",false,false,crate::responsive::reveal))
+            .child(button(s,"catch-up-trigger","Newspaper",&review,s.catch_up.visible,false,crate::catch_up::open))
+            .child(sections.w_full().pb(12.0))
+    } else { rail.w(64.0).px(11.0)
         .pt(if short { 11.0 } else if small { 19.0 } else { 23.0 }).pb(if short { 11.0 } else if small { 15.0 } else { 19.0 }).gap(gap)
-        .fill(t.surface).border(1.0, t.rule).radius(14.0).items_center().scroll(ScrollSpec::default())
+        .border(1.0, t.rule).radius(14.0).items_center()
         .on_hover_change(|s: &mut State, inside, _| s.shell.rail.hovered = inside)
         .on_focus_within_change(|s: &mut State, inside, _| s.shell.rail.focused = inside)
         .child(el().key("rail-brand").role("img").label("ThreadDeck").help("ThreadDeck").help_side(Side::Right).help_delay(0.35).h(32.0).min_h(32.0).center().child(shell::icon(s, "Brand", 25.0, t.ink)))
         .child(button(s, "sidebar-toggle", "SidebarToggle", "Toggle session sidebar", false, false, crate::responsive::toggle)
             .help(if if crate::responsive::narrow(s){!crate::responsive::is_open(s)}else{s.preferences.sidebar_hidden} { "Open sidebar" } else { "Collapse sidebar" }).expanded(if crate::responsive::narrow(s){crate::responsive::is_open(s)}else{!s.preferences.sidebar_hidden}).controls("thread-sidebar"))
         .child(crate::catch_up::trigger(s))
-        .child(sections)
+        .child(sections) };
+    let bottom = col().key("rail-bottom").gap(group_gap);
+    let bottom = if small { bottom.w_full() } else { bottom.items_center() };
+    rail
         // The spacer implements margin-top:auto, not an extra rail gap.
         .child(el().grow(1.0).min_h(0.0).mt(-gap))
-        .child(col().key("rail-bottom").gap(group_gap).items_center()
+        .child(bottom
             .child(button(s, "rail-plugins", "Puzzle", "Plugins", s.plugins.visible && !s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); }))
             .child(button(s, "theme-toggle", if s.preferences.mode == Mode::Dark { "Sun" } else { "Moon" }, if s.preferences.mode == Mode::Dark { "Switch to light mode" } else { "Switch to dark mode" }, false, true, |s, _| {
                 s.preferences.mode = if s.preferences.mode == Mode::Dark { Mode::Light } else { Mode::Dark }; s.save_preferences();
@@ -102,8 +159,18 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
                 .help("Local app preview (experimental)"))
             .child(profile))
 }
-/// Preview now owns a separate native window, not an in-chat availability modal.
-pub fn overlay(_: &State)->El {el()}
+pub fn overlay(s: &State) -> El {
+    if !modal_open(s) { return el(); }
+    let size = (s.responsive.width, s.responsive.height);
+    let width = (size.0 - 44.0).clamp(0.0, 310.0);
+    let fade = Curve::tween(0.3, Easing::cubic(0.25, 0.1, 0.25, 1.0));
+    el().key("workspace-drawer").role("dialog").label("Workspace").absolute(0.0,0.0).w_full().h_full()
+        .focus_return("workspace-menu").modal_tx(true, dismiss)
+        .child(el().absolute(0.0,0.0).w_full().h_full().fill(rune::Color::BLACK.alpha(8.0/15.0))
+            .transition(rune::Transition::opacity()).transition_motion(fade,fade).on_press(dismiss))
+        .child(crate::responsive::slide(el().key("workspace-panel").absolute(0.0,0.0).w(width).h_full()
+            .on_press(|_: &mut State| {}).child(view(s, size)), width))
+}
 
 #[cfg(test)]
 mod tests {

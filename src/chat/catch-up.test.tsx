@@ -10,8 +10,12 @@ import { Dashboard } from '../App'
 
 vi.mock('../components/desktop-titlebar', () => ({ DesktopTitlebar: () => null }))
 vi.mock('./pane', () => ({ ConversationPane: ({ target }: { target: { session: Session } }) => <main data-testid="opened-session">{target.session.id}</main> }))
-beforeEach(() => { vi.stubGlobal('innerWidth', 1600) })
-afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); delete window.threaddeckDesktop })
+beforeEach(() => {
+  vi.stubGlobal('innerWidth', 1600)
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function (this: HTMLDialogElement) { this.setAttribute('open', '') } })
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function (this: HTMLDialogElement) { this.removeAttribute('open'); this.dispatchEvent(new Event('close')) } })
+})
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); delete window.threaddeckDesktop; Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal'); Reflect.deleteProperty(HTMLDialogElement.prototype, 'close') })
 const session: Session = { id: 'session', projectId: 'project', threadId: '100000000000000001', guildId: null, title: 'Fix startup', status: 'input', agentCount: 0, responseAt: 100, updatedAt: 100 }
 const project: Project = { id: 'project', name: 'ThreadDeck', directory: '/project', sessions: [session] }
 const snapshot: Snapshot = { projects: [project], health: 'connected', checkedAt: Date.now(), lastSuccessAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null }
@@ -114,15 +118,20 @@ it('restores the last chat after the overview has been seen and badges only newl
   expect(screen.queryByRole('heading', { name: 'Pending review' })).toBeNull()
 })
 
-it('keeps mobile sidebar access in the permanent rail without adding another summary close control', async () => {
+it('keeps mobile navigation hidden until requested and opens the separate session browser', async () => {
   vi.stubGlobal('innerWidth', 390)
   mockHistory()
   render(<ChatWorkspace snapshot={snapshot}><Dashboard snapshot={snapshot} /></ChatWorkspace>)
   await screen.findByRole('heading', { name: 'Pending review' })
-  const toggle = screen.getByRole('button', { name: 'Toggle session sidebar' })
+  const toggle = screen.getByRole('button', { name: 'Open workspace navigation' })
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   expect(screen.getAllByRole('button', { name: /close.*summary/i })).toHaveLength(1)
   fireEvent.click(toggle)
+  expect(screen.getByRole('dialog', { name: 'Workspace' })).toBeTruthy()
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Thread browser' }))
+  expect(screen.queryByRole('dialog', { name: 'Workspace' })).toBeNull()
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
   expect(screen.getByRole('dialog', { name: 'Session manager' })).toBeTruthy()
 })
 

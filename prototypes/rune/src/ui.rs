@@ -116,6 +116,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     // Keep the browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
     let narrow=!s.detached&&window_size.0<crate::responsive::DRAWER_BELOW;
+    let mobile=!s.detached&&window_size.0<=crate::responsive::MOBILE_MAX;
     let hidden = s.preferences.sidebar_hidden||narrow;
     let sidebar_width = crate::sidebar_resize::width(s.preferences.sidebar_width, window_size.0);
     let browser_content=if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) };
@@ -126,10 +127,12 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let sidebar = el().key("sidebar-slot").w(if hidden { 0.0 } else { sidebar_width + 12.0 }).h_full().clip_x().frame_motion(chrome_motion).child(browser)
         .child(if hidden { el() } else { crate::sidebar_resize::handle(s, window_size.0).absolute(sidebar_width, 0.0) });
     let mut workspace = row().w_full().h_full().padding(12.0).fill(t.ground);
-    if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
+    if mobile {
+        workspace = col().w_full().h_full().padding(7.0).gap(7.0).fill(t.ground).child(crate::workspace_rail::header(s));
+    } else if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
     let pane = if s.plugins.visible { crate::plugins::view_with_motion(s, reduced_motion) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
-            .child(crate::catch_up::tabs(s,(window_size.0-if s.detached{24.0}else{100.0+if hidden{0.0}else{sidebar_width+12.0}}).max(0.0))).child(if s.catch_up.visible { crate::catch_up::view(s,window_size.0) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
+            .child(crate::catch_up::tabs(s,(window_size.0-if mobile{14.0}else if s.detached{24.0}else{100.0+if hidden{0.0}else{sidebar_width+12.0}}).max(0.0))).child(if s.catch_up.visible { crate::catch_up::view(s,window_size.0) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };
     // Keep the covered document mounted: opening/cancelling search must not
     // recreate its composer, lose its reading position or expose hidden controls.
@@ -144,7 +147,11 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
         .child(if overlay.is_some() { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
         .child(overlay.map_or_else(el, |view| view.absolute(0.0, 0.0)));
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::responsive::drawer(s,window_size,browser_content)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
+    let content = if mobile {
+        let active = if crate::responsive::has_document(s) { pane } else { browser_content.clone() };
+        el().w_full().grow(1.0).min_h(0.0).child(active.w_full().h_full())
+    } else { pane };
+    el().w_full().h_full().child(workspace.child(content)).child(crate::responsive::drawer(s,window_size,browser_content)).child(crate::workspace_rail::overlay(s)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s))
 }
 
 fn conversation_state(s: &State,reduced:bool) -> El {

@@ -30,15 +30,60 @@
 .chat-pane-header .chat-thread-status .status-dot { display: inline-block; flex: 0 0 auto; margin: 0; }
 .rounded-workspace .chat-pane-header > .chat-sidebar-toggle { display: none; }
 @media(max-width:760px) {
+  .rounded-workspace:not(.detached-workspace) { flex-direction: column; }
   .rounded-workspace { padding: 7px; gap: 7px; }
+  .workspace-rail-host { width: 100%; flex: 0 0 auto; z-index: auto; }
+  .workspace-mobile-header { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 7px; }
+  .workspace-mobile-header > button, .workspace-drawer-close { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); }
+  .workspace-mobile-header > button:focus-visible, .workspace-drawer-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .workspace-mobile-header > svg { color: var(--accent-ink); }
+  .workspace-mobile-header > span { font-size: 14px; }
+  .workspace-navigation-drawer {
+    position: fixed; inset: 0 auto 0 0; margin: 0; padding: 0;
+    width: min(310px, calc(100vw - 44px)); height: auto; max-height: none; max-width: none;
+    border: 0; background: var(--surface); color: var(--text); overflow: auto; overscroll-behavior: contain;
+    transform: translateX(-100%);
+  }
+  /* The native Electron drag region intercepts clicks even through a modal. */
+  .desktop-titlebar + .rounded-workspace .workspace-navigation-drawer { top: 38px; }
+  .workspace-drawer-close { cursor: pointer; -webkit-app-region: no-drag; }
+  .workspace-drawer-close > svg { pointer-events: none; }
+  .workspace-navigation-drawer[open] { transform: none; }
+  .workspace-navigation-drawer::backdrop { background: #0008; opacity: 0; }
+  .workspace-navigation-drawer[open]::backdrop { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) {
+    /* Keep the closing dialog in the top layer until the slide finishes. */
+    .workspace-navigation-drawer { transition: transform var(--sidebar-slide), display 300ms allow-discrete, overlay 300ms allow-discrete; }
+    .workspace-navigation-drawer::backdrop { transition: opacity 300ms ease, display 300ms allow-discrete, overlay 300ms allow-discrete; }
+    @starting-style {
+      .workspace-navigation-drawer[open] { transform: translateX(-100%); }
+      .workspace-navigation-drawer[open]::backdrop { opacity: 0; }
+    }
+  }
+  .workspace-navigation-drawer .workspace-rail { height: auto; min-height: 100%; align-items: stretch; padding: max(12px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); gap: 8px; border: 0; border-radius: 0; overflow: visible; }
+  .workspace-drawer-heading, .workspace-drawer-heading > div { display: flex; align-items: center; gap: 10px; }
+  .workspace-drawer-heading { justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--rule); margin-bottom: 8px; }
+  .workspace-drawer-heading svg { color: var(--accent-ink); }
+  .workspace-drawer-heading h2 { font-size: 15px; font-weight: 500; margin: 0; }
+  .workspace-navigation-drawer .workspace-rail :is(.workspace-rail-section, .workspace-rail-preview, .catch-up-trigger, .dock-theme-toggle, .mobile-menu-toggle, .profile-trigger) { display: flex; align-items: center; width: 100%; min-height: 48px; height: auto; padding: 10px 12px; gap: 12px; justify-content: flex-start; font-size: 12px; }
+  .workspace-navigation-drawer .workspace-rail :is(.workspace-rail-sections, .workspace-rail-bottom, .header-controls) { align-items: stretch; gap: 4px; }
+  .workspace-navigation-drawer .workspace-rail-sections { padding-block: 12px; border-bottom: 1px solid var(--rule); }
+  .workspace-navigation-drawer .workspace-rail-bottom { padding-top: 12px; }
+  .workspace-navigation-drawer .workspace-drawer-review .catch-up-trigger::after { content: 'Review summary'; }
+  .workspace-navigation-drawer :is(.dock-theme-toggle, .mobile-menu-toggle, .profile-trigger)::after { content: attr(aria-label); }
+  .workspace-navigation-drawer :is(.app-tooltip, [data-radix-popper-content-wrapper]:has(> .app-tooltip)) { pointer-events: none; }
+  .rounded-workspace > .catch-up-workspace { flex: 1; min-height: 0; }
+  .rounded-workspace .chat-sidebar-slot.mobile { flex: 0 0 0; }
+  .rounded-workspace.manager-only .chat-sidebar-slot { flex: 1; min-height: 0; }
   .workspace-rail { padding: 18px 10px 14px; gap: 16px; }
   .workspace-rail-sections, .workspace-rail-bottom, .workspace-rail .header-controls { gap: 12px; }
   .rounded-workspace .chat-sidebar-slot.mobile, .rounded-workspace .chat-sidebar-slot[data-open=false]:not(.mobile) { margin-right: -7px; }
-  .rounded-workspace.manager-only .chat-sidebar-slot { width: calc(100vw - 85px); }
+  .rounded-workspace.manager-only .chat-sidebar-slot { width: 100%; }
   .rounded-workspace.manager-only .chat-manager { width: 100%; }
-  .rounded-workspace .chat-manager.drawer { left: 78px; top: 7px; bottom: 7px; width: calc(100vw - 85px); }
-  .desktop-titlebar + .rounded-workspace .chat-manager.drawer { top: 45px; }
-  .rounded-workspace .chat-drawer-backdrop { left: 71px; }
+  .rounded-workspace .chat-manager.drawer { left: 7px; top: 66px; bottom: 7px; height: auto; width: calc(100vw - 14px); }
+  .desktop-titlebar + .rounded-workspace .chat-manager.drawer { top: 104px; }
+  .rounded-workspace .chat-drawer-backdrop { left: 0; }
+  .rounded-workspace .chat-manager-new { left: 24px; max-width: calc(100vw - 48px); }
   .rounded-workspace .chat-manager .app-shell { padding-inline: 12px; }
   .chat-pane-header { flex-wrap: wrap; gap: 8px; }
   .chat-pane-header > div:first-of-type { flex-basis: calc(100% - 12px); }
