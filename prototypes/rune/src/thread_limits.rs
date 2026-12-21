@@ -10,8 +10,10 @@ impl Selection{
     pub fn new(s:&State)->Self{
         let pinned=|x:&&Session|x.thread_id.as_ref().is_some_and(|id|s.pins.ids.contains(id));
         let later=|x:&&Session|x.thread_id.as_ref().is_some_and(|id|crate::later::contains(s,id));
-        let mut pins:Vec<_>=s.projects.iter().flat_map(|p|&p.sessions).filter(|x|pinned(x)&&!later(x)).collect();pins.sort_by(newest);
-        let active_pins=pins.into_iter().take(PINS).filter_map(|x|x.thread_id.clone()).collect();
+        let active_pins=s.projects.iter().flat_map(|p|{
+            let mut pins:Vec<_>=p.sessions.iter().filter(|x|pinned(x)&&!later(x)).collect();pins.sort_by(newest);
+            pins.into_iter().take(PINS).filter_map(|x|x.thread_id.clone())
+        }).collect();
         let mut all=HashSet::new();
         if s.preferences.filter==Filter::All{for project in &s.projects{
             let mut rows:Vec<_>=project.sessions.iter().filter(|x|x.thread_id.is_some()).collect();
@@ -59,5 +61,20 @@ impl Selection{
         s.later.borrow_mut().ids.insert(id);s.projects[0].sessions[0].status="working".into();s.projects[0].sessions[0].agent_count=1;
         let selected=Selection::new(&s);assert!(!selected.active(&s,&s.projects[0].sessions[0]));
         s.preferences.filter=Filter::Later;assert!(selected.visible(&s,&s.projects[0].sessions[0]));
+    }
+    #[test]fn each_projects_newest_ten_non_later_pins_remain_active(){
+        let mut s=fixture();let mut second=s.projects[0].clone();second.id="100000000000000101".into();
+        for (i,x) in second.sessions.iter_mut().enumerate(){x.id=format!("other_{i:02}");x.thread_id=Some(format!("1590548865910898{i:03}"));x.updated_at+=100;}
+        s.projects.push(second);
+        let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis()as u64;
+        s.chat_header.accept_snapshot(&crate::client::Snapshot{checked_at:None,attention_available:true,projects:vec![],health:Some("connected".into()),last_success_at:Some(now)},0.0);
+        for p in &s.projects{for x in &p.sessions{s.pins.ids.insert(x.thread_id.clone().unwrap());}}
+        s.later.borrow_mut().ids.insert(s.projects[1].sessions[49].thread_id.clone().unwrap());
+        let selected=Selection::new(&s);
+        for p in &s.projects{assert_eq!(p.sessions.iter().filter(|x|selected.active(&s,x)).count(),10);}
+        assert!(!selected.active(&s,&s.projects[0].sessions[39]));assert!(selected.active(&s,&s.projects[0].sessions[40]));
+        assert!(selected.active(&s,&s.projects[1].sessions[39]));assert!(!selected.active(&s,&s.projects[1].sessions[49]));
+        assert_eq!(s.pins.ids.len(),100,"Saved flags are not deleted by Active membership");
+        s.preferences.filter=Filter::All;assert_eq!(Selection::new(&s).all.len(),60,"All keeps its separate thirty-row budget per project");
     }
 }

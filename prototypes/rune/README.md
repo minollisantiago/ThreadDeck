@@ -28,6 +28,14 @@ Pin a conversation from its header to keep it in Active even when idle. Pins
 persist across restarts, sync when a window regains focus and update one thread
 under an OS lock so another window's pins are not overwritten.
 
+Each project/channel has its own **10-pin budget**. The warning refuses an
+eleventh pin in that project without restricting other projects. The disk update
+counts that project's thread IDs under the same OS lock, and pinning waits for
+project membership to be available rather than guessing a missing thread's channel.
+Legacy saved flags are retained; each project's newest ten non-Later pins keep
+otherwise-idle sessions in Active. Later remains excluded from Active, and All
+keeps its independent 30-session budget per project. Finder/history are unchanged.
+
 Open a thread in a separate native window from its header. Each window has its
 own retained GPU tree, polling, reading position, editor and focus; opening an
 already-open thread refocuses that window. Drafts are flushed before opening and
