@@ -67,10 +67,16 @@ export function ModelPicker({ threadId, command, arguments: args, close, apply }
     }
     if (event.target !== search.current || event.altKey || event.ctrlKey || event.metaKey || !catalog || error || !options.length) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); setIndex((active + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length) }
-    else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); choose(options[active].value) }
+    else if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault(); event.stopPropagation()
+      const value = options[active].value
+      const nextModel = variantsOnly ? selected : value
+      const nextVariant = variantsOnly ? value : selected === value ? variant : 'default'
+      apply(`${nextModel}${nextVariant !== 'default' ? ` ${nextVariant}` : ''}`)
+    }
   }
   return <dialog open className="chat-command-list slash-picker model-picker" ref={dialog} onKeyDown={keyDown} onCancel={event => { event.preventDefault(); close() }} aria-label={variantsOnly ? 'Switch model variant' : 'Switch session model'}>
-    <header><strong>{variantsOnly ? 'Variants & thinking effort' : 'Session models'}</strong><span>↑ ↓ · Enter select · Esc close</span></header>
+    <header><strong>{variantsOnly ? 'Variants & thinking effort' : 'Session models'}</strong><span>↑ ↓ · Enter apply · Esc close</span></header>
     <input ref={search} type="search" aria-label={variantsOnly ? 'Find a variant or thinking effort' : 'Find a model'} placeholder={variantsOnly ? 'Search variants and thinking effort…' : 'Search models and providers…'} aria-controls={catalog && !error ? id : undefined} aria-activedescendant={catalog && !error && options.length ? `${id}-${active}` : undefined} aria-autocomplete="list" value={query} onChange={event => { setQuery(event.target.value); setIndex(0) }} />
     <p className="model-selection-summary">{model ? `${selected}${variant !== 'default' ? ` ${variant}` : ''}` : 'Choose a model'}</p>
     <div className="model-picker-scroll" ref={list}>

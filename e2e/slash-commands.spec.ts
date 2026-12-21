@@ -72,6 +72,25 @@ test('models and effort open real pickers and submit durable controls rather tha
   expect(submissions).toHaveLength(1)
 })
 
+for (const width of [430, 1440]) for (const mode of ['model', 'variant'] as const) test(`Enter applies searched ${mode} with subtle input focus at ${width}px`, async ({ page }) => {
+  const submissions = await fixture(page), input = page.getByRole('textbox', { name: 'Write a prompt' })
+  await page.setViewportSize({ width, height: 900 })
+  await input.fill('Keep this prompt intact')
+  await page.getByRole('button', { name: `Change session ${mode}`, exact: true }).click()
+  const picker = page.getByRole('dialog', { name: mode === 'model' ? 'Switch session model' : 'Switch model variant' })
+  const search = picker.getByRole('searchbox')
+  await expect(search).toBeFocused()
+  await search.fill(mode === 'model' ? 'GPT-6.1' : 'high')
+  await expect(picker.getByRole('option')).toHaveCount(1)
+  await expect(search).toHaveCSS('outline-width', '1px')
+  await expect(search).toHaveCSS('outline-offset', '-1px')
+  await search.press('Enter')
+  await expect(picker).toHaveCount(0)
+  await expect.poll(() => submissions.length).toBe(1)
+  expect(submissions[0]).toMatchObject({ threadId, kind: 'control', name: 'models', text: `openai/gpt-6.1-sol ${mode === 'model' ? 'medium' : 'high'}`, files: [], delivery: 'send' })
+  await expect(input).toHaveValue('Keep this prompt intact')
+})
+
 for (const width of [430, 1440]) test(`composer model shortcuts preserve drafts and focus at ${width}px`, async ({ page }) => {
   const submissions = await fixture(page), input = page.getByRole('textbox', { name: 'Write a prompt' })
   await page.setViewportSize({ width, height: 900 })

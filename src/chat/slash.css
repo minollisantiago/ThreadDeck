@@ -12,6 +12,7 @@
 .model-picker header { min-height: 28px; padding: 0 8px; align-items: center; }
 .model-picker header strong { font-size: 11px; font-weight: 500; }
 .model-picker input { width: 100%; height: 34px; padding: 8px; margin: 0 0 6px; background: var(--row); color: var(--text); border: 1px solid var(--rule); border-radius: 6px; font: 12px/1.55 var(--font); }
+.model-picker input:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 28%, var(--rule)); outline-offset: -1px; }
 .model-picker .model-selection-summary { margin: 0 0 8px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); font-size: 10px; }
 .model-picker-scroll { min-height: 0; max-height: 180px; overflow: auto; overscroll-behavior: contain; }
 .model-picker-options { display: grid; margin: 0; }
