@@ -35,6 +35,7 @@ mod live_snapshot;
 mod desktop_identity;
 mod thread_windows;
 mod project_create;
+mod conversation_empty;
 mod schedules;
 mod schedule_ui;
 mod proposals;
@@ -158,6 +159,7 @@ struct State {
     manual_unread: read_actions::Shared, manual_observed: HashSet<String>, manual_read_allowed: bool,
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     startup_loom: loading_loom::Motion,
+    conversation_empty: conversation_empty::Empty,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
     desktop: desktop::Shared, desktop_waker: Option<rune::Waker>, desktop_id: String, window_visible: bool,
@@ -501,6 +503,7 @@ fn initial() -> State {
         manual_unread: read_actions::new(demo), manual_observed: HashSet::new(), manual_read_allowed: true,
         startup, startup_status: None,
         startup_loom: Default::default(),
+        conversation_empty: Default::default(),
         detached: false, pending_thread: None, windows: Default::default(),
         desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
     }

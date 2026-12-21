@@ -725,12 +725,40 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
-            if name.startswith(('html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
+            if name.startswith(('conversation-empty-', 'html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
                 for source in ('tree.json', 'screen.png', 'stderr.log'):
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--empty-only' in sys.argv:
+                reset('project-create')
+                create = [tap(.6, 'new-conversation'), tap(.9, f'create-in-{PROJECT}')]
+                composer = f'composer-project:{PROJECT}'
+                nodes, _ = capture('conversation-empty-dark', create, 3)
+                for key in ('conversation-empty-context', 'conversation-empty-loom', 'conversation-empty-pause', 'conversation-suggestions'):
+                    assert any(n.get('key') == key for n in nodes), key
+                for i in range(3):
+                    assert any(n.get('key') == f'conversation-suggestion-{i}' and not n.get('disabled') for n in nodes)
+                shutil.copy2(root / 'conversation-empty-dark/screen.png', '/tmp/opencode/rune-conversation-empty-dark.png')
+                nodes, _ = capture('conversation-empty-light', [tap(.3, 'theme-toggle'), *create], 3, scale=1.25)
+                shutil.copy2(root / 'conversation-empty-light/screen.png', '/tmp/opencode/rune-conversation-empty-light.png')
+                nodes, saved = capture('conversation-empty-suggestion', create + [tap(1.5, 'conversation-suggestion-1')], 3, state_name='empty-suggestion-state')
+                assert any(n.get('key') == composer and n.get('text') == 'Review uncommitted changes' and n.get('focused') for n in nodes)
+                draft = json.loads((saved / f'ThreadDeckRunePrototype/project-drafts/{PROJECT}.json').read_text())['data']
+                assert draft['text'] == 'Review uncommitted changes' and draft['anchor'] == draft['head'] == len(draft['text'])
+                assert any('Clear your draft to use a suggestion.' in n.get('text', '') for n in nodes)
+                nodes, _ = capture('conversation-empty-restored', create, 2, state_name='empty-suggestion-state')
+                assert any(n.get('key') == composer and n.get('text') == 'Review uncommitted changes' for n in nodes)
+                nodes, _ = capture('conversation-empty-pause', create + [tap(1.5, 'conversation-empty-pause')], 3)
+                assert any(n.get('key') == 'conversation-empty-pause' and n.get('name') == 'Resume loom animation' and 'checked' in n.get('states', []) for n in nodes)
+                nodes, _ = capture('conversation-empty-narrow', create, 3, extra_args=('--size', '1080x760'))
+                copy = next(n['rect'] for n in nodes if n.get('key') == 'conversation-empty-copy' and 'rect' in n)
+                outer = next(n['rect'] for n in nodes if n.get('key') == 'project-create-welcome' and 'rect' in n)
+                assert abs(copy[2] / outer[2] - .65) < .01, (copy, outer)
+                assert not state['submits'] and not state['uploads'] and not state.get('histories')
+                print('PASS: Electron-matched loom empty state in dark/light/narrow layouts; suggestions focus and durably save only an empty composer; draft hint, restart and pause preserve safety; no prompts, uploads or history mutations.')
+                return
             if '--gallery-only' in sys.argv:
                 reset('component-gallery')
                 nodes, _ = capture('component-gallery', [tap(.6, 'thread-0')], 4)

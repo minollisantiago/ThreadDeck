@@ -87,15 +87,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     s.composer.acknowledge_creation(&item.id);
     tx.focus(format!("composer-{thread}"), true); true
 }
-pub fn welcome(s: &State) -> El {
-    let t = s.preferences.theme();
-    let name = s.project_draft.as_deref().and_then(|key| key.strip_prefix("project:")).and_then(|id| s.projects.iter().find(|p| p.id == id)).map_or("this project", |p| p.name.as_str());
-    let mut view = col().key("project-create-welcome").w_full().min_h(220.0).center().gap(12.0)
-        .child(text("Start a conversation").font(TextStyle::new(16.0, 500.0)).color(t.text))
-        .child(text(format!("Your first Send or Queue creates a linked Kimaki session and Discord thread in {name}. Opening a draft sends nothing.")).font(TextStyle::new(12.0, 400.0)).color(t.subtle).w_full().wrap());
-    if s.composer_stale() { view = view.child(crate::session_controls::button(s, "reconnect-project-create", "Refresh project connection", |s, _| { crate::refresh(s); crate::session_controls::refresh(s); })); }
-    view
-}
+pub fn welcome(s: &State,reduced:bool) -> El {crate::conversation_empty::view(s,reduced)}
 
 #[cfg(test)]mod tests{
     use super::*;

@@ -23,5 +23,10 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
     let glow = vec3f(1.0) - exp(-(accent * strength + mint * across * 0.085 * envelope) * 1.6);
     let dark = min(vec3f(1.0), ground + glow);
     let pale = mix(ground, accent, clamp(strength * 1.5 + across * 0.08 * envelope, 0.0, 0.78));
-    return rune_from_srgb(vec4f(mix(dark, pale, light), 1.0));
+    // Match conversation-empty.css's linear mask without covering native text.
+    // Calendar passes a zero-width mask and retains its original rendering.
+    let start = rune_param(14u); let end = rune_param(15u);
+    var mask = 1.0;
+    if end > start { mask = clamp((uv.x - start) / (end - start), 0.0, 1.0); }
+    return rune_from_srgb(vec4f(mix(ground, mix(dark, pale, light), mask), 1.0));
 }

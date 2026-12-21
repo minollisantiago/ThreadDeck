@@ -83,7 +83,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
         document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref().or(s.unread.target.as_deref()))
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
     } else {
-        document = document.child(conversation_state(s));
+        if crate::conversation_empty::visible(s){document=document.grow(1.0).min_h(384.0).justify_center();}
+        document = document.child(conversation_state(s,reduced_motion));
     }
     let viewport = col().key(s.viewport_key()).w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap_if(40.0, |s: &mut State, away| {
@@ -141,8 +142,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
 }
 
-fn conversation_state(s: &State) -> El {
-    if s.project_draft.is_some() { return crate::project_create::welcome(s); }
+fn conversation_state(s: &State,reduced:bool) -> El {
+    if s.project_draft.is_some() { return crate::project_create::welcome(s,reduced); }
     let t = s.preferences.theme();
     if s.thread.is_some() && s.cursor.is_empty() && s.busy {
         let mut loading = col().key("conversation-loading").role("status").label("Loading conversation").w_full().gap(24.0);
@@ -219,7 +220,7 @@ fn preview_view(s: &State, _viewport:(f32,f32)) -> El {
     use rune::{Env, Runtime};
     #[test] fn loading_uses_skeletons_and_never_claims_the_thread_is_empty() {
         let mut s = crate::initial(); s.messages.clear(); s.thread = Some("1580548865910898688".into()); s.cursor.clear(); s.busy = true;
-        let mut rt = Runtime::new(s, |s, _| conversation_state(s), (800.0, 500.0), Env::new(true, 1.0));
+        let mut rt = Runtime::new(s, |s, _| conversation_state(s,false), (800.0, 500.0), Env::new(true, 1.0));
         rt.frame(0.0);
         assert!(rt.find("conversation-loading").is_some()); assert!(rt.find("conversation-empty").is_none());
     }

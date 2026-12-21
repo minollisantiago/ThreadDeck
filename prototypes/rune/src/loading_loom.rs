@@ -74,24 +74,31 @@ pub fn startup_input(view: El, reduced: bool) -> El {
 }
 
 pub fn background(s: &State, startup: bool, reduced: bool) -> El {
+    if !startup{return calendar_background(s,&s.plugins.calendar_view.loom,reduced,"calendar-loom",(0.0,0.0));}
     let t = s.preferences.theme();
-    let (motion, source, base, ground, secondary) = if startup {
-        (&s.startup_loom, include_str!("loading/startup.wgsl"), 18.0, t.ground, t.muted)
-    } else {
-        (&s.plugins.calendar_view.loom, include_str!("loading/calendar.wgsl"), 3.4, t.surface, t.working)
-    };
-    let (animate, offset) = motion.timing(reduced, s.window_visible, base);
-    let mut shader = ElementShader::new(source).clock(animate)
-        .uniform_color(ground).uniform_color(t.accent).uniform_color(secondary)
+    let motion=&s.startup_loom;
+    let (animate, offset) = motion.timing(reduced, s.window_visible, 18.0);
+    let shader = ElementShader::new(include_str!("loading/startup.wgsl")).clock(animate)
+        .uniform_color(t.ground).uniform_color(t.accent).uniform_color(t.muted)
         .uniform_f32(if s.preferences.mode == Mode::Light { 1.0 } else { 0.0 })
         .uniform_f32(offset);
-    if startup {
-        shader = if reduced {
-            shader.uniform_vec4([0.5, 0.5, 0.0, 0.0]).uniform_vec4([0.5, 0.5, 0.0, 0.0])
-        } else { shader.live_vec4(&motion.pointer.from).live_vec4(&motion.pointer.target) };
-    }
-    el().key(if startup { "startup-loom" } else { "calendar-loom" }).a11y_hidden()
-        .absolute(0.0, 0.0).w_full().h_full().fill(ground).shader(shader)
+    let shader = if reduced {
+        shader.uniform_vec4([0.5, 0.5, 0.0, 0.0]).uniform_vec4([0.5, 0.5, 0.0, 0.0])
+    } else { shader.live_vec4(&motion.pointer.from).live_vec4(&motion.pointer.target) };
+    el().key("startup-loom").a11y_hidden()
+        .absolute(0.0, 0.0).w_full().h_full().fill(t.ground).shader(shader)
+}
+
+/// Calendar and the new-conversation empty state share one shader implementation,
+/// but keep independent pause clocks. A zero mask leaves calendar presentation intact.
+pub fn calendar_background(s:&State,motion:&Motion,reduced:bool,key:&str,mask:(f32,f32))->El{
+    let t=s.preferences.theme();
+    let visible=s.window_visible&&(key!="conversation-empty-loom"||(!s.plugins.visible&&!s.proposals.visible&&!s.schedules.visible&&!s.finder.active&&!s.preview.open&&!s.composer.expanded&&s.moonlight.is_none()&&!(s.catch_up.tab_open&&s.catch_up.visible)));
+    let(animate,offset)=motion.timing(reduced,visible,3.4);
+    let shader=ElementShader::new(include_str!("loading/calendar.wgsl")).clock(animate)
+        .uniform_color(t.surface).uniform_color(t.accent).uniform_color(t.working)
+        .uniform_f32(if s.preferences.mode==Mode::Light{1.0}else{0.0}).uniform_f32(offset).uniform_f32(mask.0).uniform_f32(mask.1);
+    el().key(key).a11y_hidden().absolute(0.0,0.0).w_full().h_full().fill(t.surface).shader(shader)
 }
 
 #[cfg(test)]
