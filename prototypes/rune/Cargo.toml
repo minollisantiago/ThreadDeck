@@ -21,6 +21,7 @@ url = "2"
 chrono = { version = "0.4.42", default-features = false, features = ["clock"] }
 chrono-tz = "0.10"
 regex = "1.12"
+pulldown-cmark = { version = "0.13", default-features = false }
 modalkit = { version = "=0.0.32", default-features = false }
 
 [patch.crates-io]

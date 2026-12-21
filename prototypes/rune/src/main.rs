@@ -26,6 +26,7 @@ mod command_picker;
 mod pins;
 mod thread_limits;
 mod responsive;
+mod editor_presentation;
 mod project_browser;
 mod rename;
 mod startup;

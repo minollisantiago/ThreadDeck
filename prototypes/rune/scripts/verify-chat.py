@@ -768,17 +768,49 @@ exit $p.ExitCode"""
                 text = 'café first line\nKeep the expanded editor draft.'
                 expand = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, text), tap(1.8, 'toggle-composer')]
                 nodes, _ = capture('editor-parity-dark', expand, 3)
-                for key in ('expanded-editor-heading', 'restore-compact-composer', 'toggle-vim', 'vim-mode'):
+                for key in ('expanded-editor-heading', 'restore-compact-composer', 'toggle-vim', 'vim-mode', 'editor-line-gutter', 'editor-active-line'):
                     assert any(n.get('key') == key for n in nodes), key
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == text for n in nodes)
                 shutil.copy2(root / 'editor-parity-dark/screen.png', '/tmp/opencode/rune-editor-parity-dark.png')
                 nodes, _ = capture('editor-parity-light', [tap(.3, 'theme-toggle'), *expand], 3, scale=1.25)
                 shutil.copy2(root / 'editor-parity-light/screen.png', '/tmp/opencode/rune-editor-parity-light.png')
+                markdown = '# Heading café\n\n**Bold words** and *italic* with [a link](https://example.com).\n~~Old text~~ and `**literal**`.\n\n' + '**Wrapped bold text café. ' + 'A longer sentence for wrapping. ' * 10 + '**\nFinal line\n'
+                fast_type = {**typing(1, markdown), 'every': .0001}
+                rich_events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), fast_type, tap(1.8, 'toggle-composer')]
+                nodes, _ = capture('editor-markdown', rich_events, 3, extra_args=('--size', '1080x760'))
+                field = next(n for n in nodes if n.get('key') == f'composer-{A}' and 'rect' in n)
+                assert field['text'] == markdown
+                numbers = next(n for n in nodes if n.get('key') == 'editor-line-numbers' and 'text' in n)
+                assert [int(n) for n in numbers['text'].splitlines() if n] == list(range(1, markdown.count('\n') + 2))
+                assert '\n\n\n' in numbers['text'], numbers['text']
+                band = next(n['rect'] for n in nodes if n.get('key') == 'editor-active-line' and 'rect' in n)
+                assert abs(band[3] - 26.6) < 1, band
+                shutil.copy2(root / 'editor-markdown/screen.png', '/tmp/opencode/rune-editor-markdown.png')
+                shutil.copy2(root / 'editor-markdown/tree.json', '/tmp/opencode/rune-editor-markdown-tree.json')
+                nodes, _ = capture('editor-markdown-home', rich_events + [{'t': 2.2, 'type': 'key', 'name': 'Home', 'cmd': True, 'ctrl': True}], 3, extra_args=('--size', '1080x760'))
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == markdown for n in nodes)
+                # Native select-all must never select gutter digits or leave a stale band.
+                nodes, _ = capture('editor-selected', expand + [{'t': 2.2, 'type': 'key', 'name': 'a', 'cmd': True, 'ctrl': True}], 3)
+                assert not any(n.get('key') == 'editor-active-line' for n in nodes)
+                long_text = '\n'.join(f'Line {n}: retained café draft' for n in range(1, 51))
+                long_events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), {**typing(1, long_text), 'every': .0001}, tap(1.8, 'toggle-composer')]
+                nodes, _ = capture('editor-scrolled', long_events, 3)
+                band = next(n['rect'] for n in nodes if n.get('key') == 'editor-active-line' and 'rect' in n)
+                viewport = next(n['rect'] for n in nodes if n.get('key') == 'composer-grow' and 'rect' in n)
+                assert viewport[1] <= band[1] and band[1] + band[3] <= viewport[1] + viewport[3] + 1, (band, viewport)
+                nodes, _ = capture('editor-scroll-home', long_events + [tap(2.1, 'toggle-vim'), {'t': 2.3, 'type': 'key', 'name': 'Home', 'cmd': True, 'ctrl': True}], 3)
+                band = next(n['rect'] for n in nodes if n.get('key') == 'editor-active-line' and 'rect' in n)
+                viewport = next(n['rect'] for n in nodes if n.get('key') == 'composer-grow' and 'rect' in n)
+                field = next(n['rect'] for n in nodes if n.get('key') == f'composer-{A}' and 'rect' in n)
+                # Caret reveal may scroll away the top padding. Check source-local
+                # first-line geometry and visibility, not an invented scroll offset.
+                assert abs(band[1] - field[1] - 20) < 1 and viewport[1] - 1 <= band[1] <= viewport[1] + 21, (band, field, viewport)
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == long_text for n in nodes)
                 nodes, _ = capture('editor-parity-restore', expand + [tap(2.2, 'restore-compact-composer')], 3)
                 assert not any(n.get('key') == 'expanded-editor-heading' for n in nodes)
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == text and n.get('focused') for n in nodes)
                 assert not state['submits'] and not state['uploads']
-                print('PASS: expanded editor dark/light heading, native text and trailing Vim controls; Back to chat preserves and focuses the exact draft without sending.')
+                print('PASS: expanded editor dark/light/DPI, wrapped Markdown gutter, trailing empty-line band, selection suppression and native navigation; Back to chat preserves and focuses the exact draft without sending.')
                 return
             if '--transcript-only' in sys.argv:
                 reset('transcript-rich')

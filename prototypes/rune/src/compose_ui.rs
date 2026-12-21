@@ -163,7 +163,7 @@ pub fn view(s: &State) -> El {
                  if s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) { tx.focus("vim-command-line", true); }
                  handled
             });
-        editor = editor.child(if s.composer.expanded { auto_grow(field, 1, 100_000).key("composer-grow").grow(1.0).min_h(0.0).max_h(f32::MAX) }
+        editor = editor.child(if s.composer.expanded { crate::editor_presentation::expanded(s,&draft.text,field) }
             else { auto_grow(field, 2, 7).key("composer-grow").min_h(69.0).max_h(180.0) });
         if search_limited {
             editor = editor.child(text("Vim search painting is limited to 4096 matches and drafts up to 1 MiB; search navigation is unchanged.").key("vim-search-paint-limit").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
