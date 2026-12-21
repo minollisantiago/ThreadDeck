@@ -1,9 +1,9 @@
 /* Stream layout; all colors, type and manager content inherit existing ThreadDeck tokens. */
-.chat-workspace { display: flex; min-height: 0; overflow: hidden; background: var(--ground); }
+.chat-workspace { --sidebar-slide: 300ms cubic-bezier(.22,1,.36,1); display: flex; min-height: 0; overflow: hidden; background: var(--ground); }
 .chat-sidebar-slot { position: relative; width: var(--chat-sidebar-width); flex-shrink: 0; overflow: hidden; transition: width 300ms cubic-bezier(.22,1,.36,1); }
 .chat-sidebar-slot[data-open=false]:not(.mobile) { width: 64px; border-right: 1px solid var(--rule); }
 .chat-sidebar-slot.mobile { width: 0; overflow: visible; }
-.chat-manager { height: 100%; width: var(--chat-sidebar-width); min-width: 430px; overflow: hidden; border-right: 1px solid var(--rule); container: threaddeck-manager / inline-size; transition: transform 300ms cubic-bezier(.22,1,.36,1), visibility 300ms; }
+.chat-manager { height: 100%; width: var(--chat-sidebar-width); min-width: 430px; overflow: hidden; border-right: 1px solid var(--rule); container: threaddeck-manager / inline-size; transition: transform var(--sidebar-slide), visibility 300ms; }
 .chat-manager[data-open=false] { transform: translateX(-100%); visibility: hidden; pointer-events: none; }
 .chat-sidebar-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 34px; height: 34px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; }
 .chat-sidebar-toggle:hover { background: var(--row); color: var(--text); }.chat-sidebar-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

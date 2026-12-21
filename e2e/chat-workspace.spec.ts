@@ -3,6 +3,10 @@ import { chromium, test, expect, type Page } from '@playwright/test'
 import type { Snapshot } from '../shared/model'
 
 const threadId = '100000000000000001', projectId = '100000000000000010'
+async function openMobileBrowser(page: Page) {
+  await page.getByRole('button', { name: 'Open workspace navigation', exact: true }).click()
+  await page.getByRole('button', { name: 'Thread browser', exact: true }).click()
+}
 test('rounded workspace keeps its icon rail while the browser collapses and shows live thread status', async ({ page }) => {
   await page.addInitScript(() => {
     window.threaddeckDesktop = { control: () => {}, onMaximized: () => () => {}, openAppPreview: () => document.documentElement.dataset.previewOpened = 'true' }
@@ -48,23 +52,98 @@ test('rounded workspace keeps its icon rail while the browser collapses and show
   await page.screenshot({ path: 'artifacts/production-chat/rounded-rail-desktop.png', animations: 'disabled' })
 })
 
-test('icon rail stays available on narrow screens and opens its second sidebar', async ({ page }) => {
+test('narrow window accepts clicks across the workspace close button outside native drag regions', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.threaddeckDesktop = { control: () => {}, onMaximized: () => () => {} }
+  })
+  await page.setViewportSize({ width: 520, height: 760 })
+  await fixture(page, 'submitted', true, undefined, 0, false)
+  const drawer = page.locator('.workspace-navigation-drawer')
+  const close = drawer.getByRole('button', { name: 'Close workspace navigation' })
+  for (const offset of [41, 22, 3]) {
+    await page.getByRole('button', { name: 'Open workspace navigation' }).click()
+    await expect(drawer).toHaveCSS('transform', 'none')
+    const box = (await close.boundingBox())!
+    const x = box.x + offset, y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    expect(await page.evaluate(([x, y]) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, [x, y])).toBe('pointer')
+    await page.mouse.click(x, y)
+    await expect(drawer).toBeHidden()
+    // Chromium alone doesn't intercept clicks in Electron's draggable title bar.
+    const drag = (await page.locator('.desktop-drag').boundingBox())!
+    expect(box.y).toBeGreaterThanOrEqual(drag.y + drag.height)
+  }
+})
+
+test('mobile navigation stays hidden until requested and opens a separate full-width thread browser', async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 1050 })
   await fixture(page, 'submitted', true, undefined, 0, false)
+  const menu = page.getByRole('button', { name: 'Open workspace navigation', exact: true })
+  const navigation = page.getByRole('dialog', { name: 'Workspace', exact: true })
+  await expect(navigation).not.toBeVisible()
+  await expect(page.locator('.chat-manager')).toHaveCSS('width', '416px')
+  await menu.click()
+  await expect(navigation).toBeVisible()
   await page.locator('.workspace-rail .catch-up-trigger').click()
+  await expect(navigation).not.toBeVisible()
   await expect(page.getByRole('main', { name: 'Review summary', exact: true })).toBeVisible()
   const rail = page.getByRole('navigation', { name: 'Workspace controls', exact: true })
+  await menu.click()
   await expect(rail.getByRole('button', { name: 'Threads', exact: true })).toBeVisible()
-  await rail.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  await rail.getByRole('button', { name: 'Thread browser', exact: true }).click()
+  await expect(navigation).not.toBeVisible()
   await expect(page.locator('.chat-manager')).toBeVisible()
-  await expect.poll(async () => (await page.locator('.chat-manager').boundingBox())!.x).toBeGreaterThan(64)
+  await expect.poll(async () => (await page.locator('.chat-manager').boundingBox())!.x).toBe(7)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.locator('.chat-manager').getByRole('button', { name: 'Stream workspace', exact: true }).click()
   await expect(page.getByRole('textbox', { name: 'Write a prompt' })).toBeVisible()
-  await rail.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  await expect(page.locator('.catch-up-workspace')).toHaveCSS('width', '416px')
+  await page.screenshot({ path: 'artifacts/production-chat/mobile-drawer-closed.png', animations: 'disabled' })
+  await menu.click()
+  await expect(menu).toHaveAttribute('aria-expanded', 'true')
+  await page.screenshot({ path: 'artifacts/production-chat/mobile-drawer-open.png', animations: 'disabled' })
   await page.keyboard.press('Escape')
-  await expect(rail.getByRole('button', { name: 'Toggle session sidebar' })).toHaveAttribute('aria-expanded', 'false')
-  await page.screenshot({ path: 'artifacts/production-chat/rounded-rail-mobile.png', animations: 'disabled' })
+  await expect(menu).toHaveAttribute('aria-expanded', 'false')
+  await expect(menu).toBeFocused()
+  await menu.click()
+  await page.mouse.click(420, 300)
+  await expect(navigation).not.toBeVisible()
+  await expect(menu).toBeFocused()
+})
+
+for (const width of [320, 375, 760]) test(`mobile workspace drawer preserves controls and full-width browsing at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 700 })
+  await fixture(page, 'submitted', true, undefined, 0, false)
+  const menu = page.getByRole('button', { name: 'Open workspace navigation', exact: true })
+  const navigation = page.getByRole('dialog', { name: 'Workspace', exact: true })
+  const sidebar = page.locator('.chat-manager')
+  await expect(sidebar).toHaveCSS('width', `${width - 14}px`)
+  await menu.click()
+  await expect(navigation).toBeVisible()
+  await navigation.getByRole('button', { name: 'App controls', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Interface & notifications', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(navigation).toBeVisible()
+  await navigation.getByRole('button', { name: 'Profile and preferences', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Profile and preferences', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(navigation).toBeVisible()
+  await navigation.getByRole('button', { name: 'Switch to light mode', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-appearance', 'light')
+  await navigation.getByRole('button', { name: 'Switch to dark mode', exact: true }).click()
+  await navigation.getByRole('button', { name: 'Threads', exact: true }).click()
+  await expect(navigation).not.toBeVisible()
+  await expect(sidebar).toBeVisible()
+  await menu.click()
+  await page.keyboard.press('Tab')
+  expect(await navigation.evaluate(node => node.contains(document.activeElement))).toBe(true)
+  await page.setViewportSize({ width: 1440, height: 1050 })
+  await expect(menu).toHaveCount(0)
+  await expect(page.locator('.workspace-rail')).toHaveCSS('width', '64px')
+  await page.setViewportSize({ width, height: 700 })
+  await expect(menu).toBeVisible()
+  await expect(navigation).not.toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
 for (const width of [430, 900, 1440]) test(`composer warnings match the input width at ${width}px`, async ({ page }) => {
@@ -750,7 +829,7 @@ test('session tooltip stays disabled while its context menu is open', async ({ p
 for (const width of [430, 1440]) test(`session tooltips follow beside the pointer without blocking navigation at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   const sidebar = page.locator('.chat-manager'), row = sidebar.locator('.session-row[data-selected=true]')
   await expect(sidebar).toHaveCSS('transform', 'none')
   await page.mouse.move(width - 2, 10)
@@ -784,7 +863,7 @@ for (const width of [430, 1440]) for (const design of ['classic', 'islands']) te
   await page.setViewportSize({ width, height: 1050 })
   await page.addInitScript(design => localStorage.setItem('threaddeck:design', JSON.stringify(design)), design)
   await fixture(page)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   const title = page.locator('.chat-manager').getByRole('button', { name: 'Stream workspace', exact: true })
   const row = page.locator('.chat-manager .session-row[data-selected=true]')
   await page.mouse.move(width - 2, 10)
@@ -884,7 +963,7 @@ for (const width of [430, 1440]) test(`jump to latest floats above the composer 
 for (const width of [430, 1440]) test(`sidebar uses direct actions and a centered unboxed empty state at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   const sidebar = page.locator('.chat-manager')
   await expect(sidebar.getByText('YOUR AGENT SWITCHBOARD')).toHaveCount(0)
   await expect(sidebar.getByText('LIVE', { exact: true })).toHaveCount(0)
@@ -957,8 +1036,10 @@ for (const width of [430, 1440]) test(`bottom icon rail retains Discord identity
   await page.setViewportSize({ width, height: 1050 })
   await page.addInitScript(() => localStorage.setItem('threaddeck:profile', JSON.stringify({ selection: 'default', profile: { id: '100000000000000021', username: 'santiago', displayName: 'Santiago', avatarUrl: null } })))
   await fixture(page, 'submitted', true, undefined, 0, false)
+  if (width === 430) await page.getByRole('button', { name: 'Open workspace navigation', exact: true }).click()
   await page.locator('.workspace-rail .catch-up-trigger').click()
   await expect(page.getByRole('main', { name: 'Review summary', exact: true })).toBeVisible()
+  if (width === 430) await page.getByRole('button', { name: 'Open workspace navigation', exact: true }).click()
   const sidebar = page.locator('.chat-manager'), card = page.locator('.workspace-rail-bottom')
   await expect(sidebar.locator('.page-header .header-controls')).toHaveCount(0)
   await expect(sidebar).not.toContainText('Titles open chat')
@@ -1001,13 +1082,14 @@ for (const width of [430, 1440]) test(`bottom icon rail retains Discord identity
   expect(profileBounds.x + profileBounds.width).toBeLessThanOrEqual(width)
   await page.screenshot({ path: `artifacts/production-chat/dock-profile-${width}.png`, animations: 'disabled' })
   await page.keyboard.press('Escape')
-  await page.locator('.workspace-rail-brand').click()
+  if (width === 430) await page.getByRole('button', { name: 'Close workspace navigation', exact: true }).click()
+  else await page.locator('.workspace-rail-brand').click()
   await page.screenshot({ path: `artifacts/production-chat/user-panel-${width}.png`, animations: 'disabled' })
 })
 for (const width of [430, 1440]) test(`grouping dropdown supports keyboard selection and Escape focus restoration at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   const sidebar = page.locator('.chat-manager'), trigger = sidebar.getByRole('button', { name: 'Group threads', exact: true })
   await trigger.focus()
   await page.keyboard.press('ArrowDown')
@@ -1162,7 +1244,7 @@ for (const width of [430, 1440]) test(`opening and switching threads focuses the
   const input = page.getByRole('textbox', { name: 'Write a prompt' })
   await expect(input).toBeFocused()
   await page.keyboard.type('Draft in the first thread')
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   await page.locator('.chat-manager').getByRole('button', { name: 'Parallel agent', exact: true }).click()
   await expect(page.locator('.chat-pane-header strong')).toHaveText('Parallel agent')
   await expect(input).toBeFocused()
@@ -1343,7 +1425,7 @@ test('Stream retains mobile manager styling and keyboard-first drafting', async 
 for (const width of [430, 1440]) test(`project tree rail joins the channel header to its thread branches at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   const geometry = await page.locator('.chat-manager .project-panel').first().evaluate(panel => {
     const heading = panel.querySelector('.project-heading')!, icon = panel.querySelector('.project-channel-icon')!, row = panel.querySelector('.session-row')!
     const headerRail = getComputedStyle(heading, '::after'), branch = getComputedStyle(row, '::after')
@@ -1363,7 +1445,7 @@ for (const width of [430, 1440]) test(`sidebar keeps its toggle rightmost and co
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
   await expect(page.getByRole('textbox', { name: 'Write a prompt' })).toHaveAttribute('placeholder', 'Ask anything, / for commands and skills, or attach files…')
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await openMobileBrowser(page)
   const sidebar = page.locator('.chat-manager')
   const connection = page.getByRole('button', { name: 'Connected', exact: true })
   await expect(sidebar).toHaveCSS('transform', 'none')
@@ -1408,19 +1490,19 @@ test('sidebar resizing stays within thirty percent and falls back to a drawer on
   await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
   await expect(page.getByRole('dialog', { name: 'Session manager' })).toBeVisible()
 })
-for (const width of [430, 1440]) test(`sidebar footer stays anchored while sessions scroll at ${width}px`, async ({ page }) => {
+for (const width of [430, 1440]) test(`sidebar header stays anchored while sessions scroll at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 850 })
   await fixture(page, 'submitted', true, undefined, 40)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
-  const sidebar = page.locator('.chat-manager'), footer = sidebar.locator('footer'), list = sidebar.locator('.project-list')
-  const before = await footer.boundingBox(), sidebarBox = await sidebar.boundingBox()
-  expect(Math.abs(before!.y + before!.height - (sidebarBox!.y + sidebarBox!.height))).toBeLessThan(1)
+  if (width === 430) await openMobileBrowser(page)
+  const sidebar = page.locator('.chat-manager'), header = sidebar.locator('.page-header'), list = sidebar.locator('.project-list')
+  const before = await header.boundingBox(), sidebarBox = await sidebar.boundingBox(), listBox = await list.boundingBox()
+  expect(listBox!.y + listBox!.height).toBeLessThanOrEqual(sidebarBox!.y + sidebarBox!.height)
   expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
   await list.evaluate(el => { el.scrollTop = el.scrollHeight })
   expect(await list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-  const after = await footer.boundingBox()
+  const after = await header.boundingBox()
   expect(after!.y).toBe(before!.y)
-  await expect(footer).toBeVisible()
+  await expect(header).toBeVisible()
 })
 for (const width of [430, 1440]) test(`composer reports the session model and hides unknown models at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
@@ -1832,7 +1914,7 @@ test('HTML occupies the chat pane without executing or navigating, then restores
 test('narrow chat uses a dismissible mobile sidebar without horizontal overflow', async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 1000 }); await fixture(page)
   await expect(page.locator('.chat-manager')).toBeHidden()
-  await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  await openMobileBrowser(page)
   await expect(page.getByRole('dialog', { name: 'Session manager' })).toBeVisible()
   await page.keyboard.press('Escape'); await expect(page.locator('.chat-manager')).toBeHidden()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -1855,7 +1937,7 @@ test('an unmodified Kimaki remains a clear unavailable state, never fake chat', 
 for (const width of [430, 1440]) test(`keyboard shortcuts open from app controls and restore focus at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
-  if (width === 430) await page.getByRole('button', { name: 'Toggle session sidebar' }).click()
+  if (width === 430) await page.getByRole('button', { name: 'Open workspace navigation', exact: true }).click()
   const menu = page.getByRole('button', { name: 'App controls', exact: true })
   await menu.click()
   await page.getByRole('button', { name: 'Keyboard shortcuts', exact: true }).click()
