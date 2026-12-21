@@ -754,7 +754,58 @@ exit $p.ExitCode"""
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
+        def storage_checks():
+            storage_open = [tap(.6, 'thread-0'), tap(.95, 'composer-upload-storage')]
+            reset()
+            draft = 'Keep this draft'
+            events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, draft), tap(1.5, 'composer-upload-storage')]
+            nodes, _ = capture('storage-inline', events, 2.6)
+            assert any(n.get('key') == 'upload-storage-usage' and '1.0 MiB / 2048.0 MiB · 2 files' in n.get('text','') for n in nodes)
+            assert not any(n.get('key') == 'dock-popup' for n in nodes)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
+            shutil.copy2(root / 'storage-inline/screen.png', '/tmp/opencode/rune-storage-inline.png')
+            nodes, _ = capture('storage-collapse', events + [tap(1.9, 'upload-storage-clean'), tap(2.2, 'composer-upload-storage'), tap(2.6, 'composer-upload-storage')], 3.5)
+            assert not any(n.get('key') == 'upload-storage-confirm' for n in nodes)
+            assert state['storage_reads'] == 3 and not state.get('storage_cleans') and not state['submits'] and not state['uploads']
+            reset()
+            nodes, _ = capture('storage-read-cancel', storage_open + [tap(1.5, 'upload-storage-clean'), tap(2, 'upload-storage-cancel')], 2.6)
+            assert any(n.get('key') == 'upload-storage-usage' for n in nodes)
+            assert state.get('storage_reads') == 1 and not state.get('storage_cleans') and not state['submits']
+            print('PASS: inline accounting preserves draft; collapse and cancel send no mutation.')
+            reset()
+            clean = storage_open + [tap(1.5, 'upload-storage-clean'), tap(2, 'upload-storage-confirm')]
+            nodes, _ = capture('storage-clean-confirmed', clean, 3)
+            assert state.get('storage_cleans') == 1 and not state['submits']
+            assert any(n.get('key') == 'upload-storage-status' and 'acknowledged' in n.get('text', '') for n in nodes)
+            print('PASS: explicit cleanup sends exactly one backend request and displays acknowledged totals.')
+            reset('storage-uncertain')
+            nodes, _ = capture('storage-clean-uncertain', clean, 3)
+            assert state.get('storage_cleans') == 1 and not state['submits']
+            assert any(n.get('key') == 'upload-storage-error' and 'no automatic retry' in n.get('text', '') for n in nodes)
+            assert not any(n.get('key') == 'upload-storage-confirm' for n in nodes)
+            print('PASS: uncertain cleanup never retries and requires a read-only refresh before another explicit action.')
+            reset('storage-unavailable')
+            nodes, _ = capture('storage-unavailable', storage_open, 2, extra_args=('--size', '430x760'))
+            assert any(n.get('key') == 'upload-storage-error' for n in nodes) and not state.get('storage_cleans')
+            protected_root = root / 'storage-protected-state/ThreadDeckRunePrototype/drafts'
+            protected_root.mkdir(parents=True)
+            (protected_root / f'{B}.json').write_text(json.dumps({'revision': UUID, 'data': {'text': 'Unloaded draft', 'anchor': 0, 'head': 0, 'files': [{'id': UUID, 'name': 'kept.txt'}]}}))
+            reset()
+            nodes, _ = capture('storage-protected-draft', clean, 3, state_name='storage-protected-state')
+            assert state.get('storage_cleans') == 1 and not state['submits']
+            assert any(call['ids'] == [UUID] and call['owner'].endswith(f':draft-{B}') for call in state.get('reference_calls', []))
+            assert any(n.get('key') == 'upload-storage-status' and 'acknowledged' in n.get('text', '') for n in nodes)
+            print('PASS: unloaded native attachment drafts receive backend protection before explicit cleanup is allowed.')
+            reset('references-unavailable')
+            nodes, _ = capture('storage-protection-unavailable', clean, 3, state_name='storage-protected-state')
+            assert not state.get('storage_cleans') and not state['submits'] and not state['uploads']
+            assert any(n.get('key') == 'upload-storage-error' and 'protection was not acknowledged' in n.get('text', '') for n in nodes)
+            print('PASS: failed reference acknowledgement blocks cleanup and never resends an upload or prompt.')
+
         try:
+            if '--storage-only' in sys.argv:
+                storage_checks()
+                return
             if '--embeds-only' in sys.argv:
                 key = f'rich-{mid(1)}-body-0'
                 for width, mode in [(1440, 'loading'), (430, 'failed')]:
@@ -2185,42 +2236,7 @@ exit $p.ExitCode"""
             if '--later-only' in sys.argv:
                 return
 
-            storage_open = [tap(.6, 'settings-trigger'), tap(.9, 'upload-storage-open')]
-            reset()
-            nodes, _ = capture('storage-read-cancel', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-cancel')], 2)
-            assert any(n.get('key') == 'upload-storage-usage' for n in nodes)
-            assert state.get('storage_reads') == 1 and not state.get('storage_cleans') and not state['submits']
-            print('PASS: upload storage reads accounting and cancelling cleanup sends no mutation.')
-            reset()
-            nodes, _ = capture('storage-clean-confirmed', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.3)
-            assert state.get('storage_cleans') == 1 and not state['submits']
-            assert any(n.get('key') == 'upload-storage-status' and 'acknowledged' in n.get('text', '') for n in nodes)
-            print('PASS: explicit cleanup sends exactly one backend request and displays acknowledged totals.')
-            reset('storage-uncertain')
-            nodes, _ = capture('storage-clean-uncertain', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 3)
-            assert state.get('storage_cleans') == 1 and not state['submits']
-            assert any(n.get('key') == 'upload-storage-error' and 'no automatic retry' in n.get('text', '') for n in nodes)
-            assert not any(n.get('key') == 'upload-storage-confirm' for n in nodes)
-            print('PASS: uncertain cleanup never retries and requires a read-only refresh before another explicit action.')
-            reset('storage-unavailable')
-            nodes, _ = capture('storage-unavailable', storage_open, 2)
-            assert any(n.get('key') == 'upload-storage-error' for n in nodes) and not state.get('storage_cleans')
-            protected_root = root / 'storage-protected-state/ThreadDeckRunePrototype/drafts'
-            protected_root.mkdir(parents=True)
-            (protected_root / f'{B}.json').write_text(json.dumps({'revision': UUID, 'data': {'text': 'Unloaded draft', 'anchor': 0, 'head': 0, 'files': [{'id': UUID, 'name': 'kept.txt'}]}}))
-            reset()
-            nodes, _ = capture('storage-protected-draft', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.3, state_name='storage-protected-state')
-            assert state.get('storage_cleans') == 1 and not state['submits']
-            assert any(call['ids'] == [UUID] and call['owner'].endswith(f':draft-{B}') for call in state.get('reference_calls', []))
-            assert any(n.get('key') == 'upload-storage-status' and 'acknowledged' in n.get('text', '') for n in nodes)
-            print('PASS: unloaded native attachment drafts receive backend protection before explicit cleanup is allowed.')
-            reset('references-unavailable')
-            nodes, _ = capture('storage-protection-unavailable', storage_open + [tap(1.3, 'upload-storage-clean'), tap(1.6, 'upload-storage-confirm')], 2.5, state_name='storage-protected-state')
-            assert not state.get('storage_cleans') and not state['submits']
-            assert any(n.get('key') == 'upload-storage-error' and 'protection was not acknowledged' in n.get('text', '') for n in nodes)
-            print('PASS: failed reference acknowledgement blocks cleanup and never resends an upload or prompt.')
-            if '--storage-only' in sys.argv:
-                return
+            storage_checks()
 
             reset()
             nodes, desktop_root = capture('desktop-preferences-write', [tap(.6, 'settings-trigger'), tap(.9, 'desktop-settings-open'), tap(1.2, 'desktop-paused'), tap(1.5, 'desktop-sounds')], 2.3, state_name='native-desktop-preferences')

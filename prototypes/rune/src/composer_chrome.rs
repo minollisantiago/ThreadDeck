@@ -57,7 +57,12 @@ pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
 }
 pub fn storage(s:&State)->El {
     let t=s.preferences.theme();
-    row().key("composer-upload-storage").role("button").label("Upload storage").focusable(true).mt(6.0).h(17.05).gap(4.0).center_y().focus_ring(2.0,3.0,t.accent)
-        .child(symbol("ChevronRight",8.0,t.subtle)).child(text("Upload storage").font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.subtle))
-        .on_press(crate::upload_storage::open)
+    let expanded=crate::upload_storage::inline_open(s);
+    let summary=row().key("composer-upload-storage").role("button").label("Upload storage").expanded(expanded)
+        .controls(if expanded{"upload-storage-panel"}else{""}).focusable(true).h(17.05).gap(4.0).center_y().focus_ring(2.0,3.0,t.accent)
+        .child(symbol(if expanded{"ChevronDown"}else{"ChevronRight"},8.0,t.subtle)).child(text("Upload storage").font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.subtle))
+        .on_press(crate::upload_storage::toggle_inline);
+    let mut details=rune::col().mt(6.0).w_full().items_start().child(summary);
+    if expanded { details=details.child(crate::upload_storage::view(s)); }
+    details
 }
