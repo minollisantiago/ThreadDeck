@@ -225,6 +225,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
                     {'id': EMPTY_PROJECT, 'name': 'Empty registered project', 'sessions': []}]})
                 return
+            if state['mode'] == 'sidebar-limits':
+                self.respond({'health': 'connected', 'lastSuccessAt': int(time.time() * 1000), 'projects': [{'id': PROJECT, 'name': 'Fixture', 'sessions': [
+                    {'id': f'ses_{i:02}', 'title': f'Limit fixture {i}', 'guildId': '100000000000000999', 'threadId': str(int(A) + i), 'status': 'working' if i == 49 else 'idle', 'agentCount': 1 if i == 49 else 0, 'updatedAt': i} for i in range(50)]}]})
+                return
             if state['mode'].startswith('live-'):
                 title = 'HTTP recovered fixture' if state.get('live_disconnected') else 'Live updated fixture' if state.get('live_published') else 'Live initial fixture'
                 self.respond({'health': 'connected', 'projects': [{'name': 'Fixture', 'sessions': [
@@ -731,6 +735,29 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--sidebar-limits-only' in sys.argv:
+                reset('sidebar-limits')
+                saved = root / 'sidebar-limits-state/ThreadDeckRunePrototype'
+                saved.mkdir(parents=True)
+                (saved / 'preferences.json').write_text(json.dumps({'mode': 'dark', 'dark': 'original', 'filter': 'all', 'vim': False}))
+                pins = [str(int(A) + i) for i in range(10)]
+                (saved / 'pins.json').write_text(json.dumps(pins))
+                (saved / 'later.json').write_text(json.dumps([str(int(A) + 49)]))
+                def row_keys(nodes):
+                    return {n['key'] for n in nodes if n.get('key', '').startswith('thread-row-')}
+                nodes, _ = capture('sidebar-limits-all', [], 2.5, state_name='sidebar-limits-state')
+                assert len(row_keys(nodes)) == 30, row_keys(nodes)
+                nodes, _ = capture('sidebar-limits-warning', [tap(.6, 'thread-0'), tap(1.2, 'pin-session')], 2.5, state_name='sidebar-limits-state')
+                assert any(n.get('key') == 'pin-limit-dialog' for n in nodes)
+                assert any(n.get('key') == 'dismiss-pin-limit' and n.get('focused') for n in nodes)
+                assert json.loads((saved / 'pins.json').read_text()) == pins
+                shutil.copy2(root / 'sidebar-limits-warning/screen.png', '/tmp/opencode/rune-pin-limit.png')
+                nodes, _ = capture('sidebar-limits-active', [tap(.6, 'thread-0'), tap(1.1, 'filter-Active')], 2.5, state_name='sidebar-limits-state')
+                assert 'thread-row-0' not in row_keys(nodes), 'Later must exclude even the selected working thread'
+                assert len(row_keys(nodes)) == 10, row_keys(nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: 30 All rows from a 50-session inventory; 10-pin warning preserves saved pins; Later excludes a selected working thread from Active; no prompt/upload mutations.')
+                return
             if '--empty-only' in sys.argv:
                 reset('project-create')
                 create = [tap(.6, 'new-conversation'), tap(.9, f'create-in-{PROJECT}')]

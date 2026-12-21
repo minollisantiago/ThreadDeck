@@ -107,7 +107,7 @@ pub fn view(s: &State) -> El {
             let session = session.clone(); header = header.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
         }
         let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
-        header = header.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", |s, _| crate::pins::toggle(s))
+        header = header.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", crate::pins::toggle)
             .checked(pinned).fill(if pinned { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }));
         header = header.child(action(s, "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, tx| {
             s.navigation.open = !s.navigation.open;

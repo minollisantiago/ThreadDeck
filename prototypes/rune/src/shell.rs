@@ -64,7 +64,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
-    if s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
+    if s.pins.limit_open || s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
     if crate::attachments::is_document_preview(s){return crate::attachment_preview::input_key(s,event,tx);}
     if finder::shortcuts(s,event,tx){return true;}
     // The full-width search owns keyboard routing while it covers the document.
@@ -123,7 +123,7 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     finder::input_key(s, event, tx)
 }
 pub fn rail(s: &State, viewport: (f32, f32)) -> El { crate::workspace_rail::view(s, viewport) }
-fn unread(s: &State, session: &crate::client::Session) -> bool {
+pub(crate) fn unread(s: &State, session: &crate::client::Session) -> bool {
     crate::catch_up::unread(s, session)
 }
 fn status(s: &State, label: &str, state: &str) -> El {
@@ -157,7 +157,8 @@ pub(crate) fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, outlin
         .child(icon(s, name, 16.0, if outlined { t.text } else { t.muted })).on_press(callback)
 }
 fn toggle_groups(s: &mut State) {
-    let names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| visible(s, session))).map(|p| p.name.clone()).collect();
+    let selection=crate::thread_limits::Selection::new(s);
+    let names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| selection.visible(s, session))).map(|p| p.name.clone()).collect();
     let expand = !names.is_empty() && names.iter().all(|name| s.preferences.collapsed.contains(name));
     for name in names { if expand { s.preferences.collapsed.remove(&name); } else { s.preferences.collapsed.insert(name); } }
     s.save_preferences();
@@ -197,7 +198,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .label(format!("{} {}", if pinned { "Unpin" } else { "Pin" }, session.title)).checked(pinned).help(if pinned { "Unpin from Active" } else { "Keep this thread in Active" })
         .focusable(true).size(22.0, 24.0).center().radius(5.0).hover_fill(t.row).focus_ring(2.0, 1.0, t.ink)
         .group_opacity(if pinned { 1.0 } else { 0.0 }, 1.0).child(icon(s, "Pin", 13.0, if pinned { t.ink } else { t.subtle }))
-        .on_press(move |s: &mut State| { if let Some(id) = &pin_id { crate::pins::toggle_for(s, id); } }));
+        .on_press(move |s: &mut State,tx:&mut Tx| { if let Some(id) = &pin_id { crate::pins::toggle_for(s, id,tx); } }));
     if let (Some(guild), Some(thread)) = (&session.guild_id, &session.thread_id) {
         if crate::identity::valid_id(guild) && crate::identity::valid_id(thread) {
             let url = format!("https://discord.com/channels/{guild}/{thread}");
@@ -234,9 +235,10 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();
+    let selection=crate::thread_limits::Selection::new(s);
     let working = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| x.agent_count > 0).count();
     let attention = s.projects.iter().flat_map(|p| &p.sessions).filter(|x| ["input", "permission", "error"].contains(&x.status.as_str()) || unread(s, x)).count();
-    let active_projects = s.projects.iter().filter(|p| p.sessions.iter().any(|x| x.status != "idle" || unread(s, x) || x.thread_id == s.thread || x.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)))).count();
+    let active_projects = s.projects.iter().filter(|p| p.sessions.iter().any(|x|selection.active(s,x))).count();
     let mut list = col().key("thread-projects").w_full().gap(12.0).pb(16.0); let mut flat = 0; let mut shown = 0; let mut group_count = 0;
     {
         let groups: Vec<(String, Vec<(usize, usize, usize)>)> = if s.preferences.state_groups {
@@ -245,14 +247,14 @@ pub fn browser(s: &State) -> El {
                     .enumerate().filter_map(|(f, (p, i))| {
                         let session = &s.projects[p].sessions[i];
                         let group = if session.status == "working" { "Working" } else if session.status != "idle" || unread(s, session) { "Attention" } else { "Idle" };
-                        (group == label && visible(s, session)).then_some((p, i, f))
+                        (group == label && selection.visible(s, session)).then_some((p, i, f))
                     }).collect();
                 (label.into(), rows)
             }).collect()
         } else {
             s.projects.iter().enumerate().map(|(p, project)| {
                 let rows = project.sessions.iter().enumerate().filter_map(|(i, session)| {
-                    let f = flat; flat += 1; visible(s, session).then_some((p, i, f))
+                    let f = flat; flat += 1; selection.visible(s, session).then_some((p, i, f))
                 }).collect(); (project.name.clone(), rows)
             }).collect()
         };
@@ -321,7 +323,7 @@ pub fn browser(s: &State) -> El {
         tabs = tabs.child(filter_tab(s, filter, label));
     }
     let caption = if s.preferences.state_groups { "STATES" } else { "PROJECTS" };
-    let project_names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| visible(s, session))).map(|p| &p.name).collect();
+    let project_names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| selection.visible(s, session))).map(|p| &p.name).collect();
     let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
     let has_unread = s.projects.iter().flat_map(|p| &p.sessions).any(|session| unread(s, session));
     col().key("thread-sidebar").role("navigation").label("Conversations").w(430.0).h_full().px(17.0).pt(23.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
@@ -343,17 +345,6 @@ pub fn browser(s: &State) -> El {
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(if let Some(error) = &s.manual_unread.borrow().error { text(error).key("manual-unread-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
-}
-fn visible(s: &State, session: &crate::client::Session) -> bool {
-    session.thread_id.is_some() && match s.preferences.filter {
-        Filter::All => true,
-        Filter::Later => session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)),
-        Filter::Active => session.status != "idle" || unread(s, session) || s.thread == session.thread_id || session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id)),
-        Filter::Attention => ["input", "permission", "error"].contains(&session.status.as_str()) || unread(s, session),
-        Filter::Working => session.status == "working",
-        Filter::Recent => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok_and(|now|
-            now.as_millis().saturating_sub(session.updated_at as u128) < 24 * 60 * 60 * 1000),
-    }
 }
 pub(crate) fn avatar(s: &State, size: f32) -> El {
     let t = s.preferences.theme(); let base = el().size(size, size).radius(size / 2.0).clip_rounded(size / 2.0).fill(appearance::mix(t.accent, t.surface, 0.22)).center();

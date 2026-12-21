@@ -24,6 +24,7 @@ mod session_controls;
 mod model_picker;
 mod command_picker;
 mod pins;
+mod thread_limits;
 mod project_browser;
 mod rename;
 mod startup;
