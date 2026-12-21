@@ -68,7 +68,8 @@ for (const width of [390, 1280]) test(`pin warning and deferred Active sessions 
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('threaddeck:pinned-threads')!).length)).toBe(10)
   await page.getByRole('button', { name: 'Active sessions', exact: true }).click()
   // Later wins even over both pinned and unread membership.
-  await page.locator('[data-session-id="session-10"]').click({ button: 'right' })
+  await page.locator('[data-session-id="session-10"]').scrollIntoViewIfNeeded()
+  await page.locator('[data-session-id="session-10"]').press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Save for later', exact: true }).click()
   await expect(page.locator('[data-session-id="session-10"]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Group threads', exact: true }).click()
@@ -77,8 +78,52 @@ for (const width of [390, 1280]) test(`pin warning and deferred Active sessions 
   await page.getByRole('button', { name: 'Later', exact: true }).click()
   await expect(page.locator('[data-session-id]')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Unpin Thread 10', exact: true })).toBeVisible()
-  await page.locator('[data-session-id="session-10"]').click({ button: 'right' })
+  await page.locator('[data-session-id="session-10"]').press('Shift+F10')
   await page.getByRole('menuitem', { name: 'Remove from Later', exact: true }).click()
   await page.getByRole('button', { name: 'Active sessions', exact: true }).click()
   await expect(page.locator('[data-session-id="session-10"]')).toHaveCount(1)
+})
+
+for (const width of [390, 1280]) test(`pin budgets are independent per project at ${width}px`, async ({ page }) => {
+  const now = Date.now()
+  const projects: Snapshot['projects'] = ['alpha', 'beta'].map((id, p) => ({ id, name: id, directory: `/${id}`, sessions: Array.from({ length: 12 }, (_, i) => ({
+    id: `${id}-${i}`, title: `${id} thread ${i}`, projectId: id, threadId: String(100000000000000001n + BigInt(p * 100 + i)), guildId: null,
+    status: 'idle', agentCount: 0, updatedAt: now - i,
+  })) }))
+  const snapshot: Snapshot = { health: 'connected', checkedAt: now, lastSuccessAt: now, attentionAvailable: true, inventoryLimited: false, message: null, projects }
+  const keys = projects.flatMap((project, p) => project.sessions.slice(0, p === 0 ? 10 : 9).map(s => `${s.projectId}:${s.threadId}`))
+  await page.addInitScript(saved => {
+    if (!localStorage.getItem('threaddeck:pinned-threads')) localStorage.setItem('threaddeck:pinned-threads', JSON.stringify(saved))
+  }, keys)
+  await page.route('**/api/snapshot', route => route.fulfill({ json: snapshot }))
+  await page.setViewportSize({ width, height: 900 })
+  await page.goto('/')
+  await expect(page.locator('[data-session-id]')).toHaveCount(19)
+  await page.getByRole('button', { name: 'All sessions', exact: true }).click()
+  // Ten alpha pins must not prevent beta's tenth pin, including via the menu.
+  await page.locator('[data-session-id="beta-9"]').scrollIntoViewIfNeeded()
+  await page.locator('[data-session-id="beta-9"]').press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Pin to Active', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Unpin beta thread 9', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Pin alpha thread 10', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Pin limit reached' })).toContainText('10 sessions per project/channel')
+  await page.getByRole('button', { name: 'Got it', exact: true }).click()
+  // Releasing alpha's slot must not release a slot in beta.
+  await page.getByRole('button', { name: 'Unpin alpha thread 0', exact: true }).click()
+  await page.getByRole('button', { name: 'Pin beta thread 10', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Pin limit reached' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Pin alpha thread 10', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Active sessions', exact: true }).click()
+  await expect(page.locator('[data-session-id]')).toHaveCount(20)
+  await expect(page.locator('[data-session-id="alpha-10"]')).toHaveCount(1)
+  await expect(page.locator('[data-session-id="beta-10"]')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Group threads', exact: true }).click()
+  await page.getByRole('menuitemradio', { name: 'By state', exact: true }).click()
+  await expect(page.locator('[data-session-id]')).toHaveCount(20)
+  await page.reload()
+  await expect(page.locator('[data-session-id]')).toHaveCount(20)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('threaddeck:pinned-threads')!).length)).toBe(20)
 })

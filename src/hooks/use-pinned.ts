@@ -15,12 +15,13 @@ function load(): string[] {
 export const PinnedSessions = createContext<{ pinned: ReadonlySet<string>; togglePin: (session: Session) => void } | null>(null)
 
 type PinState = { keys: string[]; pinLimitReached: boolean }
-type PinAction = { type: 'toggle'; key: string } | { type: 'sync'; keys: string[] } | { type: 'dismiss' }
+type PinAction = { type: 'toggle'; key: string; projectId: string } | { type: 'sync'; keys: string[] } | { type: 'dismiss' }
 function reducePins(state: PinState, action: PinAction): PinState {
   if (action.type === 'dismiss') return { ...state, pinLimitReached: false }
   if (action.type === 'sync') return JSON.stringify(state.keys) === JSON.stringify(action.keys) ? state : { ...state, keys: action.keys }
   if (state.keys.includes(action.key)) return { ...state, keys: state.keys.filter(item => item !== action.key) }
-  if (state.keys.length >= pinnedThreadLimit) return { ...state, pinLimitReached: true }
+  const projectPins = state.keys.filter(item => item.startsWith(`${action.projectId}:`)).length
+  if (projectPins >= pinnedThreadLimit) return { ...state, pinLimitReached: true }
   return { ...state, keys: [...state.keys, action.key] }
 }
 
@@ -33,7 +34,7 @@ export function usePinned(projects: Project[]) {
     return () => { window.removeEventListener(eventName, sync); window.removeEventListener('storage', storage) }
   }, [])
   const togglePin = useCallback((session: Session) => {
-    dispatch({ type: 'toggle', key: key(session) })
+    dispatch({ type: 'toggle', key: key(session), projectId: session.projectId })
   }, [])
   const dismissPinLimit = useCallback(() => dispatch({ type: 'dismiss' }), [])
   useEffect(() => {

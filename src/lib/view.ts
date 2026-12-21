@@ -24,11 +24,11 @@ export function stateGroups(projects: Project[], verified: boolean, unread: Read
 export function visibleProjects(projects: Project[], query: string, filter: Filter, now: number, verified: boolean, unread: ReadonlySet<string> = new Set(), pinned: ReadonlySet<string> = new Set(), selectedSession?: string | null, later: ReadonlySet<string> = new Set()) {
   const search = query.trim().toLocaleLowerCase()
   // Older saved preferences may exceed the new pin limit. Preserve their flags,
-  // but only the newest ten non-deferred pins can keep idle rows in Active.
-  const activePins = filter === 'active' ? new Set(projects.flatMap(project => project.sessions)
+  // but only each project's newest ten non-deferred pins keep idle rows in Active.
+  const activePins = filter === 'active' ? new Set(projects.flatMap(project => project.sessions
     .filter(session => pinned.has(session.id) && !later.has(session.id))
     .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
-    .slice(0, pinnedThreadLimit).map(session => session.id)) : pinned
+    .slice(0, pinnedThreadLimit).map(session => session.id))) : pinned
   return projects.map(project => ({ ...project, sessions: project.sessions.filter(session => {
     const matches = !search || `${project.name} ${session.title}`.toLocaleLowerCase().includes(search)
     if (!matches) return false

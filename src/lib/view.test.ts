@@ -114,14 +114,14 @@ it.each([true, false])('excludes Later from Active even when pinned, unread, wor
   expect(visibleProjects(projects, '', 'all', 100, verified, unread, pinned, 'a', later)).toHaveLength(2)
 })
 
-it('limits legacy pin-only Active inclusion to ten globally, using recency before search/grouping', () => {
-  const mixed = projects.map((p, index) => ({ ...p, sessions: Array.from({ length: 8 }, (_, i) => ({ ...p.sessions[0], id: `${p.id}-${i}`, status: 'idle' as const, agentCount: 0, updatedAt: index * 8 + i })) }))
+it('limits legacy pin-only Active inclusion to ten per project, using recency before search/grouping', () => {
+  const mixed = projects.map((p, index) => ({ ...p, sessions: Array.from({ length: 12 }, (_, i) => ({ ...p.sessions[0], id: `${p.id}-${i}`, status: 'idle' as const, agentCount: 0, updatedAt: index * 12 + i })) }))
   const pinned = new Set(mixed.flatMap(p => p.sessions.map(s => s.id)))
-  const later = new Set(['two-7'])
+  const later = new Set(['two-11'])
   const shown = visibleProjects(mixed, '', 'active', 100, true, new Set(), pinned, null, later)
-  expect(shown.flatMap(p => p.sessions)).toHaveLength(10)
-  expect(new Set(shown.flatMap(p => p.sessions.map(s => s.id)))).toEqual(new Set(['one-5', 'one-6', 'one-7', ...mixed[1].sessions.slice(0, 7).map(s => s.id)]))
-  expect(stateGroups(shown, true, new Set(), pinned).flatMap(group => group.threads)).toHaveLength(10)
-  expect(visibleProjects(mixed, 'Fix layout', 'active', 100, true, new Set(), pinned, null, later)[0].sessions).toHaveLength(3)
-  expect(pinned.size).toBe(16)
+  expect(shown.map(p => p.sessions.length)).toEqual([10, 10])
+  expect(new Set(shown.flatMap(p => p.sessions.map(s => s.id)))).toEqual(new Set([...mixed[0].sessions.slice(2), ...mixed[1].sessions.slice(1, 11)].map(s => s.id)))
+  expect(stateGroups(shown, true, new Set(), pinned).flatMap(group => group.threads)).toHaveLength(20)
+  expect(visibleProjects(mixed, 'Fix layout', 'active', 100, true, new Set(), pinned, null, later)[0].sessions).toHaveLength(10)
+  expect(pinned.size).toBe(24)
 })

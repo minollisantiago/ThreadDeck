@@ -24,6 +24,8 @@ it('warns on the eleventh pin, focuses the dialog, restores the trigger and perm
   trigger.focus(); fireEvent.click(trigger)
   const dialog = screen.getByRole('dialog', { name: 'Pin limit reached' })
   expect(dialog.getAttribute('aria-describedby')).toBeTruthy()
+  expect(dialog.textContent).toContain('10 sessions per project/channel')
+  expect(dialog.textContent).toContain('Unpin a session in this project')
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Got it' }))
   fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
   expect(document.activeElement).toBe(trigger)

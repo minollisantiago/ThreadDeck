@@ -17,7 +17,7 @@ export function PinLimitDialog({ close }: { close: () => void }) {
     if (event.key === 'Tab') { event.preventDefault(); button.current?.focus() }
   }}>
     <h2 id={titleId}>Pin limit reached</h2>
-    <p id={descriptionId}>You can pin up to {pinnedThreadLimit} sessions across all projects. Unpin a session before pinning another. You can still find any session in search.</p>
+    <p id={descriptionId}>You can pin up to {pinnedThreadLimit} sessions per project/channel. Unpin a session in this project before pinning another here. You can still pin sessions in other projects or find any session in search.</p>
     <div className="pin-limit-actions"><Button ref={button} onClick={close}>Got it</Button></div>
   </dialog>, document.body)
 }
