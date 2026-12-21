@@ -104,6 +104,18 @@ def component_messages():
     return messages
 
 
+def gallery_messages():
+    value = transcript_messages()[1]
+    value['content'] = ''
+    value['components'] = []
+    for ident, name in ((IMAGE, 'hover.png'), (FILE, 'hold.png')):
+        value['components'] += [{'type': 10, 'content': name}, {'type': 12, 'items': [{'media': {
+            'id': '100000000000000999', 'attachment_id': ident,
+            'url': f'https://cdn.discordapp.com/attachments/{A}/{ident}/{name}?ex=fixture',
+            'content_type': 'image/png', 'width': 320, 'height': 120}}]}]
+    return [value]
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -304,6 +316,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif '/attachments/' in path.path:
             state['previews'] += 1
             state['preview_files'].append(path.path.rsplit('/', 1)[-1])
+            if state['mode'] == 'component-gallery':
+                import struct
+                import zlib
+                def chunk(kind, data):
+                    return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data))
+                color = (70, 170, 140) if path.path.endswith(IMAGE) else (120, 110, 200)
+                pixels = b''.join(b'\0' + bytes(color) * 320 for _ in range(120))
+                png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 320, 120, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
+                self.respond(png, binary=True)
+                return
             if state['mode'].startswith(('playback-', 'forward-')) and path.path.endswith(FILE):
                 if state['mode'] in ('playback-error', 'forward-error'):
                     self.respond({'error': 'Synthetic audio outage'}, 503)
@@ -342,6 +364,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
             state.setdefault('histories', []).append(path.path)
+            if state['mode'] == 'component-gallery':
+                self.respond({'messages': gallery_messages(), 'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             if state['mode'].startswith('resume-'):
                 if f'/{B}/' in path.path:
                     state['resume_left'] = True
@@ -706,6 +731,20 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--gallery-only' in sys.argv:
+                reset('component-gallery')
+                nodes, _ = capture('component-gallery', [tap(.6, 'thread-0')], 4)
+                for ident in (IMAGE, FILE):
+                    assert any(n.get('key') == f'inline-image-{ident}' for n in nodes), ident
+                    assert state['preview_files'].count(ident) == 1, state['preview_files']
+                assert not any('Media unavailable in this client' in n.get('text', '') for n in nodes)
+                shutil.copy2(root / 'component-gallery/screen.png', '/tmp/opencode/rune-component-gallery.png')
+                nodes, _ = capture('component-gallery-enlarge', [tap(.6, 'thread-0'), tap(1.8, f'preview-{IMAGE}')], 4)
+                assert any(n.get('key') == 'preview-image' and 'rect' in n for n in nodes)
+                assert any(n.get('text') == 'hover.png' for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: component-only hover.png and hold.png decode inline through protected attachment routes; image lightbox opens; no unavailable placeholders, prompts or uploads.')
+                return
             if '--text-preview-only' in sys.argv:
                 reset('preview-source')
                 nodes, _ = capture('text-preview-source', [tap(.6, 'thread-0'), tap(1.1, f'preview-{FILE}'), tap(1.8, 'copy-preview')], 3)

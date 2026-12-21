@@ -129,6 +129,7 @@ pub fn get(port: u16, path: &str) -> Result<Value, String> {
 
 fn message(value: &Value) -> Result<Message, String> {
     let attachments: Vec<Attachment> = serde_json::from_value(value.get("attachments").cloned().unwrap_or_else(|| serde_json::json!([]))).map_err(|e| e.to_string())?;
+    let attachments = crate::published_attachments::normalize(value, attachments);
     let rich = crate::rich_content::parse(value, &attachments);
     Ok(Message {
         id: value.get("id").and_then(Value::as_str).ok_or("Message has no ID")?.into(),
@@ -141,6 +142,24 @@ fn message(value: &Value) -> Result<Message, String> {
         bot: value.pointer("/author/bot").and_then(Value::as_bool).unwrap_or(false),
         attachments, rich,
     })
+}
+
+#[cfg(test)] mod attachment_tests {
+    use super::*;
+    use serde_json::json;
+    const THREAD:&str="1582494155823910944";
+    const HOVER:&str="1583342754279334008";
+    const HOLD:&str="1583342754682110164";
+    fn resource(id:&str,name:&str)->Value{json!({"id":"999999999999999999","attachment_id":id,"url":format!("https://cdn.discordapp.com/attachments/{THREAD}/{id}/{name}?ex=fixture"),"content_type":"image/png","width":1440,"height":940})}
+    fn fixture()->Value{json!({"id":"1583342754942025788","attachments":[],"components":[{"type":10,"content":"1. hover.png"},{"type":12,"items":[{"media":resource(HOVER,"hover.png")}]},{"type":10,"content":"2. hold.png"},{"type":12,"items":[{"media":resource(HOLD,"hold.png")}]}]})}
+    #[test] fn component_only_screenshots_become_real_files_not_unavailable_placeholders(){
+        let parsed=message(&fixture()).unwrap();
+        assert_eq!(parsed.attachments.iter().map(|f|f.filename.as_str()).collect::<Vec<_>>(),["hover.png","hold.png"]);
+        for(index,id)in[(1,HOVER),(3,HOLD)]{
+            let crate::rich_content::Node::Group(nodes)=&parsed.rich.nodes[index]else{panic!("Expected media gallery");};
+            assert!(matches!(&nodes[0],crate::rich_content::Node::File(file) if file==id),"Screenshot must use the protected attachment renderer");
+        }
+    }
 }
 
 pub fn fetch_update(port: u16, thread: &str, cursor: &str) -> Result<Update, String> {

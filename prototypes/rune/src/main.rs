@@ -3,6 +3,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod client;
+mod published_attachments;
 mod attachments;
 mod html_preview;
 mod html_policy;
