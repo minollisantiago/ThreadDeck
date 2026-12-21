@@ -2,7 +2,7 @@
 use crate::{State, appearance::{self, Dark, Light, Mode, Palette}, shell::{self, Popup}};
 use rune::{Align, Anim, Curve, Easing, El, Icon, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 
-fn glyph(name:&str,size:f32,color:rune::Color)->El {
+pub(crate) fn glyph(name:&str,size:f32,color:rune::Color)->El {
     macro_rules! icon {($name:literal)=>{&Icon{name:concat!("interface-",$name),view:24.0,body:include_str!(concat!("../assets/interface/",$name,".svg"))}};}
     let icon:&'static Icon=match name {"Settings"=>icon!("Settings"),"X"=>icon!("X"),"Github"=>icon!("Github"),_=>icon!("Keyboard")};
     rune::icon(icon,size).color(color).a11y_hidden()
@@ -78,7 +78,7 @@ pub fn view(s:&State,viewport:(f32,f32))->El {
     if let Some(error)=&desktop.error {notifications=notifications.child(text(error.clone()).key("interface-notification-error").role("alert").font(TextStyle::new(11.0,400.0).lh(18.7)).color(t.danger).w_full().wrap());}
     let links=row().key("interface-links").w_full().pt(15.0).gap(6.0).border_sides([1.0,0.0,0.0,0.0],t.rule)
         .child(link(s,"interface-github","GitHub","Github",69.0,|s,tx|{if let Err(error)=tx.open_url_redacted("https://github.com/minollisantiago/ThreadDeck"){s.shell.error=Some(error.to_string());}}))
-        .child(link(s,"shortcuts-open","Keyboard shortcuts","Keyboard",148.0,|s,tx|{s.shell.popup=Some(Popup::Shortcuts);tx.focus("popup-close",true);}));
+        .child(link(s,"shortcuts-open","Keyboard shortcuts","Keyboard",148.0,crate::keyboard_reference::open));
     let mut body=col().key("interface-body").w_full().px(18.0).pb(18.0).child(interface).child(el().h(20.0)).child(notifications).child(el().h(18.0)).child(links);
     if let Some(error)=&s.shell.error {body=body.child(text(error.clone()).role("alert").font(TextStyle::new(11.0,400.0)).color(t.danger).w_full().wrap());}
     col().key("dock-popup").role("dialog").label("Interface & notifications").w(380.0_f32.min(viewport.0-24.0)).max_h(max_height).padding(1.0).fill(t.surface).border(1.0,appearance::mix(t.muted,t.surface,0.25)).radius(15.0)
@@ -133,7 +133,16 @@ mod tests {
         assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("settings-trigger")&&e.focused));
         click(&mut rt,"settings-trigger");rt.key(rune::Key::Escape.into());rt.frame(0.0);assert!(rt.state.shell.popup.is_none());
     }
-    #[test] fn keyboard_shortcuts_handoff_uses_existing_dialog(){let mut rt=runtime(false);click(&mut rt,"shortcuts-open");assert!(rt.state.shell.popup==Some(Popup::Shortcuts));assert!(rt.find("interface-heading").is_none());}
+    #[test] fn keyboard_reference_traps_focus_and_dismisses_from_the_backdrop(){
+        let mut rt=runtime(false);click(&mut rt,"shortcuts-open");
+        assert!(rt.state.shell.popup==Some(Popup::Shortcuts));assert!(rt.find("interface-heading").is_none());
+        click(&mut rt,"reference-commands");assert!(rt.find("reference-filter").is_none());
+        for _ in 0..6 {rt.key(rune::Key::Tab.into());rt.frame(0.0);
+            assert!(rt.elements().iter().any(|e|e.focused && e.path.contains("keyboard-reference")));}
+        rt.pointer_down(50.0,50.0);rt.pointer_up(50.0,50.0);rt.frame(0.0);
+        assert!(rt.state.shell.popup.is_none());
+        assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("settings-trigger")&&e.focused));
+    }
     #[test] fn native_tools_are_preserved_in_the_profile_menu(){let mut rt=runtime(false);click(&mut rt,"popup-close");click(&mut rt,"profile-trigger");assert!(rt.find("diagnostics-toggle").is_none());click(&mut rt,"profile-native-toggle");assert!(rt.find("diagnostics-toggle").is_some());assert!(rt.find("replay-mode").is_some());}
     #[test] fn open_popup_traps_tab_navigation_and_guards_hidden_actions(){
         let mut rt=runtime(false);

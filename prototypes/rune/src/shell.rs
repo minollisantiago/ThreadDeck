@@ -370,20 +370,12 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
         }
         return menu;
     }
-    let (title, trigger) = match popup { Popup::Interface => ("Interface & preferences", "settings-trigger"), Popup::Profile => ("Profile and preferences", "profile-trigger"), Popup::Threads => ("Thread list options", "thread-options"), Popup::Shortcuts => ("Keyboard shortcuts", "settings-trigger"), Popup::Desktop => ("Desktop notifications", "settings-trigger"), Popup::Storage => ("Upload storage", "settings-trigger") };
-    let mut body = col().w_full().gap(12.0).padding(18.0);
-    match popup {
-        Popup::Interface => unreachable!("interface uses the measured production popover"),
-        Popup::Profile => unreachable!("profile uses its source-matched popover"),
-        Popup::Threads => unreachable!("grouping uses its compact anchored menu"),
-        Popup::Desktop => { body = body.child(crate::desktop::settings(s)); }
-        Popup::Storage => { body = body.child(crate::upload_storage::view(s)); }
-        Popup::Shortcuts => {
-            for (key, description) in [("Ctrl+K", "Find a session; press again to toggle title / message history"), ("Ctrl+Tab", "Open the fuzzy session finder"), ("Space, Space", "Find a session outside text fields and controls"), ("Ctrl+Shift+K", "Search published history directly"), ("↑ / ↓ · Enter", "Choose / open search result"), ("Escape", "Close menu / clear search"), ("Enter", "Newline in message draft"), ("Ctrl+Enter", "Send message"), ("Ctrl+Shift+Enter", "Queue message")] {
-                body = body.child(row().w_full().gap(14.0).child(text(key).font(font(11.0)).color(t.ink).w(145.0)).child(text(description).font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).wrap()));
-            }
-        }
-    }
+    let (title, trigger, content) = match popup {
+        Popup::Desktop => ("Desktop notifications", "settings-trigger", crate::desktop::settings(s)),
+        Popup::Storage => ("Upload storage", "settings-trigger", crate::upload_storage::view(s)),
+        _ => return el(), // The keyboard reference mounts over the full window.
+    };
+    let mut body = col().w_full().gap(12.0).padding(18.0).child(content);
     if let Some(error) = &s.shell.error { body = body.child(text(error.clone()).role("alert").font(font(10.0)).color(t.danger).w_full().wrap()); }
     col().key("dock-popup").role("dialog").label(title).w(if popup == Popup::Profile { 360.0 } else { 380.0 }).max_h(610.0).fill(t.surface).border(1.0, appearance::mix(t.muted, t.surface, 0.25)).radius(15.0)
         .anchored_fit(trigger, if popup == Popup::Threads { Side::Bottom } else { Side::Right }, Align::End, 12.0)

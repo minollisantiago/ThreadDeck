@@ -71,6 +71,7 @@ mod dialogs;
 mod attachment_preview;
 mod accent_card;
 mod interface_popup;
+mod keyboard_reference;
 mod moonlight;
 mod composer_chrome;
 mod composer;
@@ -129,6 +130,7 @@ struct State {
     inline_audio: inline_audio::Audio,
     local_preview: Option<local_preview::Host>,
     profile_popup: profile_popup::ProfilePopup,
+    keyboard_reference: keyboard_reference::Reference,
     thumbnails: attachments::Thumbnails,
     downloads: attachments::Downloads,
     navigation: navigation::Navigation,
@@ -485,6 +487,7 @@ fn initial() -> State {
         inline_audio: Default::default(),
         local_preview: None,
         profile_popup: Default::default(),
+        keyboard_reference: Default::default(),
         thumbnails: attachments::Thumbnails::new(),
         downloads: attachments::Downloads::new(),
         seen: catch_up.initial_read.clone(), inventory_busy: false,

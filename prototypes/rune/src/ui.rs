@@ -23,6 +23,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
         .child(crate::schedule_editor::modal(s,viewport)).child(crate::proposal_actions::modal(s,viewport)).child(crate::proposal_launch::modal(s,viewport))
         .child(crate::attachment_preview::permission(s))
+        .child(crate::keyboard_reference::view(s, viewport))
         .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el)).child(crate::pins::modal(s))
 }
 fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {

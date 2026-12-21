@@ -23,7 +23,7 @@ pub fn parse(value: &str, entries: &[Entry]) -> Option<(Entry, String)> {
         (rest.is_empty() || rest.starts_with([' ', '\n'])).then(|| (entry.clone(), rest.trim_start().to_owned(), prefix.len())) })
         .max_by_key(|(_, _, len)| *len).map(|(entry, args, _)| (entry, args))
 }
-fn refresh(s: &mut State) {
+pub(crate) fn refresh(s: &mut State) {
     let Some(thread) = s.draft_key().cloned() else { return; }; if !catalog_supported(s) || s.commands.loading { return; }
     let path = if let Some(id) = thread.strip_prefix("project:") { format!("/api/chat/projects/{id}/catalog") } else { format!("/api/chat/threads/{thread}/catalog") };
     s.commands.loading = true; s.commands.error = None;
@@ -79,9 +79,14 @@ pub fn inline_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     tx.scroll_into_view(format!("command-option-{}", hits[s.commands.selected])); true
 }
 pub fn active_option(s: &State) -> String { matches(s).get(s.commands.selected).map_or(String::new(), |i| format!("command-option-{i}")) }
+pub(crate) fn available(s: &State, entry: &Entry) -> bool {
+    entry.kind != "control" || s.thread.is_some() && if entry.name == "rename" {
+        crate::rename::available(s)
+    } else { s.controls.supports("model-controls") }
+}
 fn matches(s: &State) -> Vec<usize> {
     let needle = s.commands.query.text.trim_start_matches('/').to_lowercase();
-    let mut matches: Vec<_> = s.commands.entries.iter().enumerate().filter(|(_, e)| e.kind != "control" || s.thread.is_some() && if e.name == "rename" { crate::rename::available(s) } else { s.controls.supports("model-controls") })
+    let mut matches: Vec<_> = s.commands.entries.iter().enumerate().filter(|(_, e)| available(s,e))
         .filter_map(|(i, e)| { let name = spelling(e, &s.commands.entries).to_lowercase(); let description = e.description.as_deref().unwrap_or("").to_lowercase();
             if name.trim_start_matches('/').starts_with(&needle) { Some((i, 0)) } else if name.contains(&needle) { Some((i, 1)) } else if description.contains(&needle) { Some((i, 2)) }
             else { let mut letters = needle.chars().peekable(); for c in name.chars() { if letters.peek() == Some(&c) { letters.next(); } } letters.peek().is_none().then_some((i, 3)) } }).collect();
@@ -95,7 +100,11 @@ fn choose(s: &mut State, i: usize, tx: &mut Tx) {
         s.composer.drafts.entry(thread.clone()).or_default().text = TextEdit::new(format!("{prefix}{args}")); s.commands.open = false; s.commands.inline = false; tx.focus(format!("composer-{thread}"), true);
     }
 }
-fn catalog_supported(s: &State) -> bool { s.controls.supports(if s.project_draft.is_some() { "project-catalog" } else { "catalog" }) }
+pub(crate) fn catalog_supported(s: &State) -> bool { s.controls.supports(if s.project_draft.is_some() { "project-catalog" } else { "catalog" }) }
+pub(crate) fn category(entry: &Entry) -> &'static str {
+    if entry.kind=="control" {"Session control"} else if entry.kind=="skill" {"Skill"}
+    else if entry.name.contains(':') {"MCP prompt"} else {"Command"}
+}
 pub fn modal(s: &State) -> El {
     if !s.commands.open { return el(); } let t = s.preferences.theme(); let mut options = col().key("command-options").role("listbox").label("Available commands and skills").w_full().max_h(330.0).min_h(0.0).scroll(ScrollSpec::default()).gap(4.0);
     if let Some(error) = &s.commands.error { options = options.child(text(error.clone()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()).child(controls::button(s, "command-retry", "Retry catalog", |s, _| refresh(s))); }
@@ -103,7 +112,7 @@ pub fn modal(s: &State) -> El {
     else { let hits = matches(s); if hits.is_empty() { options = options.child(text("No matching commands or skills.").font(TextStyle::new(11.0, 400.0)).color(t.subtle)); }
         for (position, i) in hits.into_iter().take(100).enumerate() { let entry = &s.commands.entries[i]; let label = spelling(entry, &s.commands.entries);
             if s.commands.inline {
-                let category=if entry.kind=="control"{"Session control"}else if entry.kind=="skill"{"Skill"}else if entry.name.contains(':'){"MCP prompt"}else{"Command"};
+                let category=category(entry);
                 options=options.child(col().key(format!("command-option-{i}")).role("option").label(&label).a11y_selected(position==s.commands.selected).focusable(false).w_full().padding(9.0).gap(4.0).radius(6.0).hover_fill(t.row).fill(if position==s.commands.selected{t.row}else{t.surface}).border(if position==s.commands.selected{1.0}else{0.0},t.rule)
                     .child(row().w_full().gap(8.0).center_y().child(text(label).font(TextStyle::new(12.0,700.0).lh(18.6)).color(t.text).grow(1.0).min_w(0.0).truncate()).child(text(category).font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)))
                     .child(text(entry.description.as_deref().unwrap_or("No description provided.")).font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).w_full().truncate())

@@ -303,11 +303,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                            {'providerID': 'fixture', 'id': 'fast', 'name': 'Fast fixture', 'variants': []}]})
         elif path.path.endswith('/catalog'):
             state.setdefault('catalogs', []).append(path.path)
+            if state['mode'] == 'catalog-retry' and len(state['catalogs']) == 1:
+                return self.respond({'error': 'Synthetic catalog outage'}, 503)
             self.respond({'entries': [
                 {'kind': 'command', 'name': 'tests', 'description': 'Run project checks'},
                 {'kind': 'skill', 'name': 'review', 'description': 'Review changes'},
                 {'kind': 'command', 'name': 'models', 'description': 'A command that shadows model controls'},
-            ] if state['mode'] == 'catalog' or state['mode'].startswith('project-create') else []})
+            ] if state['mode'] in ('catalog', 'catalog-retry') or state['mode'].startswith('project-create') else []})
         elif path.path.startswith('/api/chat/operations/'):
             op_id = path.path.rsplit('/', 1)[-1]
             with lock:
@@ -754,6 +756,35 @@ exit $p.ExitCode"""
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
+        def reference_checks():
+            reset('catalog')
+            draft = 'Unsent draft'
+            keys = [tap(.6, 'thread-0'), tap(.95, f'composer-{A}'), typing(1.1, draft),
+                    tap(1.5, 'settings-trigger'), tap(1.95, 'shortcuts-open')]
+            nodes, _ = capture('reference-keys', keys, 2.6, extra_args=('--size', '1440x940'))
+            shutil.copy2(root / 'reference-keys/screen.png', '/tmp/opencode/rune-reference-keys.png')
+            rect = next(n['rect'] for n in nodes if n.get('key') == 'keyboard-reference' and 'rect' in n)
+            assert all(abs(a-b) <= 1 for a,b in zip(rect, [410,70.5,620,799])), rect
+            assert any(n.get('key') == 'popup-close' and n.get('focused') for n in nodes)
+            commands = keys + [tap(2.3, 'reference-commands')]
+            nodes, _ = capture('reference-catalog', commands, 3)
+            shutil.copy2(root / 'reference-catalog/screen.png', '/tmp/opencode/rune-reference-catalog.png')
+            assert {'/tests', '/command models', '/review-skill'} <= {n.get('text','') for n in nodes}
+            filtered = commands + [tap(2.6, 'reference-filter'), typing(2.8, 'CHANGES'),
+                                   {'t':3.1,'type':'key','name':'Enter','cmd':True,'ctrl':True}]
+            nodes, _ = capture('reference-filtered', filtered, 3.6)
+            assert any(n.get('text') == '/review-skill' for n in nodes) and not any(n.get('text') == '/tests' for n in nodes)
+            nodes, _ = capture('reference-escape', filtered + [{'t':3.4,'type':'key','name':'Escape'}], 4)
+            assert not any(n.get('key') == 'keyboard-reference' for n in nodes)
+            assert any(n.get('key') == 'settings-trigger' and n.get('focused') for n in nodes)
+            assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
+            assert not state['submits'] and not state['uploads']
+            reset('catalog-retry')
+            nodes, _ = capture('reference-retry', commands + [tap(2.8,'reference-retry')], 3.6)
+            assert state['catalogs'] == [f'/api/chat/threads/{A}/catalog'] * 2 and any(n.get('text') == '/tests' for n in nodes)
+            assert not state['submits'] and not state['uploads']
+            print('PASS: keyboard reference geometry, catalog spellings, filtering, retry and Escape preserve draft and never submit.')
+
         def storage_checks():
             storage_open = [tap(.6, 'thread-0'), tap(.95, 'composer-upload-storage')]
             reset()
@@ -803,6 +834,9 @@ exit $p.ExitCode"""
             print('PASS: failed reference acknowledgement blocks cleanup and never resends an upload or prompt.')
 
         try:
+            if '--reference-only' in sys.argv:
+                reference_checks()
+                return
             if '--storage-only' in sys.argv:
                 storage_checks()
                 return
@@ -2243,6 +2277,7 @@ exit $p.ExitCode"""
             if '--later-only' in sys.argv:
                 return
 
+            reference_checks()
             storage_checks()
 
             reset()
