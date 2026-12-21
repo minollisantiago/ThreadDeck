@@ -48,7 +48,7 @@ pub fn response_copy(s: &State, message: &Message, source: String) -> El {
 pub fn style(s: &State) -> MarkdownStyle {
     let t = s.preferences.theme();
     MarkdownStyle::neutral(s.preferences.mode == Mode::Dark).text(t.muted).muted(t.subtle).link(t.ink)
-        .body_font(TextStyle::new(14.0, 400.0).lh(25.9)).strong_color(t.text).strong_weight(600.0)
+        .body_font(if crate::responsive::small(s){TextStyle::new(13.0,400.0).lh(24.05)}else{TextStyle::new(14.0, 400.0).lh(25.9)}).strong_color(t.text).strong_weight(600.0)
         .code_block_font(TextStyle::new(12.0, 400.0).lh(22.8).mono()).code_block_text(t.text)
         // Chromium computed values from the index + conversation bundles: h1
         // retains the global 1.25 line height; h2-h4 inherit Markdown's 1.85.

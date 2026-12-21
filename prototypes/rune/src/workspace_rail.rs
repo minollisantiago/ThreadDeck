@@ -65,10 +65,10 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
         .child(button(s, "rail-threads", "MessagesSquare", "Threads", s.conversation_visible(), false, |s, tx| {
             s.moonlight = None;
             s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = false;
-            crate::catch_up::leave(s, tx); s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();
+            crate::catch_up::leave(s, tx); s.preferences.sidebar_hidden = false; s.finder.clear(); s.save_preferences();crate::responsive::reveal(s,tx);
         }))
-        .child(button(s, "rail-schedules", "CalendarDays", "Schedules", s.schedules.visible, false, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx); }))
-        .child(button(s, "rail-proposals", "Lightbulb", "Proposals", s.proposals.visible, false, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx); }));
+        .child(button(s, "rail-schedules", "CalendarDays", "Schedules", s.schedules.visible, false, |s, tx| { s.finder.clear(); crate::schedules::open(s, tx);crate::responsive::reveal(s,tx); }))
+        .child(button(s, "rail-proposals", "Lightbulb", "Proposals", s.proposals.visible, false, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx);crate::responsive::reveal(s,tx); }));
     if crate::calendar::allowed(s) {
         sections = sections.child(button(s, "rail-calendar", "CalendarRange", "Calendar", s.plugins.visible && s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }));
     }
@@ -85,8 +85,8 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
         .on_hover_change(|s: &mut State, inside, _| s.shell.rail.hovered = inside)
         .on_focus_within_change(|s: &mut State, inside, _| s.shell.rail.focused = inside)
         .child(el().key("rail-brand").role("img").label("ThreadDeck").help("ThreadDeck").help_side(Side::Right).help_delay(0.35).h(32.0).min_h(32.0).center().child(shell::icon(s, "Brand", 25.0, t.ink)))
-        .child(button(s, "sidebar-toggle", "SidebarToggle", "Toggle session sidebar", false, false, |s, _| { s.preferences.sidebar_hidden = !s.preferences.sidebar_hidden; s.save_preferences(); })
-            .help(if s.preferences.sidebar_hidden { "Open sidebar" } else { "Collapse sidebar" }).expanded(!s.preferences.sidebar_hidden).controls("thread-sidebar"))
+        .child(button(s, "sidebar-toggle", "SidebarToggle", "Toggle session sidebar", false, false, crate::responsive::toggle)
+            .help(if if crate::responsive::narrow(s){!crate::responsive::is_open(s)}else{s.preferences.sidebar_hidden} { "Open sidebar" } else { "Collapse sidebar" }).expanded(if crate::responsive::narrow(s){crate::responsive::is_open(s)}else{!s.preferences.sidebar_hidden}).controls("thread-sidebar"))
         .child(crate::catch_up::trigger(s))
         .child(sections)
         // The spacer implements margin-top:auto, not an extra rail gap.

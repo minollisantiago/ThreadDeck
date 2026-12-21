@@ -25,6 +25,7 @@ mod model_picker;
 mod command_picker;
 mod pins;
 mod thread_limits;
+mod responsive;
 mod project_browser;
 mod rename;
 mod startup;
@@ -161,6 +162,7 @@ struct State {
     startup: std::sync::Arc<startup::Startup>, startup_status: Option<startup::Status>,
     startup_loom: loading_loom::Motion,
     conversation_empty: conversation_empty::Empty,
+    responsive: responsive::Layout,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
     desktop: desktop::Shared, desktop_waker: Option<rune::Waker>, desktop_id: String, window_visible: bool,
@@ -210,6 +212,7 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    let from_drawer=responsive::is_open(s);s.responsive.drawer=false;
     s.moonlight = None;
     s.schedules.visible = false;
     s.proposals.visible = false;
@@ -218,7 +221,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     if s.thread.as_deref() == Some(id) && !s.replay_mode {
         if s.finder.active { route_history::checkpoint(s); }
         s.finder.clear();
-        catch_up::leave(s, tx); return;
+        catch_up::leave(s, tx);if from_drawer{tx.focus(format!("composer-{id}"),true);} return;
     }
     route_history::checkpoint(s);
     s.finder.clear();
@@ -260,6 +263,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     s.status = if s.demo { "Synthetic replay · no network requests" } else { "Loading published messages…" }.into();
     reading::restore(s, tx);
     s.catch_up.visible = false; s.catch_up.anchor = None;
+    if from_drawer{if let Some(id)=&s.thread{tx.focus(format!("composer-{id}"),true);}}
     request_history(s);
 }
 
@@ -505,6 +509,7 @@ fn initial() -> State {
         startup, startup_status: None,
         startup_loom: Default::default(),
         conversation_empty: Default::default(),
+        responsive: Default::default(),
         detached: false, pending_thread: None, windows: Default::default(),
         desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
     }
@@ -513,7 +518,7 @@ fn initial() -> State {
 fn application(detached: bool) -> App<State> {
     let title = "ThreadDeck · Rust client";
     let mut spec = AppSpec::new(title, (if detached { 960.0 } else { 1440.0 }, if detached { 800.0 } else { 940.0 }), initial, ui::view);
-    spec.min_size = Some((if detached { 680.0 } else { 1080.0 }, 680.0));
+    spec.min_size = Some((430.0,400.0));
     spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
     spec.families = ("JetBrains Mono", "JetBrains Mono");
     spec.setup = Some(|s: &mut State, waker| {

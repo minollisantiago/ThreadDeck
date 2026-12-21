@@ -65,9 +65,10 @@ fn hush(s: &State, id: &str, working: bool) -> El {
 pub fn avatar(s: &State, message: &Message, working: bool) -> El {
     let t = s.preferences.theme();
     let assistant = role(message) == Role::Assistant;
-    let base = el().key(format!("message-avatar-{}", message.id)).size(32.0, 32.0).radius(16.0).clip_rounded(16.0).center().a11y_hidden();
+    let small=crate::responsive::small(s);let size=if small{26.0}else{32.0};
+    let base = el().key(format!("message-avatar-{}", message.id)).size(size,size).radius(size/2.0).clip_rounded(size/2.0).center().a11y_hidden();
     if assistant {
-        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(hush(s, &message.id, working));
+        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(hush(s, &message.id, working).scale(if small{20.0/26.0}else{1.0}));
     }
     if uses_profile(message, s.identity.profile.as_ref().map(|p| p.id.as_str())) {
         if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) {
@@ -84,8 +85,9 @@ pub fn avatar(s: &State, message: &Message, working: bool) -> El {
 pub fn metadata(s: &State, first: &Message, working: bool) -> El {
     let t = s.preferences.theme(); let (time, full) = timestamp(&first.timestamp);
     let author = if role(first) == Role::Operator { "You" } else { &first.author };
-    let mut meta = row().key(format!("message-meta-{}", first.id)).w_full().min_h(32.0).gap(10.0).center_y()
-        .child(text(author).font(TextStyle::new(12.0, 500.0)).color(t.text).min_w(0.0).truncate().help_when_truncated(author));
+    let small=crate::responsive::small(s);
+    let mut meta = row().key(format!("message-meta-{}", first.id)).w_full().min_h(if small{26.0}else{32.0}).gap(10.0).center_y()
+        .child(text(author).font(TextStyle::new(if small{11.0}else{12.0}, 500.0)).color(t.text).min_w(0.0).truncate().help_when_truncated(author));
     meta = if working { meta.child(text("Working…").role("status").font(TextStyle::new(10.0, 400.0)).color(t.ink)) }
         else { meta.child(text(time).help(full).font(TextStyle::new(10.0, 400.0)).color(t.subtle)) };
     if operator(first) == Some(true) { meta = meta.child(text("Queued").font(TextStyle::new(10.0, 400.0)).color(t.subtle)); }

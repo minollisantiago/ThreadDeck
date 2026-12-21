@@ -103,7 +103,8 @@ pub fn view(s: &State) -> El {
     let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
-    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(34.0).pb(14.0)
+    let small=crate::responsive::small(s);
+    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(if small{12.0}else{34.0}).pb(if small{12.0}else{14.0})
         .on_hover_change(|s:&mut State,inside,_|s.shell.composer_hovered=inside);
     if s.composer.expanded {
         panel = panel.max_w(f32::MAX).grow(1.0).min_h(0.0).h_full().label("Expanded prompt editor")
@@ -200,7 +201,7 @@ pub fn view(s: &State) -> El {
         }
     }
     editor=editor.child(crate::audio_recording::view(s));
-    let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(9.0).center_y()
+    let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(if small{5.0}else{9.0}).center_y().flex_wrap()
         .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     if s.thread.is_some()&&s.controls.supports("model-controls"){tools=tools.child(crate::model_picker::toolbar(s));}
@@ -210,7 +211,7 @@ pub fn view(s: &State) -> El {
         tools=tools.border_sides([1.0,0.0,0.0,0.0],t.rule);
         if s.preferences.vim_enabled() {
             let current = s.composer.vim_editor.as_ref().filter(|(key, _)| Some(key) == s.draft_key()).map(|(_, editor)| editor);
-            tools = tools.child(text(current.map_or("NORMAL", |editor| editor.label())).key("vim-mode").role("status").label("Vim mode").font(font(10.0).tracking(0.6)).color(t.ink));
+            if !small{tools = tools.child(text(current.map_or("NORMAL", |editor| editor.label())).key("vim-mode").role("status").label("Vim mode").font(font(10.0).tracking(0.6)).color(t.ink));}
             if let Some(status) = current.and_then(|editor| editor.status.as_ref()) {
                 panel = panel.child(text(status).key("vim-status").role("status").font(font(10.0)).color(t.warning).w_full().wrap());
             }

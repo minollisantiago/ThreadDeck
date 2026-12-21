@@ -735,6 +735,34 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--responsive-only' in sys.argv:
+                reset('responsive')
+                draft = 'Keep this narrow-window draft'
+                base = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, draft)]
+                for width in (430, 600, 1080):
+                    nodes, _ = capture(f'responsive-{width}', base, 3, extra_args=('--size', f'{width}x760'))
+                    assert not any(n.get('key') == 'sidebar-drawer' for n in nodes)
+                    assert not any(n.get('key') == 'sidebar-resizer' and 'rect' in n for n in nodes)
+                    field = next(n['rect'] for n in nodes if n.get('key') == f'composer-{A}' and 'rect' in n)
+                    assert field[0] >= 0 and field[0] + field[2] <= width + 1, field
+                    for key in ('pin-session', 'find-conversation', 'copy-session-link', 'open-thread-discord'):
+                        control = next(n['rect'] for n in nodes if n.get('key') == key and 'rect' in n)
+                        assert control[2] >= 29 and control[0] >= 0 and control[0] + control[2] <= width + 1, (key, control)
+                    if width == 430:
+                        shutil.copy2(root / f'responsive-{width}/screen.png', '/tmp/opencode/rune-responsive-430.png')
+                nodes, _ = capture('responsive-drawer', base + [tap(1.8, 'sidebar-toggle'), {'t': 2.2, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}], 3, extra_args=('--size', '600x760'))
+                assert any(n.get('key') == 'sidebar-drawer' for n in nodes)
+                assert any(n.get('key') == f'composer-{A}' and n.get('inert') for n in nodes)
+                shutil.copy2(root / 'responsive-drawer/screen.png', '/tmp/opencode/rune-responsive-drawer.png')
+                nodes, _ = capture('responsive-drawer-close', base + [tap(1.8, 'sidebar-toggle'), {'t': 2.2, 'type': 'key', 'name': 'Escape'}], 3, extra_args=('--size', '600x760'))
+                assert not any(n.get('key') == 'sidebar-drawer' for n in nodes)
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
+                nodes, _ = capture('responsive-expanded', base + [tap(1.8, 'toggle-composer')], 3, extra_args=('--size', '430x760'))
+                assert any(n.get('key') == 'restore-compact-composer' and 'rect' in n for n in nodes)
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
             if '--editor-only' in sys.argv:
                 reset('editor-parity')
                 text = 'café first line\nKeep the expanded editor draft.'
@@ -815,7 +843,7 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == composer and n.get('text') == 'Review uncommitted changes' for n in nodes)
                 nodes, _ = capture('conversation-empty-pause', create + [tap(1.5, 'conversation-empty-pause')], 3)
                 assert any(n.get('key') == 'conversation-empty-pause' and n.get('name') == 'Resume loom animation' and 'checked' in n.get('states', []) for n in nodes)
-                nodes, _ = capture('conversation-empty-narrow', create, 3, extra_args=('--size', '1080x760'))
+                nodes, _ = capture('conversation-empty-narrow', create, 3, extra_args=('--size', '600x760'))
                 copy = next(n['rect'] for n in nodes if n.get('key') == 'conversation-empty-copy' and 'rect' in n)
                 outer = next(n['rect'] for n in nodes if n.get('key') == 'project-create-welcome' and 'rect' in n)
                 assert abs(copy[2] / outer[2] - .65) < .01, (copy, outer)

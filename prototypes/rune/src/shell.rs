@@ -65,6 +65,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
     if s.pins.limit_open || s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
+    if crate::responsive::input_key(s,event,tx){return true;}
     if crate::attachments::is_document_preview(s){return crate::attachment_preview::input_key(s,event,tx);}
     if finder::shortcuts(s,event,tx){return true;}
     // The full-width search owns keyboard routing while it covers the document.
@@ -316,9 +317,9 @@ pub fn browser(s: &State) -> El {
         .border(1.0, if s.preferences.dark == Dark::Original && s.preferences.mode == Mode::Dark { appearance::hex("#ffffff26") } else { t.rule }).focus_ring(2.0, 1.0, t.ink)
         .child(text("Search projects or sessions…").font(font(13.0)).color(t.muted).w_full().truncate())
         .child(icon(s, "Search", 15.0, t.subtle).absolute(13.0, 13.0))
-        .child(el().absolute(365.0, 10.0).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().a11y_hidden()
+        .child(el().pin(None,Some(10.0),Some(13.0),None).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().a11y_hidden()
             .child(text("/").font(font(12.0)).color(t.subtle))).on_press(finder::activate);
-    let mut tabs = row().gap(8.0).w_full();
+    let mut tabs = row().gap(8.0).w_full().flex_wrap();
     for (filter, label) in [(Filter::Active, "Active"), (Filter::All, "All"), (Filter::Working, "Working"), (Filter::Attention, "Attention"), (Filter::Recent, "Recent"), (Filter::Later, "Later")] {
         tabs = tabs.child(filter_tab(s, filter, label));
     }

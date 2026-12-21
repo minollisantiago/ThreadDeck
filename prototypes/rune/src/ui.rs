@@ -17,6 +17,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The image lightbox covers/centers in the full window, including its custom
     // titlebar, like Electron's fixed dialog even when the window is maximized.
     el().w_full().h_full().on_key_preview(crate::finder::shortcuts)
+        .on_layout_tx(crate::responsive::observe)
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
         .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
         .child(crate::schedule_editor::modal(s,viewport)).child(crate::proposal_actions::modal(s,viewport)).child(crate::proposal_launch::modal(s,viewport))
@@ -78,7 +79,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
         header = header.child(crate::rich_content::discord_action(s, "history-error-discord", "View history in Discord"));
     }
     let messages = s.shown_messages();
-    let mut document = col().key("message-rows").w_full().max_w(848.0).px(24.0).py(32.0);
+    let small=crate::responsive::small(s);
+    let mut document = col().key("message-rows").w_full().max_w(848.0).px(if small{20.0}else{24.0}).py(if small{26.0}else{32.0});
     if !messages.is_empty() {
         document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref().or(s.unread.target.as_deref()))
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
@@ -112,9 +114,11 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
         .child(if s.preferences.diagnostics { footer } else { el() });
     // Keep the browser mounted so closing clips/slides its existing
     // surface instead of removing it. The slot includes its trailing gutter.
-    let hidden = s.preferences.sidebar_hidden;
+    let narrow=!s.detached&&window_size.0<crate::responsive::DRAWER_BELOW;
+    let hidden = s.preferences.sidebar_hidden||narrow;
     let sidebar_width = crate::sidebar_resize::width(s.preferences.sidebar_width, window_size.0);
-    let mut browser = (if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) }).w(sidebar_width).absolute(0.0, 0.0).offset(if hidden { -sidebar_width } else { 0.0 }, 0.0)
+    let browser_content=if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) };
+    let mut browser = (if narrow{el()}else{browser_content.clone()}).w(sidebar_width).absolute(0.0, 0.0).offset(if hidden { -sidebar_width } else { 0.0 }, 0.0)
         .offset_motion(chrome_motion);
     if hidden { browser = browser.inert().a11y_hidden(); }
     // Animate only visibility; direct resizing must follow the pointer without lag.
@@ -139,7 +143,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let pane = col().key("document-host").frame_motion(chrome_motion).grow(1.0).min_w(0.0).h_full()
         .child(if overlay.is_some() { pane.w_full().inert().a11y_hidden().opacity(0.0).opacity_motion(rune::Anim::INSTANT) } else { pane.w_full() })
         .child(overlay.map_or_else(el, |view| view.absolute(0.0, 0.0)));
-    el().w_full().h_full().child(workspace.child(pane)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
+    el().w_full().h_full().child(workspace.child(pane)).child(crate::responsive::drawer(s,window_size,browser_content)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s)).child(crate::workspace_rail::overlay(s))
 }
 
 fn conversation_state(s: &State,reduced:bool) -> El {
@@ -194,8 +198,9 @@ fn message_row(s: &State, index: usize) -> El {
             messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n")));
     }
     if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
-    row().w_full().gap(16.0).pb(if index == end { 36.0 } else { 8.0 })
-        .child(if index == start { crate::transcript::avatar(s, message, working) } else { el().w(32.0).a11y_hidden() })
+    let small=crate::responsive::small(s);
+    row().w_full().gap(if small{12.0}else{16.0}).pb(if index == end { 36.0 } else { 8.0 })
+        .child(if index == start { crate::transcript::avatar(s, message, working) } else { el().w(if small{26.0}else{32.0}).a11y_hidden() })
         .child(content)
 }
 

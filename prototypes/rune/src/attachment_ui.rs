@@ -48,7 +48,7 @@ fn remove_action(s:&State,file:&crate::composer::File)->El{
 pub fn staged(s:&State)->El{
     let Some(draft)=s.draft_key().and_then(|key|s.composer.drafts.get(key))else{return el();};
     if draft.files.is_empty(){return el();}let t=s.preferences.theme();
-    let mut files=row().key("composer-staged-files").w_full().px(14.0).py(8.0).gap(8.0).wrap().max_h(160.0).scroll(ScrollSpec::default());
+    let mut files=row().key("composer-staged-files").w_full().px(14.0).py(8.0).gap(8.0).flex_wrap().max_h(160.0).scroll(ScrollSpec::default());
     for file in &draft.files{
         if file.audio_prompt||(s.controls.supports("audio-prompt")&&crate::audio_prompt::supported(&file.name)){
             let id=file.id.clone();let blocked=s.draft_key().is_none_or(|key|s.composer.blocked(key)||s.draft_store.problem(key).is_some())||s.composer_stale();

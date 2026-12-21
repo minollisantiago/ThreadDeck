@@ -42,7 +42,7 @@ pub fn latest(s:&State)->El {
 }
 pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
     let t=s.preferences.theme();
-    let mut foot=row().key("composer-foot").w_full().pt(10.0).gap(8.0).center_y();
+    let mut foot=row().key("composer-foot").w_full().pt(10.0).gap(8.0).center_y().flex_wrap();
     if !s.composer.expanded {
         foot=foot.child(row().gap(6.0).center_y()
             .child(el().key("composer-shortcut-hint").px(4.0).py(2.0).border(1.0,t.rule).radius(4.0)

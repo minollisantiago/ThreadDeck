@@ -23,6 +23,7 @@ fn picker_key(s:&mut State,event:&rune::KeyEvent,tx:&mut Tx)->bool{
 pub fn open(s: &mut State, id: &str, tx: &mut Tx) {
     if s.demo || !crate::identity::valid_id(id) { return; }
     let Some(index) = s.projects.iter().position(|p| p.id == id) else { return; };
+    s.responsive.drawer=false;
     s.choosing_project = false;
     s.schedules.visible = false;
     s.proposals.visible = false;
@@ -76,7 +77,7 @@ pub fn current(s: &mut State, tx: &mut Tx) {
     if let Some(id) = id { open(s, &id, tx); }
 }
 pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
-    if s.plugins.visible || s.proposals.visible || s.schedules.visible || s.choosing_project || s.project_browser.open || s.rename.open || s.preview.open || s.shell.popup.is_some() || s.replay_mode { return false; }
+    if crate::responsive::is_open(s)||s.plugins.visible || s.proposals.visible || s.schedules.visible || s.choosing_project || s.project_browser.open || s.rename.open || s.preview.open || s.shell.popup.is_some() || s.replay_mode { return false; }
     let Some(key) = s.project_draft.as_ref() else { return false; };
     let Some(item) = s.composer.outgoing.iter().find(|o| &o.thread == key && o.state == "submitted").cloned() else { return false; };
     let (Some(thread), Some(session)) = (item.created_thread.clone(), item.created_session.clone()) else { return false; };

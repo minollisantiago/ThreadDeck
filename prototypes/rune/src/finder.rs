@@ -86,6 +86,7 @@ fn score(query: &str, label: &str) -> f64 {
 }
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
+    s.responsive.drawer=false;
     remember_focus(s,tx);
     s.finder.space_prefix=None;
     if !s.finder.active || s.finder.mode != Mode::Titles { crate::route_history::checkpoint(s); }

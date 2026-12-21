@@ -119,7 +119,7 @@ pub fn poll_preview(s:&mut State,tx:&mut Tx)->bool{
         }else{tx.wake_after(Duration::from_millis(16));}
     }
     if let Some(key)=s.preview.html_key.take(){
-        if s.preview.open&&s.preview.html_rendered&&!s.preview.html_permission_open()&&s.shell.popup.is_none()&&s.controls.stop_thread.is_none()&&!s.rename.open&&!s.choosing_project&&!s.project_browser.open{
+        if s.preview.open&&s.preview.html_rendered&&!s.preview.html_permission_open()&&s.shell.popup.is_none()&&s.controls.stop_thread.is_none()&&!s.rename.open&&!s.choosing_project&&!s.project_browser.open&&!s.pins.limit_open&&!crate::responsive::is_open(s){
             match key{
                 crate::html_preview::BrowserKey::Escape=>crate::attachment_preview::close(s,tx),
                 crate::html_preview::BrowserKey::Next=>tx.focus("preview-change-mode",true),
