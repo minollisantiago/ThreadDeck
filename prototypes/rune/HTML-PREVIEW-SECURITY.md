@@ -63,5 +63,24 @@ popups/forms/downloads; and closing the pipe to revoke the renderer. Public HTTP
 responses are synthetic CDP fixtures, not live external traffic. Native UI checks
 cover default Safe focus, Escape, both modes, Safe replacement, re-enable consent,
 and unchanged drafts/no prompt delivery. Unit tests reject stale consent and
-mode-like filenames. Rendering still uses a separate window; inline embedding is
-a separate presentation task.
+mode-like filenames.
+
+## Embedded native presentation
+
+The companion remains a separate process, but its undecorated child window is
+hosted in the attachment document's Rune `NativeView`. The companion validates
+the live parent HWND, owning process ID and `RuneNativeViewContainer` class before
+creating its child. The main executable still does not load WebView2. Native
+clipping, resizing and modal hiding remain owned by Rune.
+
+Embedding has distinct versioned Safe/Interactive readiness acknowledgements;
+older companions cannot silently launch a standalone window instead. Source,
+Back, attachment changes and Safe replacement drop the owned renderer and native
+slot. Only native controller Escape/Tab events travel back over bounded stdout;
+page scripts have no message bridge. The input pipe carries only HTML, focus
+commands and its shutdown lifeline.
+
+`scripts/verify-embedded-html.py` launches a disposable **live Win32 window** and
+uses its same-user inspection pipe plus a test-only CDP endpoint. Offscreen
+`verify-chat.py --html-only` verifies consent/layout/state only: its `--snap`
+runner has no native HWND and must not claim embedded renderer readiness.

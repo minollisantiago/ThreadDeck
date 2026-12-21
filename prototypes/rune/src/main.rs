@@ -290,7 +290,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);
     changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
-    changed |= s.preview.poll();
+    changed |= attachments::poll_preview(s,tx);
     if s.preview.renderer.is_some() || s.preview.player.is_some() { tx.wake_after(Duration::from_millis(250)); }
     changed |= s.downloads.poll();
     changed |= s.identity.poll();

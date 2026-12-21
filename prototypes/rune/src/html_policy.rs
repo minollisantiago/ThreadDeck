@@ -1,10 +1,12 @@
 //! Shared HTML modes, separate from local-app preview and trusted media hosts.
 pub const DOCUMENT:&str="http://threaddeck-preview.localhost/document";
+pub const EMBED_PROTOCOL:&[u8]=b"THREADDECK_HTML_EMBED_V1";
 #[derive(Clone,Copy,Debug,Default,PartialEq)]
 pub enum Mode {#[default] Safe,Interactive}
 impl Mode {
     pub fn argument(self)->&'static str{match self{Self::Safe=>"safe",Self::Interactive=>"interactive"}}
     pub fn acknowledgement(self)->&'static [u8]{match self{Self::Safe=>b"ready\n",Self::Interactive=>b"interactive-ready\n"}}
+    pub fn embedded_acknowledgement(self)->&'static [u8]{match self{Self::Safe=>b"THREADDECK_HTML_EMBED_V1:safe\n",Self::Interactive=>b"THREADDECK_HTML_EMBED_V1:interactive\n"}}
     pub const fn csp(self)->&'static str{match self{
         Self::Safe=>"sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
         Self::Interactive=>"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: http: data: blob:; style-src 'unsafe-inline' https: http: data:; img-src https: http: data: blob:; font-src https: http: data:; media-src https: http: data: blob:; connect-src https: http:; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",

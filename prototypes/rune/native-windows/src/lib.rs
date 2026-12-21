@@ -2,6 +2,25 @@
 //! `forbid(unsafe_code)`; only this adapter owns native pointer/COM lifetimes.
 #![deny(unsafe_op_in_unsafe_fn)]
 pub const ID: &str = "ThreadDeck.Rust";
+/// Validate the exact Rune-owned child container before embedding another process.
+/// This never reparents an arbitrary top-level window or changes its styles.
+#[cfg(windows)]
+pub fn html_parent_bounds(handle:isize,parent_pid:u32)->Result<(u32,u32),String>{
+    use windows::Win32::{Foundation::{HWND,RECT},UI::WindowsAndMessaging::{IsWindow,GetWindowThreadProcessId,GetClassNameW,GetClientRect}};
+    if handle<=0||parent_pid==0{return Err("Invalid HTML embedding parent".into());}
+    // HWND is only inspected, never owned or destroyed by this adapter. Validate
+    // liveness, process ownership and the framework's container class every time.
+    unsafe{
+        let hwnd=HWND(handle as *mut _);if !IsWindow(Some(hwnd)).as_bool(){return Err("HTML embedding parent is no longer available".into());}
+        let mut pid=0;GetWindowThreadProcessId(hwnd,Some(&mut pid));
+        let mut name=[0u16;128];let len=GetClassNameW(hwnd,&mut name);
+        if pid!=parent_pid||len<=0||String::from_utf16_lossy(&name[..len as usize])!="RuneNativeViewContainer"{return Err("HTML parent is not the expected Rune process container".into());}
+        let mut rect=RECT::default();GetClientRect(hwnd,&mut rect).map_err(|e|e.to_string())?;
+        let(w,h)=(rect.right-rect.left,rect.bottom-rect.top);
+        if !(1..=32768).contains(&w)||!(1..=32768).contains(&h){return Err("HTML embedding parent has no usable bounds".into());}
+        Ok((w as u32,h as u32))
+    }
+}
 #[cfg(any(windows, test))]
 fn managed(description: &str) -> bool { matches!(description, "ThreadDeck Rune prototype - native GPU client" | "ThreadDeck Rust client - native GPU") }
 

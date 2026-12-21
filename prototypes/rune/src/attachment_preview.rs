@@ -18,14 +18,27 @@ pub fn view(s:&State)->El{
             .child(el().h(18.0).px(4.0).radius(4.0).border(1.0,t.rule).center().child(text("Esc").font(dialogs::font(9.0)).color(t.subtle))))
         .child(text(&p.title).key("preview-filename").font(dialogs::font(12.0)).color(t.text).grow(1.0).min_w(100.0).wrap_anywhere());
     if p.html.is_some(){
-        toolbar=toolbar.child(control(s,"preview-source","Source","FileCode2",|s,tx|{s.preview.renderer=None;s.preview.status="HTML source · rendered window closed".into();tx.focus("preview-source-scroll",true);}).checked(p.renderer.is_none()))
-            .child(control(s,"render-html-preview",if p.renderer.is_some(){"Preview open"}else{"Preview ↗"},"Eye",attachments::render_html).help("Open HTML in a separate isolated window · choose Safe or Unsafe preview before rendering").disabled(p.renderer.is_some()));
+        toolbar=toolbar.child(control(s,"preview-source","Source","FileCode2",|s,tx|{s.preview.source();s.preview.status="HTML source · renderer stopped".into();tx.focus("preview-source-scroll",true);}).checked(!p.html_rendered))
+            .child(control(s,"render-html-preview","Preview","Eye",attachments::render_html).checked(p.html_rendered).help("Render HTML inside this chat panel · choose Safe or Unsafe before rendering"));
     }
     toolbar=toolbar.child(control(s,"copy-preview",if p.copying{"Copying…"}else if p.text_characters>32_000{"Copy preview"}else{"Copy"},"Copy",attachments::copy_preview).disabled(p.copying||p.text.is_none()))
         .child(control(s,"download-preview",if s.downloads.busy{"Saving…"}else{"Download"},"Download",attachments::save_preview).disabled(s.downloads.busy||p.file.as_ref().is_none_or(|(_,f)|f.size>50*1024*1024)));
     let mut body=col().key("attachment-preview").role("region").label(format!("Preview {}",p.title)).w_full().grow(1.0).min_h(0.0).child(toolbar)
+        .on_key_preview(|s:&mut State,event:&rune::KeyEvent,_:&mut Tx|{if event.key==rune::Key::Tab&&!event.mods.cmd&&!event.mods.alt{s.preview.html_focus_previous=event.mods.shift;}false})
         .on_mount(|_:&mut State,tx:&mut Tx|tx.focus("close-preview",true));
-    if p.text.is_some(){
+    if p.html_rendered&&p.html.is_some(){
+        let slot=el().key("preview-html-view").role("webview").label(if p.html_mode==Some(crate::html_policy::Mode::Interactive){"Interactive HTML attachment · scripts and network enabled"}else{"Static HTML attachment · no scripts or network"})
+            .focusable(true).w_full().h_full().fill(if p.html_ready{rune::Color::WHITE}else{t.surface}).frame_motion(rune::Anim::INSTANT).native_view(&p.html_slot)
+            .on_layout_tx(|s:&mut State,[_,_,w,h],tx|{if s.preview.html_bounds!=(w,h){s.preview.html_bounds=(w,h);tx.request_poll();}})
+            .on_focus_change(|s:&mut State,focused,_|{if focused{if let Some(renderer)=&s.preview.renderer{renderer.focus(s.preview.html_focus_previous);}}});
+        let mut area=el().key("preview-html-viewport").w_full().grow(1.0).min_h(0.0).clip_rounded(0.0).child(slot);
+        // Leave the loading layer transparent so the native container remains
+        // available before the browser is ready. Actual embedding requires a
+        // live window; Rune's offscreen --snap runner has no Win32 parent.
+        if !p.html_ready{area=area.child(el().key("preview-browser-state").role(if p.html_pending||p.renderer.is_some(){"status"}else{"alert"}).absolute(0.0,0.0).w_full().h_full().padding(24.0).center()
+            .child(text(&p.status).font(dialogs::font(12.0)).color(t.muted).w_full().wrap()));}
+        body=body.child(area);
+    }else if p.text.is_some(){
         body=body.child(col().key("preview-source-scroll").role("region").label("Attachment source").focusable(true).focus_ring(1.0,-1.0,t.rule).w_full().grow(1.0).min_h(0.0).padding(20.0).scroll(ScrollSpec::default())
             .child(col().key("preview-source-rows").w_full().growth(GrowthSpec::default()).virtual_rows(p.lines.len(),22.2,|_,i|format!("preview-line-{i}").into(),|s:&State,i|{
                 let t=s.preferences.theme();row().w_full().gap(14.0)
@@ -42,7 +55,7 @@ pub fn view(s:&State)->El{
     if p.html.is_some(){
         let interactive=p.html_mode==Some(crate::html_policy::Mode::Interactive);
         let mut mode=row().key("preview-mode-controls").w_full().gap(12.0).center_y().flex_wrap()
-            .child(text(match p.html_mode{None=>"Source only · choose a preview mode to render this HTML attachment",Some(crate::html_policy::Mode::Safe) if p.renderer.is_none()=>"Safe mode selected · rendered window closed",Some(crate::html_policy::Mode::Safe)=>"Static sandbox · no scripts or network",Some(crate::html_policy::Mode::Interactive) if p.renderer.is_none()=>"Interactive mode selected · rendered window closed",Some(crate::html_policy::Mode::Interactive)=>"Trusted interactive sandbox · scripts and network enabled"}).key("preview-mode-label").font(dialogs::font(10.0)).color(if interactive{t.warning}else{t.subtle}).grow(1.0).min_w(0.0).wrap());
+            .child(text(match p.html_mode{None=>"Source only · choose a preview mode to render this HTML attachment",Some(crate::html_policy::Mode::Safe) if !p.html_rendered=>"Safe mode selected · Source only",Some(crate::html_policy::Mode::Safe)=>"Static sandbox · no scripts or network",Some(crate::html_policy::Mode::Interactive) if !p.html_rendered=>"Interactive mode selected · Source only",Some(crate::html_policy::Mode::Interactive)=>"Trusted interactive sandbox · scripts and network enabled"}).key("preview-mode-label").font(dialogs::font(10.0)).color(if interactive{t.warning}else{t.subtle}).grow(1.0).min_w(0.0).wrap());
         if p.html_mode.is_some(){mode=mode.child(control(s,"preview-change-mode",if interactive{"Switch to safe preview"}else{"Enable interactive preview…"},"Eye",move|s,tx|{if interactive{attachments::use_safe_html(s,tx);}else{attachments::request_html_permission(s,tx);}}));}
         foot=foot.child(mode);
     }
@@ -119,5 +132,11 @@ pub fn permission(s:&State)->El{
         for _ in 0..6{rt.key(rune::Key::Tab.into());rt.frame(0.0);assert!(rt.elements().iter().any(|e|e.focused&&e.path.contains("html-preview-permission")));}
         rt.key(rune::KeyEvent{key:rune::Key::Enter,mods:rune::Mods{cmd:true,..Default::default()}});rt.frame(0.0);
         assert!(rt.state.preview.html_permission_open());assert!(rt.state.preview.html_mode.is_none());assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test]fn loading_embedded_preview_keeps_the_native_host_mountable(){
+        let mut rt=runtime(true);rt.state.demo=true;click(&mut rt,"render-html-preview");click(&mut rt,"html-preview-safe");
+        rt.frame(0.5);
+        assert!(rt.state.preview.html_rendered);assert!(!rt.state.preview.html_ready);
+        assert!(!rt.native_views().is_empty(),"the loading overlay must not fully occlude the native host needed to finish loading");
     }
 }

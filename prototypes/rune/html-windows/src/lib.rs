@@ -39,6 +39,36 @@ pub fn html_resources(webview:&webview2_com::Microsoft::Web::WebView2::Win32::IC
     }
     resource_filter(webview,environment,allowed)
 }
+/// Trusted browser-controller events only; attachment JS gets no IPC bridge.
+#[cfg(windows)]
+#[derive(Clone,Copy)]pub enum HtmlKey{Escape,Next,Previous}
+#[cfg(windows)]
+pub fn embedded_html_keys(controller:&webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,send:impl Fn(HtmlKey)+'static)->Result<(),String>{
+    use webview2_com::{AcceleratorKeyPressedEventHandler,MoveFocusRequestedEventHandler,Microsoft::Web::WebView2::Win32::*};
+    let send=std::rc::Rc::new(send);let escape=send.clone();
+    // Interfaces are owned by Wry on this STA. Handlers retain only a typed
+    // callback into the helper's stdout, never a page-supplied message handler.
+    unsafe{
+        let mut token=0;
+        controller.add_AcceleratorKeyPressed(&AcceleratorKeyPressedEventHandler::create(Box::new(move|_,args|{
+            if let Some(args)=args{let mut key=0;let mut kind=COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;args.VirtualKey(&mut key)?;args.KeyEventKind(&mut kind)?;
+                if key==27&&kind==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN{args.SetHandled(true)?;escape(HtmlKey::Escape);}}
+            Ok(())
+        })),&mut token).map_err(|e|e.to_string())?;
+        controller.add_MoveFocusRequested(&MoveFocusRequestedEventHandler::create(Box::new(move|_,args|{
+            if let Some(args)=args{let mut reason=COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC;args.Reason(&mut reason)?;
+                if reason==COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT{args.SetHandled(true)?;send(HtmlKey::Next);}
+                else if reason==COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS{args.SetHandled(true)?;send(HtmlKey::Previous);}}
+            Ok(())
+        })),&mut token).map_err(|e|e.to_string())?;
+    }Ok(())
+}
+#[cfg(windows)]
+pub fn focus_html(controller:&webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,previous:bool)->Result<(),String>{
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    // Same owned STA controller; focus changes confer no page capability.
+    unsafe{controller.MoveFocus(if previous{COREWEBVIEW2_MOVE_FOCUS_REASON_PREVIOUS}else{COREWEBVIEW2_MOVE_FOCUS_REASON_NEXT}).map_err(|e|e.to_string())}
+}
 #[cfg(windows)]
 fn resource_filter(webview:&webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     environment:&webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,

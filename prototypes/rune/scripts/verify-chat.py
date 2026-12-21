@@ -700,8 +700,8 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
-            if name.startswith(('vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
-                for source in ('tree.json', 'screen.png'):
+            if name.startswith(('html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
+                for source in ('tree.json', 'screen.png', 'stderr.log'):
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
@@ -1336,14 +1336,16 @@ exit $p.ExitCode"""
                 nodes, _ = capture('html-permission-light', [tap(.3, 'theme-toggle'), *permission], 3, scale=1.25)
                 assert any(n.get('key') == 'html-preview-safe' and n.get('focused') for n in nodes)
                 nodes, _ = capture('html-permission-escape', permission + [{'t': 2.5, 'type': 'key', 'name': 'Escape'}], 5.5)
-                assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes)
+                assert any('Loading embedded safe HTML preview' in n.get('text', '') for n in nodes)
                 assert not any(n.get('key') == 'html-preview-permission' for n in nodes)
                 nodes, _ = capture('html-interactive-open', permission + [tap(2.5, 'html-preview-unsafe')], 5.5)
-                assert any('Isolated interactive HTML loaded' in n.get('text', '') for n in nodes)
+                assert any('Loading embedded interactive HTML preview' in n.get('text', '') for n in nodes)
+                assert any(n.get('key') == 'preview-html-view' and 'rect' in n for n in nodes)
+                assert not any(n.get('key') == 'preview-source-scroll' and 'rect' in n for n in nodes)
                 assert any(n.get('key') == 'preview-mode-label' and 'scripts and network enabled' in n.get('text', '') for n in nodes)
                 assert not state['submits']
                 nodes, _ = capture('html-switch-safe', permission + [tap(2.5, 'html-preview-unsafe'), tap(4.5, 'preview-change-mode')], 7)
-                assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes)
+                assert any('Loading embedded safe HTML preview' in n.get('text', '') for n in nodes)
                 assert any(n.get('key') == 'preview-mode-label' and 'no scripts or network' in n.get('text', '') for n in nodes)
                 nodes, _ = capture('html-reenable-consent', permission + [tap(2.5, 'html-preview-safe'), tap(4.5, 'preview-change-mode')], 6)
                 assert any(n.get('key') == 'html-preview-permission' for n in nodes)
@@ -1352,18 +1354,15 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == 'html-preview-permission' for n in nodes)
                 assert any(n.get('key') == 'html-preview-safe' and n.get('focused') for n in nodes)
                 nodes, _ = capture('html-render-open', permission + [tap(2.5, 'html-preview-safe')], 5.5)
-                assert any('Isolated static HTML loaded' in n.get('text', '') for n in nodes), 'Actual renderer acknowledgement is required'
+                # --snap is offscreen and has no HWND. Actual readiness and
+                # companion failures are checked by verify-embedded-html.py.
+                assert any('Loading embedded safe HTML preview' in n.get('text', '') for n in nodes)
                 nodes, _ = capture('html-render-close', permission + [tap(2.5, 'html-preview-safe'), tap(4.3, 'close-preview')], 5.5)
                 assert not any(n.get('key') == 'attachment-preview-document' for n in nodes)
                 assert not state['submits']
-                helper = root / 'threaddeck-html-preview.exe'
-                helper.rename(root / 'unavailable-helper.exe')
-                try:
-                    nodes, _ = capture('html-render-unavailable', permission + [tap(2.5, 'html-preview-safe')], 3.5)
-                    assert any('Could not start isolated HTML companion' in n.get('text', '') for n in nodes)
-                    assert any('NEVER RUN' in n.get('text', '') for n in nodes)
-                finally:
-                    (root / 'unavailable-helper.exe').rename(helper)
+                nodes, _ = capture('html-return-source', permission + [tap(2.5, 'html-preview-safe'), tap(4.3, 'preview-source')], 5.5)
+                assert any('NEVER RUN' in n.get('text', '') for n in nodes)
+                assert not any(n.get('key') == 'preview-html-view' for n in nodes)
                 for mode in ('html-error', 'html-oversize', 'html-invalid'):
                     reset(mode)
                     nodes, _ = capture(mode, [tap(.6, 'thread-0'), tap(1.2, f'preview-{FILE}')], 3)

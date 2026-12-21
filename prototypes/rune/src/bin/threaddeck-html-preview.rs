@@ -13,9 +13,10 @@ pub const URL: &str = policy::DOCUMENT;
 pub const CSP: &str = policy::Mode::Safe.csp();
 
 #[cfg(any(windows,test))]
-fn options(args:impl IntoIterator<Item=String>)->Result<(policy::Mode,String,u16),String>{
+fn options(args:impl IntoIterator<Item=String>)->Result<(policy::Mode,String,u16,Option<(isize,u32)>),String>{
     let(mut mode,mut title,mut port)=(policy::Mode::Safe,"HTML attachment".to_owned(),43127);
     let mut seen=std::collections::HashSet::new();let mut args=args.into_iter();
+    let(mut parent,mut parent_pid)=(None,None);
     while let Some(arg)=args.next(){
         if !seen.insert(arg.clone()){return Err("Duplicate HTML preview option".into());}
         match arg.as_str(){
@@ -23,9 +24,12 @@ fn options(args:impl IntoIterator<Item=String>)->Result<(policy::Mode,String,u16
             "--mode"=>mode=match args.next().as_deref(){Some("safe")=>policy::Mode::Safe,Some("interactive")=>policy::Mode::Interactive,_=>return Err("Invalid HTML preview mode".into())},
             "--title"=>title=args.next().ok_or("Missing HTML preview title")?.chars().filter(|c|!c.is_control()).take(180).collect(),
             "--dashboard-port"=>port=args.next().ok_or("Missing dashboard port")?.parse::<u16>().ok().filter(|p|*p>0).ok_or("Invalid dashboard port")?,
+            "--embed-parent"=>parent=Some(args.next().ok_or("Missing parent handle")?.parse::<isize>().ok().filter(|p|*p>0).ok_or("Invalid parent handle")?),
+            "--parent-pid"=>parent_pid=Some(args.next().ok_or("Missing parent process")?.parse::<u32>().ok().filter(|p|*p>0).ok_or("Invalid parent process")?),
             _=>return Err("Unknown HTML preview option".into()),
         }
-    }Ok((mode,title,port))
+    }let embedding=match(parent,parent_pid){(None,None)=>None,(Some(hwnd),Some(pid))=>Some((hwnd,pid)),_=>return Err("HTML embedding requires both parent handle and process".into())};
+    Ok((mode,title,port,embedding))
 }
 
 #[cfg(any(windows, test))]
@@ -46,23 +50,33 @@ fn main() {
 
 #[cfg(windows)]
 fn windows_helper() -> Result<(), String> {
-    use std::{borrow::Cow, sync::{Arc, atomic::{AtomicBool, Ordering}}};
+    use std::{borrow::Cow, io::BufRead,sync::{Arc, atomic::{AtomicBool, Ordering}}};
     use tao::{event::{Event, WindowEvent}, event_loop::{ControlFlow, EventLoopBuilder}, window::WindowBuilder};
     use tao::platform::run_return::EventLoopExtRunReturn;
+    use tao::platform::windows::WindowBuilderExtWindows;
     use wry::{WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows, WebContext, PermissionResponse, NewWindowResponse, http::Response};
     let mut input = std::io::stdin();
-    let(mode,title,dashboard_port)=options(std::env::args().skip(1))?;
+    let(mode,title,dashboard_port,embedding)=options(std::env::args().skip(1))?;
+    let bounds=embedding.map(|(parent,pid)|threaddeck_native_windows::html_parent_bounds(parent,pid)).transpose()?;
     let html = receive(&mut input)?;
     let profile = tempfile::Builder::new().prefix("threaddeck-html-isolated-").tempdir().map_err(|e| e.to_string())?;
-    let mut event_loop = EventLoopBuilder::<()>::with_user_event().build();
+    enum HostEvent{Close,Focus(bool),Ready}
+    let mut event_loop = EventLoopBuilder::<HostEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
-    std::thread::spawn(move || { let mut byte = [0]; let _ = input.read(&mut byte); let _ = proxy.send_event(()); });
-    let window = WindowBuilder::new().with_title(format!("{title} · {} HTML · ThreadDeck Rust",if mode==policy::Mode::Safe{"safe static"}else{"UNSAFE interactive · scripts and network enabled"}))
-        .with_inner_size(tao::dpi::LogicalSize::new(1000., 760.)).build(&event_loop).map_err(|e| e.to_string())?;
+    std::thread::spawn(move || {let mut input=std::io::BufReader::new(input);loop{
+        let mut line=vec![];let result=input.by_ref().take(65).read_until(b'\n',&mut line);
+        let event=match(result,line.as_slice()){
+            (Ok(_),b"focus-next\n")=>HostEvent::Focus(false),(Ok(_),b"focus-previous\n")=>HostEvent::Focus(true),_=>HostEvent::Close,
+        };let closing=matches!(event,HostEvent::Close);if proxy.send_event(event).is_err()||closing{break;}
+    }});
+    let mut window=WindowBuilder::new().with_title(format!("{title} · {} HTML · ThreadDeck Rust",if mode==policy::Mode::Safe{"safe static"}else{"UNSAFE interactive · scripts and network enabled"}));
+    if let(Some((parent,_)),Some((w,h)))=(embedding,bounds){window=window.with_parent_window(parent).with_decorations(false).with_resizable(false).with_visible(false).with_position(tao::dpi::PhysicalPosition::new(0,0)).with_inner_size(tao::dpi::PhysicalSize::new(w,h));}
+    else{window=window.with_inner_size(tao::dpi::LogicalSize::new(1000.,760.));}
+    let window=window.build(&event_loop).map_err(|e|e.to_string())?;
     let mut context = WebContext::new(Some(profile.path().to_path_buf()));
     let first = Arc::new(AtomicBool::new(true));
     let navigation = first.clone();
-    let announced = AtomicBool::new(false);
+    let announced = Arc::new(AtomicBool::new(false));let loaded=announced.clone();let ready=event_loop.create_proxy();
     let builder=WebViewBuilder::new_with_web_context(&mut context);
     let builder=if mode==policy::Mode::Safe{builder.with_javascript_disabled()}else{builder};
     let webview = builder.with_devtools(false).with_clipboard(false).with_autoplay(false).with_incognito(true)
@@ -74,9 +88,10 @@ fn windows_helper() -> Result<(), String> {
         .with_download_started_handler(|_, _| false)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_on_page_load_handler(move |event, url| {
-            if matches!(event, wry::PageLoadEvent::Finished) && url == URL && !announced.swap(true, Ordering::SeqCst) {
+            if matches!(event, wry::PageLoadEvent::Finished) && url == URL && !loaded.swap(true, Ordering::SeqCst) {
                 use std::io::Write;
-                let _ = std::io::stdout().write_all(mode.acknowledgement());
+                let _ = std::io::stdout().write_all(if embedding.is_some(){mode.embedded_acknowledgement()}else{mode.acknowledgement()});
+                let _=ready.send_event(HostEvent::Ready);
             }
         })
         .with_custom_protocol("threaddeck-preview".into(), move |_, request| {
@@ -90,10 +105,21 @@ fn windows_helper() -> Result<(), String> {
         })
         .build(&window).map_err(|e| e.to_string())?;
     threaddeck_html_windows::html_resources(&webview.webview(),&webview.environment(),move|target|policy::resource_allowed(mode,dashboard_port,target))?;
+    if embedding.is_some(){threaddeck_html_windows::embedded_html_keys(&webview.controller(),move|key|{
+        if announced.load(Ordering::SeqCst){use std::io::Write;let _=std::io::stdout().write_all(match key{threaddeck_html_windows::HtmlKey::Escape=>b"escape\n",threaddeck_html_windows::HtmlKey::Next=>b"tab-next\n",threaddeck_html_windows::HtmlKey::Previous=>b"tab-previous\n"});}
+    })?;}
     webview.load_url(URL).map_err(|e| e.to_string())?;
     event_loop.run_return(|event, _, control| {
         *control = ControlFlow::Wait;
-        if matches!(event, Event::UserEvent(()) | Event::WindowEvent { event: WindowEvent::CloseRequested, .. }) { *control = ControlFlow::Exit; }
+        match event{
+            Event::UserEvent(HostEvent::Close)|Event::WindowEvent{event:WindowEvent::CloseRequested|WindowEvent::Destroyed,..}=>*control=ControlFlow::Exit,
+            Event::UserEvent(HostEvent::Ready)=>{if embedding.is_some(){window.set_visible(true);}},
+            Event::UserEvent(HostEvent::Focus(previous))=>{if embedding.is_some(){let _=threaddeck_html_windows::focus_html(&webview.controller(),previous);}},
+            Event::WindowEvent{event:WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..},..}=>{
+                let size=window.inner_size().to_logical::<f64>(window.scale_factor());
+                let _=webview.set_bounds(wry::Rect{position:wry::dpi::LogicalPosition::new(0.0,0.0).into(),size:wry::dpi::LogicalSize::new(size.width.max(1.0),size.height.max(1.0)).into()});
+            },_=>{}
+        }
     });
     drop(webview); drop(context); drop(window); drop(profile);
     Ok(())
@@ -119,5 +145,7 @@ mod tests {
         assert_eq!(options(args(&["--title","--mode interactive"])).unwrap().0,policy::Mode::Safe);
         assert_eq!(options(args(&["--mode","interactive","--dashboard-port","44444"])).unwrap().0,policy::Mode::Interactive);
         for values in[vec!["--mode"],vec!["--mode","unsafe"],vec!["--mode","interactive","--mode","safe"],vec!["--title"],vec!["--dashboard-port","0"]]{assert!(options(args(&values)).is_err());}
+        for values in[vec!["--embed-parent","1"],vec!["--parent-pid","1"],vec!["--embed-parent","0","--parent-pid","1"]]{assert!(options(args(&values)).is_err());}
+        assert_eq!(options(args(&["--embed-parent","123","--parent-pid","456"])).unwrap().3,Some((123,456)));
     }
 }
