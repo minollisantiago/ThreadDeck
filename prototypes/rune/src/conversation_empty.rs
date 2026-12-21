@@ -7,7 +7,10 @@ const PROMPTS:[&str;3]=["Explain the architecture","Review uncommitted changes",
 pub struct Empty {pub loom:loading_loom::Motion,width:f32,height:f32}
 impl Default for Empty{fn default()->Self{Self{loom:Default::default(),width:800.0,height:320.0}}}
 pub fn visible(s:&State)->bool{
-    s.project_draft.as_ref().is_some_and(|key|!s.composer.outgoing.iter().any(|item|&item.thread==key))
+    match &s.project_draft {
+        Some(key) => !s.composer.outgoing.iter().any(|item| &item.thread == key),
+        None => !s.detached && !s.replay_mode && !s.demo && s.thread.is_none(),
+    }
 }
 fn has_draft(s:&State)->bool{s.project_draft.as_ref().and_then(|key|s.composer.drafts.get(key)).is_some_and(|draft|!draft.text.text.is_empty())}
 fn blocked(s:&State)->bool{
@@ -20,9 +23,31 @@ fn choose(s:&mut State,index:usize,tx:&mut Tx){
     draft.text.insert(prompt);draft.text.set_caret(prompt.len());
     tx.focus(format!("composer-{key}"),true);tx.request_poll();
 }
-pub fn view(s:&State,reduced:bool)->El{
-    if !visible(s){return el();}
-    let t=s.preferences.theme();let width=s.conversation_empty.width;let narrow=width<=550.0;
+fn workspace_actions(s: &State, width: f32) -> El {
+    let t = s.preferences.theme();
+    let mut copy = col().w(width).min_w(0.0).gap(10.0);
+    if s.startup_navigation.missing() {
+        copy = copy.child(text("Your last thread is unavailable.").role("status")
+            .font(TextStyle::new(12.0, 400.0).lh(22.8)).color(t.muted).w_full().wrap().mb(15.0));
+    }
+    let actions: [(&str, &str, &str, fn(&mut State, &mut Tx)); 3] = [
+        ("workspace-find", "Find a conversation", "Ctrl K", crate::finder::activate),
+        ("workspace-new", "New conversation", "Ctrl N", crate::project_create::choose),
+        ("workspace-connect", "Connect a project", "Ctrl J", crate::project_browser::open),
+    ];
+    for (key, label, shortcut, action) in actions {
+        let button = rune::row().key(key).role("button").label(label).help(shortcut).focusable(true)
+            .w_full().min_h(36.0).px(12.0).py(8.0).center_y().gap(8.0).radius(6.0)
+            .border(1.0, t.rule).hover_fill(t.hover).focus_ring(2.0, 4.0, t.accent)
+            .child(text(label).font(TextStyle::new(11.0, 400.0).lh(17.6)).color(t.muted).grow(1.0).min_w(0.0).wrap())
+            .child(text(shortcut).font(TextStyle::new(9.0, 400.0)).color(t.subtle).a11y_hidden());
+        copy = copy.child(crate::dialogs::press(button, action));
+    }
+    copy
+}
+
+fn project_prompts(s:&State,width:f32,narrow:bool)->El{
+    let t=s.preferences.theme();
     let name=s.project_draft.as_deref().and_then(|key|key.strip_prefix("project:")).and_then(|id|s.projects.iter().find(|p|p.id==id)).map_or("this project",|p|p.name.as_str());
     let draft=has_draft(s);let disabled=draft||blocked(s);
     let mut prompts=col().key("conversation-suggestions").role("group").label("Suggested prompts").w_full().gap(10.0)
@@ -39,8 +64,18 @@ pub fn view(s:&State,reduced:bool)->El{
         .child(prompts);
     if draft{copy=copy.child(text("Clear your draft to use a suggestion.").key("conversation-empty-draft-hint").font(TextStyle::new(10.0,400.0).lh(17.0)).color(t.subtle).mt(12.0).w_full().wrap());}
     if s.composer_stale(){copy=copy.child(crate::session_controls::button(s,"reconnect-project-create","Refresh project connection",|s,_|{crate::refresh(s);crate::session_controls::refresh(s);} ).mt(12.0));}
+    copy
+}
+pub fn view(s:&State,reduced:bool)->El{
+    if !visible(s){return el();}
+    let t=s.preferences.theme();let width=s.conversation_empty.width;let narrow=width<=550.0;
     let mask=if narrow{(0.65,0.78)}else{(0.48,0.60)};
-    let mut view=col().key("project-create-welcome").role("region").label("New conversation").w_full().min_h(if narrow{290.0}else{320.0}).py(32.0).justify_center()
+    let (key,label,copy) = if s.project_draft.is_some() {
+        ("project-create-welcome", "New conversation", project_prompts(s,width,narrow))
+    } else {
+        ("workspace-empty", "Conversation actions", workspace_actions(s,width*mask.0))
+    };
+    let mut view=col().key(key).role("region").label(label).w_full().min_h(if narrow{290.0}else{320.0}).py(32.0).justify_center()
         .on_layout_tx(|s:&mut State,[_,_,w,h],tx|{if (s.conversation_empty.width-w).abs()>0.1||(s.conversation_empty.height-h).abs()>0.1{s.conversation_empty.width=w;s.conversation_empty.height=h;tx.request_poll();}})
         .child(loading_loom::calendar_background(s,&s.conversation_empty.loom,reduced,"conversation-empty-loom",mask)).child(copy);
     if !reduced{
@@ -71,6 +106,23 @@ pub fn view(s:&State,reduced:bool)->El{
         let rt=runtime(800.0,false);assert!(rt.find("conversation-empty-context").is_some());
         for i in 0..3{assert!(rt.find(&format!("conversation-suggestion-{i}")).is_some());}
         assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test]fn no_selection_offers_workspace_actions_until_a_project_is_chosen(){
+        let mut rt=runtime(800.0,true);
+        rt.state.demo=false;
+        rt.state.project_draft=None;
+        rt.update(|_,tx|tx.focus("workspace-new",true));
+        rt.frame(0.016);
+        for key in ["workspace-find","workspace-new","workspace-connect","conversation-empty-loom"] {
+            assert!(rt.find(key).is_some(),"missing {key}");
+        }
+        assert!(rt.find("conversation-suggestions").is_none());
+        rt.key(rune::Key::Enter.into());rt.key_up(rune::Key::Enter.into());rt.frame(0.016);
+        assert!(rt.state.choosing_project);
+        assert!(rt.state.project_draft.is_none());
+        rt.update(|s,tx|crate::project_create::open(s,PROJECT,tx));rt.frame(0.016);
+        assert!(rt.find("workspace-new").is_none());
+        assert!(rt.find("conversation-suggestions").is_some());
     }
     #[test]fn suggestion_never_overwrites_a_draft_or_bypasses_delivery_guards(){
         let mut rt=runtime(800.0,false);rt.state.composer.drafts.get_mut(KEY).unwrap().text.insert("Keep this draft");

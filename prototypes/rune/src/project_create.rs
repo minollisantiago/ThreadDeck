@@ -88,7 +88,6 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     s.composer.acknowledge_creation(&item.id);
     tx.focus(format!("composer-{thread}"), true); true
 }
-pub fn welcome(s: &State,reduced:bool) -> El {crate::conversation_empty::view(s,reduced)}
 
 #[cfg(test)]mod tests{
     use super::*;

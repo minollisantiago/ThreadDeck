@@ -10,7 +10,9 @@ impl Default for Layout{fn default()->Self{Self{width:1440.0,height:940.0,drawer
 pub fn narrow(s:&State)->bool{!s.detached&&s.responsive.width<DRAWER_BELOW}
 pub fn small(s:&State)->bool{s.responsive.width<=600.0}
 pub fn has_document(s:&State)->bool{s.thread.is_some()||s.project_draft.is_some()||s.finder.active||s.schedules.visible||s.proposals.visible||s.plugins.visible||s.moonlight.is_some()||s.catch_up.tab_open}
-pub fn is_open(s:&State)->bool{narrow(s)&&(s.responsive.drawer||!has_document(s))}
+// Only mobile uses the session browser itself as the initial document. On
+// narrow desktops the modal drawer would cover the workspace actions.
+pub fn is_open(s:&State)->bool{narrow(s)&&(s.responsive.drawer||(mobile(s)&&!has_document(s)))}
 pub fn observe(s:&mut State,[_,_,w,h]:[f32;4],tx:&mut Tx){
     let before=narrow(s);if s.responsive.width==w&&s.responsive.height==h{return;}
     s.responsive.width=w;s.responsive.height=h;
@@ -19,7 +21,7 @@ pub fn observe(s:&mut State,[_,_,w,h]:[f32;4],tx:&mut Tx){
     tx.request_poll();
 }
 fn trigger(s:&State)->&'static str{if mobile(s){"workspace-menu"}else{"sidebar-toggle"}}
-pub fn close(s:&mut State,tx:&mut Tx){s.responsive.drawer=false;if has_document(s){tx.focus(trigger(s),true);}}
+pub fn close(s:&mut State,tx:&mut Tx){s.responsive.drawer=false;if !mobile(s)||has_document(s){tx.focus(trigger(s),true);}}
 pub fn toggle(s:&mut State,tx:&mut Tx){
     if narrow(s){s.responsive.drawer=!is_open(s);if s.responsive.drawer{tx.focus("sidebar-search",true);}else{tx.focus(trigger(s),true);}}
     else{s.preferences.sidebar_hidden=!s.preferences.sidebar_hidden;s.save_preferences();}
@@ -53,6 +55,18 @@ pub fn drawer(s:&State,size:(f32,f32),browser:El)->El{
     fn runtime(width:f32)->rune::Runtime<State>{
         let mut s=crate::initial();s.demo=true;s.replay_mode=false;s.thread=Some("1580548865910898688".into());s.preferences.sidebar_hidden=false;s.preferences.sidebar_width=Some(510.0);
         let mut rt=rune::Runtime::new(s,crate::ui::view,(width,760.0),rune::Env::new(true,1.0));rt.set_system_reduced_motion(true);for _ in 0..3{rt.frame(0.016);}rt
+    }
+    #[test]fn narrow_workspace_actions_are_reachable_before_and_after_browsing(){
+        let mut rt=runtime(1100.0);
+        rt.update(|s,_|{s.demo=false;s.thread=None;});rt.frame(0.016);
+        assert!(rt.find("workspace-find").is_some() && rt.find("sidebar-drawer").is_none());
+        rt.update(toggle);rt.frame(0.016);
+        assert!(rt.find("sidebar-drawer").is_some());
+        rt.key(Key::Escape.into());rt.frame(0.016);
+        assert!(rt.find("sidebar-drawer").is_none());
+        rt.update(|_,tx|tx.focus("workspace-find",true));rt.frame(0.016);
+        rt.key(Key::Enter.into());rt.key_up(Key::Enter.into());rt.frame(0.016);
+        assert!(rt.state.finder.active);
     }
     #[test]fn narrow_sidebar_is_modal_instead_of_consuming_document_width(){
         let mut rt=runtime(600.0);assert!(rt.find("sidebar-resizer").is_none());

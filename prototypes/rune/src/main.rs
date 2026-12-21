@@ -39,6 +39,7 @@ mod desktop_identity;
 mod thread_windows;
 mod project_create;
 mod conversation_empty;
+mod startup_navigation;
 mod schedules;
 mod schedule_ui;
 mod proposals;
@@ -167,6 +168,7 @@ struct State {
     // Virtual transcript rows receive State but no Cx. Refresh on each root view.
     transcript_reduced_motion: std::cell::Cell<bool>,
     conversation_empty: conversation_empty::Empty,
+    startup_navigation: startup_navigation::Navigation,
     responsive: responsive::Layout,
     detached: bool, pending_thread: Option<Session>,
     windows: thread_windows::Registry,
@@ -217,6 +219,7 @@ fn request_history(s: &mut State) {
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
+    if !s.detached && !s.demo { s.startup_navigation.remember(&session.id); }
     let from_drawer=responsive::is_open(s);s.responsive.drawer=false;
     s.moonlight = None;
     s.schedules.visible = false;
@@ -338,6 +341,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     }
                 }
                 s.projects = snapshot.projects;
+                s.startup_navigation.inventory_updated();
                 s.finder.reindex(&s.projects);
                 if s.finder.active && !s.finder.hits.is_empty() { tx.scroll_into_view("finder-hit-0"); }
                 s.project = s.project.min(s.projects.len().saturating_sub(1));
@@ -426,6 +430,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.clipboard.poll(now, tx);
     changed |= s.thumbnails.poll(s.generation, s.port);
     changed |= read_actions::poll(s);
+    changed |= startup_navigation::poll(s, tx);
     changed |= catch_up::poll(s, now, tx);
     changed |= session_controls::poll(s, now, tx);
     changed |= model_picker::poll(s);
@@ -467,7 +472,7 @@ fn initial() -> State {
             Session { id: String::new(), title: "Native streaming sandbox".into(), thread_id: Some("1580548865910898693".into()), guild_id: None, status: "idle".into(), updated_at: 4, response_at: None, agent_count: 0 },
         ] }] } else { vec![] },
         project: 0, thread: stress.then(|| "1580548865910898688".into()), project_draft: None, choosing_project: false, project_picker: Default::default(),
-        title: if stress { "1,000-message virtualized history · synthetic" } else { "Choose a conversation" }.into(),
+        title: if stress { "1,000-message virtualized history · synthetic" } else { "Threads" }.into(),
         messages: if stress { replay::stress_messages() } else { vec![] },
         status: if stress { "Synthetic dataset · no network requests · variable-height rows" }
             else { "Select a thread · existing backend only" }.into(),
@@ -516,6 +521,7 @@ fn initial() -> State {
         startup_loom: Default::default(),
         transcript_reduced_motion: Default::default(),
         conversation_empty: Default::default(),
+        startup_navigation: Default::default(),
         responsive: Default::default(),
         detached: false, pending_thread: None, windows: Default::default(),
         desktop: desktop::Desktop::new(demo), desktop_waker: None, desktop_id: uuid::Uuid::new_v4().to_string(), window_visible: true,
@@ -575,6 +581,9 @@ fn application(detached: bool) -> App<State> {
     app.on_ready(move |window| {
         let window = window.clone(); let desktop_app = handle.clone(); handle.update(move |s, tx| {
             s.window_state.handle = Some(window.clone());
+            if !s.detached && !s.demo && !s.replay_mode {
+                s.startup_navigation = startup_navigation::Navigation::load(appearance::state_directory().join("last-session.json"));
+            }
             desktop::install(s, window, desktop_app); s.inventory.connect(); s.inventory_busy = s.inventory.busy(); identity::request(s, s.preferences.profile.clone()); tx.request_poll();
         });
     })

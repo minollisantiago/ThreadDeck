@@ -45,7 +45,7 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
         s.controls.stop_thread = None; s.models.open = false; s.commands.open = false;
         s.catch_up.visible = false;
         s.unread = Default::default();
-        s.title = "Pick a conversation".into();
+        s.title = "Threads".into();
     }
     if place.project_draft.is_none() { s.project = place.project.min(s.projects.len().saturating_sub(1)); }
     s.navigation = Default::default();

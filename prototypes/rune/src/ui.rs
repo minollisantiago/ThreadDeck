@@ -156,7 +156,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
 }
 
 fn conversation_state(s: &State,reduced:bool) -> El {
-    if s.project_draft.is_some() { return crate::project_create::welcome(s,reduced); }
+    if crate::conversation_empty::visible(s) { return crate::conversation_empty::view(s,reduced); }
+    if s.project_draft.is_some() { return el(); }
     let t = s.preferences.theme();
     if s.thread.is_some() && s.cursor.is_empty() && s.busy {
         let mut loading = col().key("conversation-loading").role("status").label("Loading conversation").w_full().gap(24.0);
@@ -168,7 +169,7 @@ fn conversation_state(s: &State,reduced:bool) -> El {
         }
         return loading;
     }
-    let (title, detail) = if s.thread.is_none() { ("Pick a conversation", "Choose a thread from the sidebar, or use Ctrl+K to find one.") }
+    let (title, detail) = if s.thread.is_none() { ("Loading thread…", "Waiting for the session inventory.") }
         else if s.history_error.is_some() { ("Conversation unavailable", "Reconnect to load published history. Your draft is preserved.") }
         else { ("No published messages yet", "Send a prompt below to start this conversation.") };
     col().key("conversation-empty").w_full().min_h(220.0).center().gap(12.0)
