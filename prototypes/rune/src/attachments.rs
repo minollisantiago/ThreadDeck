@@ -109,7 +109,11 @@ fn launch_html(s:&mut State){
 pub fn poll_preview(s:&mut State,tx:&mut Tx)->bool{
     let mut changed=s.preview.poll();
     if s.preview.open&&s.preview.html_pending{
-        if s.preview.html_slot.in_window()&&s.preview.html_bounds.0>0.0&&s.preview.html_bounds.1>0.0{
+        // A Safe/Unsafe replacement can mount a new NativeView at identical
+        // geometry, so Rune need not emit another on_layout callback. Readiness
+        // comes from the mounted host, not stale/reset layout bookkeeping; the
+        // launcher validates its actual Win32 client bounds before embedding.
+        if s.preview.html_slot.in_window(){
             s.preview.html_pending=false;changed=true;
             if let(Some(html),Some(mode))=(s.preview.html.clone(),s.preview.html_mode){
                 match crate::html_preview::launch_embedded(html,&s.preview.title,mode,s.port,&s.preview.html_slot,s.desktop_waker.clone()){

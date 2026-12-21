@@ -38,12 +38,16 @@ async function main() {
       const requestId = ++id
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { pending.delete(requestId); reject(new Error(`RPC timeout: ${method}`)) }, 25000)
-        pending.set(requestId, { resolve: value => { clearTimeout(timer); resolve(value) }, reject: error => { clearTimeout(timer); reject(error) } })
+        pending.set(requestId, { resolve: value => { clearTimeout(timer); resolve(value) }, reject: error => { clearTimeout(timer); reject(new Error(`${method} ${JSON.stringify(params)}: ${error.message}`)) } })
         socket.write(JSON.stringify({ jsonrpc: '2.0', id: requestId, method, params }) + '\n')
       })
     }
     const wait = key => rpc('wait', { key, timeout: 15 })
     const click = key => rpc('input', { events: [{ t: 0, type: 'tap', key }] })
+    async function status(text) {
+      try { await rpc('wait', { text, timeout: 15 }) }
+      catch (error) { await fs.writeFile(path.join(root, 'live-tree.json'), JSON.stringify(await rpc('tree'), null, 2)); throw error }
+    }
     async function nativeKey(key) {
       assert.ok(['{ESC}', '{TAB}'].includes(key))
       await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject WScript.Shell).SendKeys('${key}')`], error => error ? reject(error) : resolve()))
@@ -107,7 +111,7 @@ try{$g.CopyFromScreen($r.L,$r.T,0,0,$b.Size);$b.Save('${path.join(root, 'embedde
     await page.waitForFunction(([w, h]) => innerWidth !== w || innerHeight !== h, before)
     assert.equal(await page.locator('#counter').textContent(), 'Count: 3', 'Resize preserves the document')
     await click('preview-change-mode')
-    await rpc('wait', { text: 'Embedded static HTML loaded', timeout: 15 })
+    await status('Embedded static HTML loaded')
     assert.ok(page.isClosed(), 'Switching Safe destroys the interactive renderer')
     await browser.close(); browser = undefined
     await click('preview-source'); await wait('preview-source-scroll')
@@ -115,7 +119,7 @@ try{$g.CopyFromScreen($r.L,$r.T,0,0,$b.Size);$b.Save('${path.join(root, 'embedde
     await fs.rename(path.join(root, 'threaddeck-html-preview.exe'), path.join(root, 'unavailable-helper.exe'))
     try {
       await click('render-html-preview')
-      await rpc('wait', { text: 'Could not start isolated HTML companion', timeout: 15 })
+      await status('Could not start isolated HTML companion')
       await click('preview-source'); await wait('preview-source-scroll')
     } finally {
       await fs.rename(path.join(root, 'unavailable-helper.exe'), path.join(root, 'threaddeck-html-preview.exe'))
