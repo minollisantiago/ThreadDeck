@@ -37,11 +37,27 @@ fn control(t: Theme, key: String, phase: Phase, source: String, icon: El) -> El 
         .on_press(move |s: &mut State, tx: &mut Tx| copy(s, tx, key.clone(), source.clone()))
 }
 fn phase(s: &State, key: &str) -> Phase { if s.clipboard.key == key { s.clipboard.phase } else { Phase::Idle } }
+
+// Keep both glyphs mounted so the outgoing and incoming transitions can overlap
+// and reverse. Override Rune's reduced-motion fade: Electron switches instantly.
+fn code_icons(key: &str, copied: bool, copy: El, checks: El, reduced: bool) -> El {
+    let layer = |icon: El, suffix: &str, visible: bool, hidden_scale: f32| {
+        let icon = icon.key(format!("{key}-{suffix}")).absolute(0.0, 0.0)
+            .opacity(if visible { 1.0 } else { 0.0 })
+            .scale(if visible { 1.0 } else { hidden_scale });
+        if reduced { return icon.instant_changes(); }
+        icon.opacity_motion(rune::Curve::tween(0.28, rune::Easing::cubic(0.25, 0.1, 0.25, 1.0)))
+            .scale_motion(rune::Curve::tween(0.28, rune::Easing::cubic(0.2, 0.8, 0.2, 1.0)))
+    };
+    el().size(16.0, 16.0).a11y_hidden()
+        .child(layer(copy, "idle", !copied, 0.65))
+        .child(layer(checks, "success", copied, 0.75))
+}
 pub fn response_copy(s: &State, message: &Message, source: String) -> El {
     let key = format!("copy-{}", message.id); let p = phase(s, &key); let t = s.preferences.theme();
     let mut out = col().w_full().pt(10.0).child(control(t, key, p, source,
         shell::icon(s, if p == Phase::Copied { "Check" } else { "Copy" }, 15.0, if p == Phase::Copied { t.ink } else { t.subtle })));
-    if p == Phase::Copied { out = out.child(text("Markdown copied").role("status").font(TextStyle::new(10.0, 400.0)).color(t.subtle)); }
+    if p == Phase::Copied { out = out.child(el().role("status").label("Markdown copied").absolute(0.0, 0.0).size(1.0, 1.0)); }
     if p == Phase::Failed { out = out.child(text(s.clipboard.error.clone().unwrap_or_default()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()); }
     out
 }
@@ -75,11 +91,15 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
     let t = s.preferences.theme();
     let md = if let Some((epoch, len)) = stream { Markdown::for_stream(StreamSourceKey::new(1, epoch, len)) } else { Markdown::borrowed() };
     let id = key.to_owned(); let copied_key = s.clipboard.key.clone(); let active = s.clipboard.phase;
-    let copy_icon = shell::icon(s, "Copy", 15.0, t.subtle); let check_icon = shell::icon(s, "Check", 15.0, t.ink);
+    let copy_icon = shell::icon(s, "Copy", 16.0, t.subtle); let check_icon = shell::icon(s, "CheckCheck", 16.0, t.accent);
+    let reduced = s.transcript_reduced_motion.get();
     let code_frame = move |card: El, block: usize, source: &str| {
         let key = format!("copy-code-{id}-{block}"); let p = if copied_key == key { active } else { Phase::Idle };
-        let mut frame = el().w_full().child(card.key(format!("code-card-{id}-{block}")).pt(52.0).pb(26.0)).child(control(t, key, p, source.into(),
-            if p == Phase::Copied { check_icon.clone() } else { copy_icon.clone() }).label(if p==Phase::Copied{"Code copied"}else{"Copy code"}).help(if p == Phase::Copied { "Code copied" } else { "Copy code" }).pin(None, Some(10.0), Some(10.0), None));
+        let icons = code_icons(&key, p == Phase::Copied, copy_icon.clone(), check_icon.clone(), reduced);
+        let name = if p == Phase::Copied { "Code copied" } else { "Copy code" };
+        let button = control(t, key, p, source.into(), icons).size(36.0,36.0).label(name).help(name)
+            .pin(None, Some(10.0), Some(10.0), None);
+        let mut frame = el().w_full().child(card.key(format!("code-card-{id}-{block}")).pt(52.0).pb(26.0)).child(button);
         if p == Phase::Failed { frame = col().w_full().child(frame).child(text("Could not copy code. Try again.").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger)); }
         frame
     };
@@ -87,7 +107,7 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
     md.selectable(true).streaming(streaming)
         .quote_frame(move|quote,_|crate::accent_card::frame("",8.0,t.surface,t.accent).px(17.0).py(12.0).child(quote))
         .streaming_motion(false).tasks_read_only().scroll_wide(true).wrap_anywhere(true)
-        .code_frame_key((key, &s.clipboard.key, s.clipboard.phase, s.preferences.mode == Mode::Dark))
+        .code_frame_key((key, &s.clipboard.key, s.clipboard.phase, t.accent, reduced, s.preferences.mode == Mode::Dark))
         .code_frame(move |card, c| code_frame(card, c.index, c.source))
         .diff_frame(move |card, c| diff_frame(card, c.index, c.source))
         .on_link_tx(open_link).render_str(&style(s), source).key(format!("markdown-{key}")).w_full()
@@ -135,5 +155,35 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
         assert!((100.0..105.0).contains(&code[3]),"One code line needs 52px + 26px padding exactly once: {code:?}");
         rt.update(|s,_|s.clipboard=Feedback{key:"copy-code-fixture-0".into(),phase:Phase::Copied,..Default::default()});rt.frame(0.0);
         assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("copy-code-fixture-0")&&e.label.as_deref()==Some("Code copied")));
+    }
+    #[test]
+    fn code_success_crossfades_only_on_acknowledgement_and_respects_reduced_motion() {
+        for reduced in [false, true] {
+            let mut s = crate::initial(); s.demo = true;
+            let mut rt = rune::Runtime::new(s, |s,cx| {
+                s.transcript_reduced_motion.set(cx.is_reduced_motion());
+                fragment(s, "fixture", "```\ncopy this\n```", false)
+            },
+                (500.0, 300.0), rune::Env::new(true, 1.0));
+            rt.set_system_reduced_motion(reduced);
+            let key = "copy-code-fixture-0";
+            let opacity = |rt: &rune::Runtime<State>, suffix: &str| rt.presented(&format!("{key}-{suffix}")).unwrap().1;
+            rt.frame(0.0);
+            rt.update(|s,_| s.clipboard = Feedback { key: key.into(), phase: Phase::Pending, ..Default::default() });
+            rt.frame(0.0);
+            assert_eq!(opacity(&rt,"success"), 0.0);
+            rt.update(|s,_| s.clipboard.finish(1, 1, key, Ok(())));
+            rt.frame(0.0);
+            for _ in 0..7 { rt.frame(0.02); }
+            let check = opacity(&rt,"success");
+            assert!((opacity(&rt,"idle") + check - 1.0).abs() < 0.01);
+            if reduced { assert_eq!(check, 1.0); } else { assert!((0.65..0.95).contains(&check), "{check}"); }
+            for _ in 0..9 { rt.frame(0.02); }
+            assert_eq!(opacity(&rt,"success"), 1.0);
+            rt.update(|s,_| s.clipboard = Feedback::default());
+            rt.frame(0.0);
+            for _ in 0..16 { rt.frame(0.02); }
+            assert_eq!(opacity(&rt,"idle"), 1.0);
+        }
     }
 }

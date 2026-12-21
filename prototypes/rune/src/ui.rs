@@ -11,6 +11,7 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    s.transcript_reduced_motion.set(cx.is_reduced_motion());
     crate::workspace_rail::configure_help(s, cx);
     let viewport=cx.window_size();let body = workspace(s, viewport, cx.is_reduced_motion());
     let body=if crate::window_chrome::enabled() { crate::window_chrome::frame(s, cx, body) } else { body };
