@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Newspaper, Plus, Search, X } from 'lucide-react'
 import { BrandLogo } from '../components/brand-logo'
+import { WorkspaceEmpty } from './conversation-empty'
 import type { Project, Session, Snapshot } from '../../shared/model'
 import { useSnapshotVerified } from '../hooks/use-snapshot-verified'
 import { fuzzyScore } from '../../shared/search'
@@ -271,7 +272,8 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {summaryVisible && <CatchUpPane entries={catchUp.entries} open={open} connected={snapshot?.health === 'connected'} cache={summaryCache} />}
     {!documentSection && selected && <Suspense fallback={<main className="chat-pane"><div className="chat-transcript"><ConversationSkeleton /></div></main>}><ConversationPane key={selected.session?.id || `new:${selected.project.id}`} target={selected} focusRequest={focusRequest} mobileSidebar={!detached && narrow} sidebarOpen={sidebarOpen} sidebar={toggleSidebar} created={(session, project) => { if (!detached) rememberSession(session); setTarget({ session, project }); setFocusRequest(value => value + 1) }} markRead={markRead} /></Suspense>}
     </div>}
-    {!hasPane && <main className={`chat-pane chat-empty-workspace${detached ? ' detached-thread-empty' : ''}`}><div><BrandLogo size={36} aria-hidden="true" /><h2>{missingSession ? detached ? 'This thread is unavailable' : 'Your last thread is unavailable' : detached ? 'Loading thread…' : 'Pick up a conversation'}</h2><p>{missingSession ? 'It isn’t in the available sessions. Choose another thread or start a new one.' : detached ? 'Waiting for the dashboard connection and session inventory.' : 'Choose a thread from the sidebar, or find somewhere new to start.'}</p><button onClick={find}>Find a thread <kbd>Ctrl K</kbd></button></div></main>}
+    {!hasPane && detached && <main className="chat-pane chat-empty-workspace detached-thread-empty"><div><BrandLogo size={36} aria-hidden="true" /><h2>{missingSession ? 'This thread is unavailable' : 'Loading thread…'}</h2><p>{missingSession ? 'It isn’t in the available sessions. Choose another thread or start a new one.' : 'Waiting for the dashboard connection and session inventory.'}</p><button onClick={find}>Find a thread <kbd>Ctrl K</kbd></button></div></main>}
+    {!hasPane && !detached && <main className="chat-pane chat-workspace-start"><WorkspaceEmpty missing={missingSession} find={find} create={newSession} connect={discover} /></main>}
     {!detached && !hasPane && <button className="chat-manager-new" onClick={find}><Search size={15} />Find conversation <kbd>Ctrl K</kbd></button>}
     <ScheduleDialogs projects={projects} />
     {finder && <SessionFinder currentProject={target?.project} sessions={sessions} projects={projects} select={open} create={start} close={() => setFinder(false)} newSession={newSession} history={() => { setFinder(false); setHistoryOpen(true) }} />}

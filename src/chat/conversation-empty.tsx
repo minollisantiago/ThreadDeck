@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pause, Play } from 'lucide-react'
 import './conversation-empty.css'
 
@@ -8,7 +8,7 @@ const weave = Array.from({ length: 26 }, (_, index) => Array.from({ length: 41 }
   return index < 18 ? `${index * 18 + wave},${along}` : `${along},${(index - 18) * 50 + wave * .2}`
 }).join(' '))
 
-export function ConversationEmpty({ projectName, disabled, hasDraft, choose }: { projectName: string; disabled: boolean; hasDraft: boolean; choose: (text: string) => void }) {
+function LoomFrame({ label, children }: { label: string; children: ReactNode }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const binding = useRef<{ pause: (value: boolean) => void; dispose: () => void } | null>(null)
   const [engine, setEngine] = useState<'webgl' | 'fallback'>('fallback')
@@ -26,17 +26,32 @@ export function ConversationEmpty({ projectName, disabled, hasDraft, choose }: {
     return () => { cancelled = true; binding.current?.dispose(); binding.current = null }
   }, [])
   useEffect(() => { binding.current?.pause(paused) }, [paused])
-  return <section className="chat-empty" aria-label="New conversation" data-engine={engine}>
+  return <section className="chat-empty" aria-label={label} data-engine={engine}>
     <div className="chat-empty-weave" aria-hidden="true"><svg viewBox="0 0 340 400" preserveAspectRatio="none">{weave.map((points, index) => <polyline key={index} points={points} />)}</svg></div>
     <canvas ref={canvas} className="chat-empty-canvas" aria-hidden="true" />
-    <div className="chat-empty-copy">
-      <p>Your first prompt creates a linked Kimaki session and Discord thread in {projectName}.</p>
-      <div className="chat-empty-prompts" role="group" aria-label="Suggested prompts">
-        <span className="chat-empty-label">Suggested prompts</span>
-        {suggestions.map(text => <button key={text} type="button" disabled={disabled || hasDraft} onClick={() => choose(text)}>{text}</button>)}
-      </div>
-      {hasDraft && <span className="chat-empty-draft-hint">Clear your draft to use a suggestion.</span>}
-    </div>
+    <div className="chat-empty-copy">{children}</div>
     {engine === 'webgl' && <button type="button" className="chat-empty-motion" onClick={() => setPaused(value => !value)} aria-pressed={paused} aria-label={paused ? 'Resume loom animation' : 'Pause loom animation'}>{paused ? <Play size={12} aria-hidden="true" /> : <Pause size={12} aria-hidden="true" />}</button>}
   </section>
+}
+
+export function WorkspaceEmpty({ missing, find, create, connect }: { missing: boolean; find: () => void; create: () => void; connect: () => void }) {
+  return <LoomFrame label="Conversation actions">
+    {missing && <p role="status">Your last thread is unavailable.</p>}
+    <div className="chat-empty-prompts chat-empty-actions">
+      <button type="button" onClick={find} aria-keyshortcuts="Control+K Meta+K">Find a conversation <kbd aria-hidden="true">Ctrl K</kbd></button>
+      <button type="button" onClick={create} aria-keyshortcuts="Control+N Meta+N">New conversation <kbd aria-hidden="true">Ctrl N</kbd></button>
+      <button type="button" onClick={connect} aria-keyshortcuts="Control+J Meta+J">Connect a project <kbd aria-hidden="true">Ctrl J</kbd></button>
+    </div>
+  </LoomFrame>
+}
+
+export function ConversationEmpty({ projectName, disabled, hasDraft, choose }: { projectName: string; disabled: boolean; hasDraft: boolean; choose: (text: string) => void }) {
+  return <LoomFrame label="New conversation">
+    <p>Your first prompt creates a linked Kimaki session and Discord thread in {projectName}.</p>
+    <div className="chat-empty-prompts" role="group" aria-label="Suggested prompts">
+      <span className="chat-empty-label">Suggested prompts</span>
+      {suggestions.map(text => <button key={text} type="button" disabled={disabled || hasDraft} onClick={() => choose(text)}>{text}</button>)}
+    </div>
+    {hasDraft && <span className="chat-empty-draft-hint">Clear your draft to use a suggestion.</span>}
+  </LoomFrame>
 }

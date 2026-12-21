@@ -1,4 +1,10 @@
 .chat-transcript.chat-transcript-empty { display: flex; align-items: safe center; container-type: inline-size; }
+.chat-pane.chat-workspace-start { overflow: auto; padding: 24px; justify-content: safe center; container-type: inline-size; }
+.chat-workspace-start .chat-empty { max-width: 800px; margin-inline: auto; }
+.chat-empty-actions button { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.chat-empty-actions kbd { white-space: nowrap; }
+@media (max-width: 760px) { .chat-pane.chat-workspace-start { display: none; } }
+@media (min-width: 761px) { .chat-workspace .chat-manager-new { display: none; } }
 .chat-empty { position: relative; isolation: isolate; width: 100%; min-height: 320px; display: flex; align-items: center; padding: 32px 0; }
 .chat-empty-copy { position: relative; z-index: 1; width: 48%; min-width: 0; }
 .chat-empty-copy > p { margin: 0 0 25px; font-size: 12px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
