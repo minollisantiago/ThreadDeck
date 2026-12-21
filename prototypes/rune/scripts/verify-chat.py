@@ -735,6 +735,23 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--editor-only' in sys.argv:
+                reset('editor-parity')
+                text = 'café first line\nKeep the expanded editor draft.'
+                expand = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, text), tap(1.8, 'toggle-composer')]
+                nodes, _ = capture('editor-parity-dark', expand, 3)
+                for key in ('expanded-editor-heading', 'restore-compact-composer', 'toggle-vim', 'vim-mode'):
+                    assert any(n.get('key') == key for n in nodes), key
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == text for n in nodes)
+                shutil.copy2(root / 'editor-parity-dark/screen.png', '/tmp/opencode/rune-editor-parity-dark.png')
+                nodes, _ = capture('editor-parity-light', [tap(.3, 'theme-toggle'), *expand], 3, scale=1.25)
+                shutil.copy2(root / 'editor-parity-light/screen.png', '/tmp/opencode/rune-editor-parity-light.png')
+                nodes, _ = capture('editor-parity-restore', expand + [tap(2.2, 'restore-compact-composer')], 3)
+                assert not any(n.get('key') == 'expanded-editor-heading' for n in nodes)
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == text and n.get('focused') for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: expanded editor dark/light heading, native text and trailing Vim controls; Back to chat preserves and focuses the exact draft without sending.')
+                return
             if '--transcript-only' in sys.argv:
                 reset('transcript-rich')
                 events = [tap(.6, 'thread-0'), {'t': 1.4, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': -3000}]

@@ -107,8 +107,10 @@ pub fn view(s: &State) -> El {
         .on_hover_change(|s:&mut State,inside,_|s.shell.composer_hovered=inside);
     if s.composer.expanded {
         panel = panel.max_w(f32::MAX).grow(1.0).min_h(0.0).h_full().label("Expanded prompt editor")
-            .child(el().key("restore-compact-composer").role("button").label("Back to chat").focusable(true).min_h(36.0).focus_ring(2.0, 2.0, t.ink)
-                .child(text("Back to chat · Ctrl P, P").font(font(11.0)).color(t.ink)).on_press(toggle));
+            .child(row().key("expanded-editor-heading").w_full().py(22.0).justify_end()
+                .child(row().key("restore-compact-composer").role("button").label("Back to chat").focusable(true).gap(10.0).center_y().focus_ring(2.0, 2.0, t.ink)
+                    .child(text("Back to chat").font(TextStyle::new(12.0,400.0).lh(18.0)).color(t.muted))
+                    .child(el().px(4.0).py(2.0).radius(4.0).border(1.0,t.rule).child(text("Ctrl P · P").font(TextStyle::new(9.0,400.0).lh(13.5)).color(t.subtle))).on_press(toggle)));
     }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     panel = panel.child(crate::session_controls::connection(s));
@@ -137,9 +139,10 @@ pub fn view(s: &State) -> El {
         let (search_matches, search_limited) = if s.composer.expanded && s.preferences.vim_enabled() {
             s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).map_or((vec![], false), |(_, editor)| editor.search_matches(&draft.text.text))
         } else { (vec![], false) };
-        let field = text_input(&draft.text, font(13.0)).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
+        let editor_font=if s.composer.expanded{TextStyle::new(14.0,400.0).lh(26.6)}else{font(13.0)};
+        let field = text_input(&draft.text, editor_font).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
             .text_highlights(search_matches.into_iter().enumerate().map(|(index, range)| rune::TextHighlight::new(range, appearance::mix(t.accent, t.surface, 0.22)).pad(0.0).vpad(0.0).radius(2.0).key(format!("vim-match-{index}"))))
-            .placeholder("Ask anything, / for commands and skills, or attach files…", t.subtle).color(t.text).w_full().px(19.0).pt(18.0).pb(4.0)
+            .placeholder("Ask anything, / for commands and skills, or attach files…", t.subtle).color(t.text).w_full().px(if s.composer.expanded{16.0}else{19.0}).pt(if s.composer.expanded{20.0}else{18.0}).pb(if s.composer.expanded{20.0}else{4.0})
             .return_inserts_newline(true)
             .expanded(s.commands.open && s.commands.inline).controls(if s.commands.inline { "command-options" } else { "" })
             .active_descendant(if s.commands.inline { crate::command_picker::active_option(s) } else { String::new() })
@@ -201,23 +204,25 @@ pub fn view(s: &State) -> El {
         .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     if s.thread.is_some()&&s.controls.supports("model-controls"){tools=tools.child(crate::model_picker::toolbar(s));}
+    // In Electron expanded controls trail the spacer; model controls stay left.
+    tools=tools.child(el().grow(1.0).min_w(0.0));
     if s.composer.expanded {
+        tools=tools.border_sides([1.0,0.0,0.0,0.0],t.rule);
         if s.preferences.vim_enabled() {
             let current = s.composer.vim_editor.as_ref().filter(|(key, _)| Some(key) == s.draft_key()).map(|(_, editor)| editor);
-            tools = tools.child(text(current.map_or("NORMAL", |editor| editor.label())).key("vim-mode").role("status").label("Vim mode").font(font(10.0)).color(t.ink));
+            tools = tools.child(text(current.map_or("NORMAL", |editor| editor.label())).key("vim-mode").role("status").label("Vim mode").font(font(10.0).tracking(0.6)).color(t.ink));
             if let Some(status) = current.and_then(|editor| editor.status.as_ref()) {
                 panel = panel.child(text(status).key("vim-status").role("status").font(font(10.0)).color(t.warning).w_full().wrap());
             }
         }
-        tools = tools.child(el().key("toggle-vim").role("button").label(if s.preferences.vim_enabled() { "Vim on; turn Vim off" } else { "Vim off; turn Vim on" }).checked(s.preferences.vim_enabled()).focusable(true).min_h(34.0).px(8.0).radius(6.0).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        tools = tools.child(el().key("toggle-vim").role("button").label(if s.preferences.vim_enabled() { "Vim on; turn Vim off" } else { "Vim off; turn Vim on" }).checked(s.preferences.vim_enabled()).focusable(true).min_h(34.0).px(8.0).radius(6.0).border(1.0,t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
             .child(text(if s.preferences.vim_enabled() { "Vim on" } else { "Vim off" }).font(font(11.0)).color(t.ink)).on_press(toggle_vim));
     }
     let working=crate::chat_header::working(s);
     let send_only=draft.and_then(|d|crate::command_picker::parse(&d.text.text,&s.commands.entries)).is_some_and(|(entry,_)|entry.kind=="skill"||entry.kind=="control");
     let queued=working&&!send_only;
     let pending=s.composer.outgoing.iter().any(|item|&item.thread==thread&&!item.terminal());
-    tools=tools.child(el().grow(1.0).min_w(0.0))
-        .child(crate::composer_chrome::tool(s,"toggle-composer",if s.composer.expanded{"Restore compact composer"}else{"Expand composer"},false,toggle));
+    tools=tools.child(crate::composer_chrome::tool(s,"toggle-composer",if s.composer.expanded{"Restore compact composer"}else{"Expand composer"},false,toggle));
     if working&&s.controls.supports("abort"){tools=tools.child(crate::composer_chrome::stop(s));}
     if s.controls.supports("audio-prompt")&&!s.composer.recording.pending()&&!draft.is_some_and(|d|d.files.iter().any(|file|file.audio_prompt)){
         tools=tools.child(crate::composer_chrome::tool(s,"record-audio","Record audio prompt",!crate::audio_recording::can_start(s),crate::audio_recording::start));
@@ -346,5 +351,19 @@ pub fn outgoing(s: &State) -> El {
         let short = height("Hello"); let medium = height("One\nTwo\nThree\nFour"); let long = height(&"More\n".repeat(50));
         assert!(short >= 62.0 && short < medium, "short={short}, medium={medium}");
         assert!(long <= 180.0 && long >= medium, "long={long}, medium={medium}");
+    }
+    #[test]fn expanded_editor_matches_heading_metrics_and_preserves_draft_selection_when_restored(){
+        let mut state=crate::initial();state.demo=false;state.replay_mode=false;state.composer=composer::Composer::new(true);state.preferences.vim=Some(true);
+        let id="1580548865910898688";state.thread=Some(id.into());state.composer.expanded=true;
+        let mut edit=TextEdit::new("café\nRetain this selection");edit.set_selection(0,5);let carets=edit.carets();
+        state.composer.drafts.insert(id.into(),composer::Draft{text:edit,files:vec![]});
+        let mut rt=Runtime::new(state,|s,_|col().w_full().h_full().child(view(s)),(1000.0,800.0),Env::new(true,1.0));rt.frame(0.0);
+        let header=rt.presented("expanded-editor-heading").unwrap().0;let back=rt.presented("restore-compact-composer").unwrap().0;
+        assert!(header[3]>=62.0&&header[3]<65.0,"{header:?}");assert!(back[0]>500.0,"Back to chat is right-aligned");
+        let elements=rt.elements();let input=elements.iter().find(|e|e.key.as_deref()==Some("composer-1580548865910898688")).unwrap();
+        assert_eq!(input.text_style.as_ref().unwrap().size,14.0);assert_eq!(input.text_style.as_ref().unwrap().line_height,26.6);
+        assert!(rt.presented("toggle-vim").unwrap().0[0]>500.0);
+        rt.update(toggle);rt.frame(0.0);assert!(!rt.state.composer.expanded);assert_eq!(rt.state.composer.drafts[id].text.carets(),carets);
+        rt.update(toggle);rt.frame(0.0);assert_eq!(rt.state.composer.drafts[id].text.text,"café\nRetain this selection");assert_eq!(rt.state.composer.drafts[id].text.carets(),carets);assert!(rt.state.composer.outgoing.is_empty());
     }
 }
