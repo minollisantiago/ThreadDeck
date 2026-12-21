@@ -1280,8 +1280,12 @@ exit $p.ExitCode"""
                 print('PASS: one modal undo restores the exact draft after native multicaret paste plus engine typing.')
 
                 reset()
+                # The expanded input now fills its viewport. Its center can be
+                # below the last glyph, so target the actual second source row
+                # instead of accidentally testing an assumed natural field height.
+                field = next(n['rect'] for n in nodes if n.get('key') == f'composer-{A}' and 'rect' in n)
                 nodes, native_state = capture('vim-block-native-pointer-collapse', block_opened + rectangle + modal_keys(4.4, ['I']) + [
-                    tap(4.8, f'composer-{A}')] + modal_keys(5.1, ['!', 'Escape']), 6.2)
+                    {'t': 4.8, 'type': 'tap', 'x': field[0] + field[2] / 2, 'y': field[1] + 20 + 26.6 * 1.5, 'hold': .03}] + modal_keys(5.1, ['!', 'Escape']), 6.2)
                 assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == 'abcd\nefgh!\nijkl'
                 assert not state['submits']
                 print('PASS: native pointer collapse in block Insert clears engine followers before typing, so only the clicked caret edits.')
