@@ -20,7 +20,13 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.draft_key().is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.rename.open || s.shell.popup.is_some() { return false; }
     let p = matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("p")) || matches!(event.key, rune::Key::Command('p'));
-    if event.mods.cmd && !event.mods.shift && p { s.composer.editor_prefix = Some(std::time::Instant::now()); return true; }
+    if event.mods.cmd && !event.mods.shift && !event.mods.alt && p {
+        if !tx.key_repeat() {
+            s.composer.editor_prefix = Some(std::time::Instant::now());
+            if let Some(key) = s.draft_key() { tx.focus(format!("composer-{key}"), true); }
+        }
+        return true;
+    }
     if let Some(at) = s.composer.editor_prefix.take() {
         if !event.mods.alt && p && at.elapsed() < std::time::Duration::from_secs(2) { toggle(s, tx); return true; }
     }

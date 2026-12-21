@@ -859,6 +859,13 @@ exit $p.ExitCode"""
                 return
             if '--editor-only' in sys.argv:
                 reset('editor-parity')
+                focus = [tap(.6, 'thread-0'), tap(.95, 'composer-upload-storage'),
+                         {'t': 1.4, 'type': 'key', 'name': 'p', 'cmd': True, 'ctrl': True}]
+                nodes, _ = capture('editor-focus-shortcut', focus, 2.1)
+                assert any(n.get('key') == f'composer-{A}' and n.get('focused') for n in nodes)
+                nodes, _ = capture('editor-expand-shortcut', focus + [typing(1.7, 'p')], 2.4)
+                assert any(n.get('key') == 'expanded-editor-heading' for n in nodes)
+                assert not state['submits'] and not state['uploads']
                 text = 'café first line\nKeep the expanded editor draft.'
                 expand = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, text), tap(1.8, 'toggle-composer')]
                 nodes, _ = capture('editor-parity-dark', expand, 3)
