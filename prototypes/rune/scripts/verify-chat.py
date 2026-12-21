@@ -816,7 +816,8 @@ exit $p.ExitCode"""
             assert not any(n.get('key') == 'upload-storage-confirm' for n in nodes)
             print('PASS: uncertain cleanup never retries and requires a read-only refresh before another explicit action.')
             reset('storage-unavailable')
-            nodes, _ = capture('storage-unavailable', storage_open, 2, extra_args=('--size', '430x760'))
+            # On narrow windows the startup review covers the session browser.
+            nodes, _ = capture('storage-unavailable', [tap(.6, f'review-open-{A}'), tap(1.1, 'composer-upload-storage')], 2, extra_args=('--size', '430x760'))
             assert any(n.get('key') == 'upload-storage-error' for n in nodes) and not state.get('storage_cleans')
             protected_root = root / 'storage-protected-state/ThreadDeckRunePrototype/drafts'
             protected_root.mkdir(parents=True)
@@ -911,7 +912,7 @@ exit $p.ExitCode"""
                 shutil.copy2(root / 'editor-parity-light/screen.png', '/tmp/opencode/rune-editor-parity-light.png')
                 markdown = '# Heading café\n\n**Bold words** and *italic* with [a link](https://example.com).\n~~Old text~~ and `**literal**`.\n\n' + '**Wrapped bold text café. ' + 'A longer sentence for wrapping. ' * 10 + '**\nFinal line\n'
                 fast_type = {**typing(1, markdown), 'every': .0001}
-                rich_events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), fast_type, tap(1.8, 'toggle-composer')]
+                rich_events = [tap(.6, f'review-open-{A}'), tap(.9, f'composer-{A}'), fast_type, tap(1.8, 'toggle-composer')]
                 nodes, _ = capture('editor-markdown', rich_events, 3, extra_args=('--size', '1080x760'))
                 field = next(n for n in nodes if n.get('key') == f'composer-{A}' and 'rect' in n)
                 assert field['text'] == markdown
