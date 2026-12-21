@@ -39,7 +39,7 @@ fn control(t: Theme, key: String, phase: Phase, source: String, icon: El) -> El 
 fn phase(s: &State, key: &str) -> Phase { if s.clipboard.key == key { s.clipboard.phase } else { Phase::Idle } }
 pub fn response_copy(s: &State, message: &Message, source: String) -> El {
     let key = format!("copy-{}", message.id); let p = phase(s, &key); let t = s.preferences.theme();
-    let mut out = col().w_full().pt(12.0).child(control(t, key, p, source,
+    let mut out = col().w_full().pt(10.0).child(control(t, key, p, source,
         shell::icon(s, if p == Phase::Copied { "Check" } else { "Copy" }, 15.0, if p == Phase::Copied { t.ink } else { t.subtle })));
     if p == Phase::Copied { out = out.child(text("Markdown copied").role("status").font(TextStyle::new(10.0, 400.0)).color(t.subtle)); }
     if p == Phase::Failed { out = out.child(text(s.clipboard.error.clone().unwrap_or_default()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()); }
@@ -50,13 +50,20 @@ pub fn style(s: &State) -> MarkdownStyle {
     MarkdownStyle::neutral(s.preferences.mode == Mode::Dark).text(t.muted).muted(t.subtle).link(t.ink)
         .body_font(TextStyle::new(14.0, 400.0).lh(25.9)).strong_color(t.text).strong_weight(600.0)
         .code_block_font(TextStyle::new(12.0, 400.0).lh(22.8).mono()).code_block_text(t.text)
-        .heading_color(t.text).heading_font(1, TextStyle::new(22.0, 600.0).lh(34.1))
-        .heading_font(2, TextStyle::new(19.0, 600.0).lh(29.45)).heading_font(3, TextStyle::new(16.0, 600.0).lh(24.8))
-        .heading_margin(1, 16.0, 12.0).heading_margin(2, 16.0, 12.0).heading_margin(3, 16.0, 12.0)
-        .paragraph_margin(0.0, 16.0).list(22.0, 4.0).list_markers_outside(true)
-        .code_block(t.surface, t.rule).code_block_radius(12.0).code_block_padding(20.0, 26.0)
-        .inline_code_bg(t.row).inline_code_text(t.text).quote(t.accent, 0.0, 0.0, t.muted).quote_margin(20.0,20.0)
-        .table(t.rule, t.surface).table_font(TextStyle::new(12.0, 400.0).lh(22.2)).table_cell_padding(12.0, 10.0)
+        // Chromium computed values from the index + conversation bundles: h1
+        // retains the global 1.25 line height; h2-h4 inherit Markdown's 1.85.
+        .heading_color(t.text).heading_font(1, TextStyle::new(22.0, 600.0).lh(27.5).tracking(-0.4))
+        .heading_font(2, TextStyle::new(19.0, 600.0).lh(35.15).tracking(-0.4)).heading_font(3, TextStyle::new(16.0, 600.0).lh(29.6).tracking(-0.4))
+        .heading_font(4,TextStyle::new(14.0,600.0).lh(25.9).tracking(-0.4))
+        .heading_margin(1, 16.0, 12.0).heading_margin(2, 16.0, 12.0).heading_margin(3, 16.0, 12.0).heading_margin(4,16.0,12.0)
+        .paragraph_margin(0.0, 16.0).list(22.0, 0.0).list_margin(12.0,20.0).list_markers_outside(true)
+        // The code-frame hook supplies the full 52/26 vertical inset; a second
+        // inner inset would double-pad every fenced block.
+        .code_block(t.surface, t.rule).code_block_radius(12.0).code_block_padding(20.0, 0.0).code_margin(18.0,18.0).syntax_highlight(false)
+        .inline_code_font(1.0,400.0).inline_code_pad(0.0).inline_code_bg(rune::Color::TRANSPARENT).inline_code_text(t.muted).shortcut_keycaps(false)
+        .quote(t.accent, 0.0, 0.0, t.muted).quote_margin(20.0,20.0)
+        .table(t.rule, t.surface).table_outline(None).table_header_text(t.text).table_header_weight(700.0)
+        .table_font(TextStyle::new(12.0, 400.0).lh(22.2)).table_cell_padding(12.0, 10.0).table_header_pad(12.0,10.0).table_tabular_figures(false)
         .table_margin(20.0, 20.0).rule(t.rule).selection(t.accent.alpha(0.25))
 }
 pub fn view(s: &State, message: &Message, index: usize) -> El {
@@ -71,8 +78,8 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
     let copy_icon = shell::icon(s, "Copy", 15.0, t.subtle); let check_icon = shell::icon(s, "Check", 15.0, t.ink);
     let code_frame = move |card: El, block: usize, source: &str| {
         let key = format!("copy-code-{id}-{block}"); let p = if copied_key == key { active } else { Phase::Idle };
-        let mut frame = el().w_full().child(card.pt(52.0).pb(26.0)).child(control(t, key, p, source.into(),
-            if p == Phase::Copied { check_icon.clone() } else { copy_icon.clone() }).label("Copy code").help(if p == Phase::Copied { "Code copied" } else { "Copy code" }).pin(None, Some(10.0), Some(10.0), None));
+        let mut frame = el().w_full().child(card.key(format!("code-card-{id}-{block}")).pt(52.0).pb(26.0)).child(control(t, key, p, source.into(),
+            if p == Phase::Copied { check_icon.clone() } else { copy_icon.clone() }).label(if p==Phase::Copied{"Code copied"}else{"Copy code"}).help(if p == Phase::Copied { "Code copied" } else { "Copy code" }).pin(None, Some(10.0), Some(10.0), None));
         if p == Phase::Failed { frame = col().w_full().child(frame).child(text("Could not copy code. Try again.").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger)); }
         frame
     };
@@ -116,5 +123,17 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
         feedback.finish(2, 2, "code-2", Ok(())); assert_eq!(feedback.phase, Phase::Pending);
         feedback.finish(2, 2, "code-1", Err("Clipboard unavailable".into())); assert_eq!(feedback.phase, Phase::Failed);
         feedback.finish(2, 2, "code-1", Ok(())); assert_eq!(feedback.phase, Phase::Copied);
+    }
+    #[test]fn heading_metrics_and_code_copy_name_match_the_computed_electron_styles(){
+        let mut s=crate::initial();s.demo=true;
+        let mut rt=rune::Runtime::new(s,|s,_|el().w_full().child(fragment(s,"fixture","# Main\n\n## Secondary\n\n### Third\n\n#### Fourth\n\n```rust\nlet value = 1;\n```",false)),(800.0,800.0),rune::Env::new(true,1.0));rt.frame(0.0);
+        let elements=rt.elements();
+        for(label,height)in[("Main",27.5),("Secondary",35.15),("Third",29.6),("Fourth",25.9)]{
+            let style=elements.iter().find(|e|e.text.as_deref()==Some(label)).unwrap().text_style.as_ref().unwrap();assert!((style.line_height-height).abs()<0.01,"{label}");
+        }
+        let code=rt.presented("code-card-fixture-0").unwrap().0;
+        assert!((100.0..105.0).contains(&code[3]),"One code line needs 52px + 26px padding exactly once: {code:?}");
+        rt.update(|s,_|s.clipboard=Feedback{key:"copy-code-fixture-0".into(),phase:Phase::Copied,..Default::default()});rt.frame(0.0);
+        assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("copy-code-fixture-0")&&e.label.as_deref()==Some("Code copied")));
     }
 }

@@ -187,7 +187,7 @@ fn message_row(s: &State, index: usize) -> El {
         content = content.child(crate::rich_text::view(s, message, index));
     }
     if let Some(edited) = &message.edited_at {
-        content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle));
+        content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle).my(6.0));
     }
     if index == end && assistant && !working && (s.replay_mode || !s.transcript_stale) {
         content = content.child(crate::rich_text::response_copy(s, message,

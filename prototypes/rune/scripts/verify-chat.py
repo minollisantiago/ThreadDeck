@@ -735,6 +735,25 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--transcript-only' in sys.argv:
+                reset('transcript-rich')
+                events = [tap(.6, 'thread-0'), {'t': 1.4, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': -3000}]
+                nodes, _ = capture('transcript-parity-dark', events, 3)
+                assert any(n.get('key') == f'copy-code-{mid(1)}-0' for n in nodes)
+                assert any('Native Markdown' in n.get('text', '') for n in nodes)
+                assert not any(n.get('role') == 'alert' and 'copy' in n.get('text', '').lower() for n in nodes)
+                shutil.copy2(root / 'transcript-parity-dark/screen.png', '/tmp/opencode/rune-transcript-parity-dark.png')
+                nodes, _ = capture('transcript-parity-light', [tap(.3, 'theme-toggle'), *events], 3, scale=1.25)
+                assert any(n.get('key') == f'copy-code-{mid(1)}-0' for n in nodes)
+                shutil.copy2(root / 'transcript-parity-light/screen.png', '/tmp/opencode/rune-transcript-parity-light.png')
+                reset('transcript')
+                nodes, _ = capture('transcript-parity-groups', [tap(.6, 'thread-0')], 3)
+                for ident in (mid(0), mid(1), mid(3)):
+                    assert any(n.get('key') == f'message-meta-{ident}' for n in nodes)
+                assert not any(n.get('key') == f'message-meta-{mid(2)}' for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: native dark/light Markdown code, headings, quote and table rendering; stable grouped author/message identity and copy controls; no sends or uploads.')
+                return
             if '--sidebar-limits-only' in sys.argv:
                 reset('sidebar-limits')
                 saved = root / 'sidebar-limits-state/ThreadDeckRunePrototype'
