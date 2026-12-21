@@ -4,6 +4,7 @@ use crate::{State, appearance, attachments, client::{Attachment, Message}, rich_
 use rune::{El, TextStyle, Tx, col, el, row, text};
 use serde_json::Value;
 use std::collections::HashSet;
+mod embed;
 
 #[derive(Clone, Default)]
 pub struct Content { pub nodes: Vec<Node>, pub markdown: String, pub from_published: bool, pub operator: Option<bool> }
@@ -12,7 +13,7 @@ pub enum Node {
     Text(String), Heading(String), Rule, File(String),
     Container(Option<u32>, Vec<Node>), Group(Vec<Node>),
     Embed { title: String, href: Option<String>, children: Vec<Node> },
-    Image { url: String, label: String, thumbnail: bool },
+    Image { url: String, label: String, thumbnail: bool, ratio: Option<f32> },
     Unavailable(String),
 }
 fn string(value: &Value, key: &str) -> String { value[key].as_str().unwrap_or("").to_owned() }
@@ -35,15 +36,20 @@ fn file_for<'a>(media: &Value, files: &'a [Attachment]) -> Option<&'a Attachment
                 && url.path_segments().is_some_and(|mut parts| parts.next() == Some("attachments") && parts.next().is_some() && parts.next() == Some(file.id.as_str())))
     }))
 }
-pub fn proxy_image(value: &str) -> bool {
-    rich_text::safe_link(value).is_some_and(|url| url.scheme() == "https" && url.port().is_none()
+fn cached_url(value: &str) -> Option<url::Url> {
+    rich_text::safe_link(value).filter(|url| url.scheme() == "https" && url.port().is_none()
         && ["images-ext-1.discordapp.net", "images-ext-2.discordapp.net", "media.discordapp.net"].contains(&url.host_str().unwrap_or(""))
         && url.path().starts_with("/external/"))
 }
+pub fn proxy_image(value: &str) -> bool { cached_url(value).is_some() }
 fn media(value: &Value, files: &[Attachment], label: &str, thumbnail: bool) -> Option<Node> {
     if let Some(file) = file_for(value, files) { return Some(Node::File(file.id.clone())); }
-    ["proxy_url", "url"].iter().filter_map(|key| value[key].as_str()).find(|url| proxy_image(url))
-        .map(|url| Node::Image { url: url.into(), label: label.into(), thumbnail })
+    ["proxy_url", "url"].iter().filter_map(|key| value[key].as_str()).find_map(cached_url)
+        .map(|url| {
+            let ratio = value["width"].as_u64().zip(value["height"].as_u64())
+                .filter(|&(w, h)| w > 0 && h > 0).map(|(w, h)| w as f32 / h as f32);
+            Node::Image { url: url.into(), label: label.into(), thumbnail, ratio }
+        })
 }
 fn component(value: &Value, files: &[Attachment], depth: usize, budget: &mut usize) -> Node {
     if depth > 12 || *budget == 0 { return Node::Unavailable("Additional Discord content omitted (display limit)".into()); }
@@ -94,7 +100,9 @@ pub fn parse(value: &Value, files: &[Attachment]) -> Content {
             if let (Some(name), Some(value)) = (field["name"].as_str(), field["value"].as_str()) { fields.push(Node::Heading(name.into())); fields.push(Node::Text(value.into())); }
         }
         for (key, thumbnail) in [("thumbnail", true), ("image", false)] { if let Some(image) = media(&embed[key], files, if title.is_empty() { "Website preview" } else { &title }, thumbnail) { fields.push(image); } }
-        nodes.push(Node::Embed { title, href: embed["url"].as_str().filter(|url| rich_text::safe_link(url).is_some_and(|u| u.scheme() == "https")).map(str::to_owned), children: fields });
+        let href = embed["url"].as_str().and_then(rich_text::safe_link)
+            .filter(|url| url.scheme() == "https").map(String::from);
+        nodes.push(Node::Embed { title, href, children: fields });
     }
     let mut copy = Vec::new(); for node in &nodes { copy_node(node, &mut copy); }
     Content { nodes, markdown: copy.into_iter().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join("\n\n"), from_published: true, operator }
@@ -129,21 +137,14 @@ impl Render<'_> {
                 if !self.used.insert(id.clone()) { return el(); }
                 self.message.attachments.iter().find(|file| &file.id == id).map_or_else(el, |file| attachments::card(s, &self.message.id, file).my(9.0))
             }
-            Node::Image { url, label, thumbnail } => attachments::proxy_card(s, &key, url, label, *thumbnail),
+            Node::Image { url, label, thumbnail, ratio } => attachments::proxy_card(s, &key, url, label, *thumbnail, *ratio).0,
             Node::Container(accent, children) => {
                 let color = accent.map_or(t.accent, |color| appearance::hex(&format!("#{color:06x}")));
                 let inner = self.nodes(children, path);
                 crate::accent_card::frame(key,12.0,t.surface,color).my(16.0).padding(17.0).child(inner)
             }
             Node::Group(children) => self.nodes(children, path).key(key),
-            Node::Embed { title, href, children } => {
-                let mut card = crate::accent_card::frame(key.clone(),12.0,t.surface,t.accent).max_w(440.0).my(16.0).padding(17.0).gap(8.0);
-                if !title.is_empty() {
-                    let heading = text(title.clone()).font(TextStyle::new(14.0, 600.0).lh(25.9)).color(if href.is_some() { t.ink } else { t.text }).w_full().wrap();
-                    card = card.child(if let Some(href) = href { let url = href.clone(); el().key(format!("{key}-link")).role("button").label(format!("Open {title}")).focusable(true).focus_ring(2.0, 2.0, t.ink).child(heading).on_press(move |s: &mut State, tx: &mut Tx| external(s, &url, tx)) } else { heading });
-                }
-                card.child(self.nodes(children, path))
-            }
+            Node::Embed { title, href, children } => self.embed(&key, path, title, href.as_deref(), children),
             Node::Unavailable(label) => row().key(key.clone()).w_full().gap(12.0).padding(10.0).center_y().border(1.0, t.rule).radius(8.0)
                 .child(text(label.clone()).font(TextStyle::new(11.0, 400.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap())
                 .child(discord_action(s, &format!("{key}-discord"), "Respond in Discord")),

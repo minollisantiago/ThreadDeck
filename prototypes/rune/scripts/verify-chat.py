@@ -117,6 +117,15 @@ def gallery_messages():
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
+    def do_CONNECT(self):
+        # The embed fixture must never forward traffic. Exercise the real lazy
+        # request and the loading/failure states without fetching a remote site.
+        state.setdefault('proxy_requests', []).append(self.path)
+        if state['mode'] == 'transcript-embed-loading':
+            time.sleep(4)
+        self.send_response(502)
+        self.end_headers()
+
     def log_message(self, *_args):
         pass
 
@@ -402,6 +411,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     messages[0]['content'] = '## Native Markdown\n\n**Readable text** with `inline code` and a [safe link](https://example.com).\n\n```rust\nfn main() {\n    println!("ThreadDeck");\n}\n```\n\n> A quiet accent quote.\n\n| Feature | State |\n| --- | --- |\n| Tables | Ready |'
                 if state['mode'] == 'transcript-components':
                     messages = component_messages()
+                if state['mode'].startswith('transcript-embed'):
+                    messages = [transcript_messages()[1]]
+                    messages[0]['content'] = ''
+                    messages[0]['embeds'] = [{
+                        'title': 'The history of type', 'url': 'https://example.com/article',
+                        'description': 'A short guide to the shapes of letters, the spacing between them, and the way a line of text changes as it moves from a printed page to a screen.',
+                        'thumbnail': {'url': 'https://tracker.invalid/thumb', 'proxy_url': 'https://images-ext-1.discordapp.net/external/demo/thumb.png'},
+                        'image': {'url': 'https://tracker.invalid/full', 'proxy_url': 'https://media.discordapp.net/external/demo/full.png', 'width': 800, 'height': 400},
+                    }]
                 self.respond({'messages': messages, 'before': None, 'cursor': 'fixture', 'stale': False})
                 return
             older = 'before=' in path.query
@@ -695,6 +713,8 @@ def main():
             selected_window = f",'--window','{window}'" if window else ''
             selected_window += ''.join("," + "'" + value.replace("'", "''") + "'" for value in extra_args)
             recorder_env = ''
+            if state['mode'].startswith('transcript-embed'):
+                recorder_env = f"$env:HTTPS_PROXY='http://127.0.0.1:{server.server_port}'; $env:NO_PROXY='127.0.0.1,localhost';"
             controller = None
             if recording:
                 port = subprocess.check_output([PS, '-NoProfile', '-NonInteractive', '-Command', "$l=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0); $l.Start(); $l.LocalEndpoint.Port; $l.Stop()"], text=True).strip()
@@ -735,6 +755,26 @@ exit $p.ExitCode"""
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
         try:
+            if '--embeds-only' in sys.argv:
+                key = f'rich-{mid(1)}-body-0'
+                for width, mode in [(1440, 'loading'), (430, 'failed')]:
+                    reset(f'transcript-embed-{mode}')
+                    name = f'embed-{width}'
+                    nodes, _ = capture(name, [tap(.6, 'thread-0')], 2.5, extra_args=('--size', f'{width}x1100'))
+                    shutil.copy2(root / f'{name}/screen.png', f'/tmp/opencode/rune-{name}.png')
+                    def rect(suffix):
+                        return next(n['rect'] for n in nodes if n.get('key') == key + suffix and 'rect' in n)
+                    card, thumb, image = rect(''), rect('-thumbnail'), rect('-image')
+                    beside, below = rect('-0-beside'), rect('-0-below')
+                    assert card[2] <= 440 and card[0] + card[2] <= width, card
+                    assert thumb[2:] == [80, 80] and abs(thumb[0] - beside[0] - beside[2] - 16) < 1, (thumb, beside)
+                    assert below[1] >= thumb[1] + 90 and abs(below[2] - card[2] + 34) < 1, (thumb, below)
+                    assert abs(image[2] - below[2]) < 1 and abs(image[3] - max(140, image[2] / 2)) < 1, image
+                    assert all(rect(suffix)[2] > 0 for suffix in ('-link', '-thumbnail-link', '-image-link'))
+                    assert state.get('proxy_requests') == (['images-ext-1.discordapp.net:443'] if mode == 'loading' else ['images-ext-1.discordapp.net:443', 'media.discordapp.net:443']), state.get('proxy_requests')
+                    assert not state['previews'] and not state['uploads'] and not state['submits']
+                print('PASS: native wide/narrow embed layout, preview link controls, Discord-only lazy loading and offline failure.')
+                return
             if '--responsive-only' in sys.argv:
                 reset('responsive')
                 draft = 'Keep this narrow-window draft'

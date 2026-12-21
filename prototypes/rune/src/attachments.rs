@@ -236,11 +236,21 @@ struct Thumbnail { image: Option<Image>, error: Option<String>, ready: bool }
 type Job = (String, String);
 pub struct Thumbnails {
     pub worker: Latest<(u64, String, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
+    pub(crate) embed_widths: HashMap<String, f32>,
     items: HashMap<String, Thumbnail>, queue: VecDeque<Job>, busy: bool,
 }
 impl Thumbnails {
-    pub fn new() -> Self { Self { worker: Latest::default(), cache: None, items: HashMap::new(), queue: VecDeque::new(), busy: false } }
-    pub fn clear(&mut self) { self.items.clear(); self.queue.clear(); self.busy = false; }
+    #[cfg(test)]
+    pub(crate) fn seed_preview(&mut self, url: &str, w: u32, h: u32) {
+        let (done, ready) = std::sync::mpsc::channel();
+        let cache = ImageCache::new(std::sync::Arc::new(move || { let _ = done.send(()); }));
+        let image = cache.rgba(w, h, vec![255; (w*h*4) as usize]);
+        if image.size().is_none() { ready.recv_timeout(Duration::from_secs(5)).expect("fixture image decode"); }
+        assert_eq!(image.size(), Some([w, h]));
+        self.items.insert(url.into(), Thumbnail { image: Some(image), error: None, ready: true });
+    }
+    pub fn new() -> Self { Self { worker: Latest::default(), cache: None, embed_widths: HashMap::new(), items: HashMap::new(), queue: VecDeque::new(), busy: false } }
+    pub fn clear(&mut self) { self.items.clear(); self.embed_widths.clear(); self.queue.clear(); self.busy = false; }
     pub fn poll(&mut self, generation: u64, port: u16) -> bool {
         let mut changed = false;
         if let Some((rev, key, result)) = self.worker.take() {
@@ -276,18 +286,48 @@ impl Thumbnails {
         changed
     }
 }
-pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool) -> El {
-    let t = s.preferences.theme(); let item = s.thumbnails.items.get(key); let key = key.to_owned(); let label = label.to_owned();
-    let mut image = el().key(key.clone()).role("image").label(label.clone()).w_full().max_w(if thumbnail { 80.0 } else { 400.0 }).h(if thumbnail { 80.0 } else { 200.0 }).radius(8.0).clip_rounded(8.0).center().fill(t.row);
-    if let Some(pixels) = item.and_then(|i| i.image.as_ref()).filter(|i| i.size().is_some() && i.error().is_none()) { image = image.pixels_fit(pixels.pixels(), rune::SurfaceFit::Fit); }
-    else { image = image.child(text(item.and_then(|i| i.error.as_deref()).unwrap_or(if s.thumbnails.items.len() >= 32 && item.is_none() { "Preview cache full" } else { "Loading cached preview…" })).font(TextStyle::new(10.0, 400.0)).color(t.subtle).wrap().padding(8.0)); }
+/// Return the float height as well as the image so a decoded landscape thumbnail
+/// releases its space earlier. Only cached Discord URLs can reach this queue.
+pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool, ratio: Option<f32>) -> (El, f32) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let t = s.preferences.theme();
+    let item = s.thumbnails.items.get(url);
+    let decoded = item.and_then(|i| i.image.as_ref()).filter(|i| i.size().is_some() && i.error().is_none());
+    let ratio = decoded.and_then(Image::size).filter(|[w,h]| *w > 0 && *h > 0)
+        .map(|[w,h]| w as f32 / h as f32).or(ratio).unwrap_or(1.6);
+    let height = if decoded.is_some() { (80.0 / ratio).min(80.0) } else { 80.0 };
+    // Rune also reduces the width of an aspect-ratio box when max-height
+    // binds. Measure with an inner spacer so the pixels and hit area stay full width.
+    let mut frame = col().key(key).role("img").label(label).w_full().radius(8.0).clip_rounded(8.0);
+    if thumbnail { frame = frame.max_w(80.0).h(height); }
+    else {
+        let limit = if decoded.is_some() { 300.0 } else { 280.0 };
+        frame = frame.child(el().w_full().aspect_ratio(ratio).max_h(limit).a11y_hidden());
+        if decoded.is_none() { frame = frame.min_h(140.0); }
+    }
+    let mut image = el().absolute(0.0,0.0).w_full().h_full().center();
+    if let Some(pixels) = decoded {
+        image = image.pixels_fit(pixels.pixels(), rune::SurfaceFit::Fit);
+    } else if item.is_some_and(|i| i.error.is_some()) || (s.thumbnails.items.len() >= 32 && item.is_none()) {
+        image = image.fill(t.row).child(text("Image preview unavailable").role("status")
+            .font(TextStyle::new(11.0, 400.0)).color(t.muted).w_full().align(rune::Align::Center).wrap_anywhere());
+    } else {
+        image = image.fill(t.row).role("status").label(format!("Loading {label}"))
+            .child(preview_icon("Image", 28.0, t.subtle));
+    }
+    // Refresh the visibility observer on an edited embed without exposing its URL
+    // in element keys. The cache itself compares full URLs, never hash values.
+    let mut id = DefaultHasher::new();
+    url.hash(&mut id);
     let url = url.to_owned(); let generation = s.generation;
-    image.on_visible(move |s: &mut State, visible, tx| {
-        if visible && generation == s.generation && !s.thumbnails.items.contains_key(&key) && s.thumbnails.items.len() < 32 && crate::rich_content::proxy_image(&url) {
-            s.thumbnails.items.insert(key.clone(), Thumbnail { image: None, error: None, ready: false });
-            s.thumbnails.queue.push_back((key.clone(), url.clone())); tx.request_poll();
-        }
-    })
+    let image = image.key(format!("{key}-visible-{:x}", id.finish()))
+        .on_visible(move |s: &mut State, visible, tx| {
+            if visible && generation == s.generation && !s.thumbnails.items.contains_key(&url) && s.thumbnails.items.len() < 32 && crate::rich_content::proxy_image(&url) {
+                s.thumbnails.items.insert(url.clone(), Thumbnail { image: None, error: None, ready: false });
+                s.thumbnails.queue.push_back((url.clone(), url.clone())); tx.request_poll();
+            }
+        });
+    (frame.child(image), height)
 }
 fn request_thumbnail(s: &mut State, message: &str, file: &Attachment) {
     if !is_image(file) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }
