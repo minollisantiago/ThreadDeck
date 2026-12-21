@@ -771,6 +771,9 @@ exit $p.ExitCode"""
                     assert below[1] >= thumb[1] + 90 and abs(below[2] - card[2] + 34) < 1, (thumb, below)
                     assert abs(image[2] - below[2]) < 1 and abs(image[3] - max(140, image[2] / 2)) < 1, image
                     assert all(rect(suffix)[2] > 0 for suffix in ('-link', '-thumbnail-link', '-image-link'))
+                    for suffix in ('-thumbnail', '-image'):
+                        visible = any(n.get('key') == key + suffix + '-loading' and 'rect' in n for n in nodes)
+                        assert visible == (mode == 'loading'), (suffix, mode)
                     assert state.get('proxy_requests') == (['images-ext-1.discordapp.net:443'] if mode == 'loading' else ['images-ext-1.discordapp.net:443', 'media.discordapp.net:443']), state.get('proxy_requests')
                     assert not state['previews'] and not state['uploads'] and not state['submits']
                 print('PASS: native wide/narrow embed layout, preview link controls, Discord-only lazy loading and offline failure.')
@@ -927,11 +930,13 @@ exit $p.ExitCode"""
                 nodes, _ = capture('component-gallery', [tap(.6, 'thread-0')], 4)
                 for ident in (IMAGE, FILE):
                     assert any(n.get('key') == f'inline-image-{ident}' for n in nodes), ident
+                    assert not any(n.get('key') == f'inline-loading-{ident}' for n in nodes)
                     assert state['preview_files'].count(ident) == 1, state['preview_files']
                 assert not any('Media unavailable in this client' in n.get('text', '') for n in nodes)
                 shutil.copy2(root / 'component-gallery/screen.png', '/tmp/opencode/rune-component-gallery.png')
                 nodes, _ = capture('component-gallery-enlarge', [tap(.6, 'thread-0'), tap(1.8, f'preview-{IMAGE}')], 4)
                 assert any(n.get('key') == 'preview-image' and 'rect' in n for n in nodes)
+                assert not any(n.get('key') == 'lightbox-loading' for n in nodes)
                 assert any(n.get('text') == 'hover.png' for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: component-only hover.png and hold.png decode inline through protected attachment routes; image lightbox opens; no unavailable placeholders, prompts or uploads.')

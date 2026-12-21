@@ -3,6 +3,21 @@ use super::*;
 use crate::appearance::{self,Theme};
 use rune::{Anim,Icon,Side,TextStyle,ScrollSpec};
 
+pub(super) fn skeleton(s: &State, name: &str, key: &str) -> El {
+    let t = s.preferences.theme();
+    let (base, highlight) = match s.preferences.mode {
+        appearance::Mode::Dark => (t.row, appearance::mix(t.subtle, t.surface, 0.20)),
+        appearance::Mode::Light => (appearance::mix(t.subtle, t.ground, 0.40), appearance::mix(t.subtle, t.ground, 0.28)),
+    };
+    let animate = s.window_visible && !s.transcript_reduced_motion.get();
+    let shader = rune::ElementShader::new(include_str!("loading/image-preview.wgsl"))
+        .clock(animate).uniform_color(base).uniform_color(highlight).uniform_f32(if animate { 1.0 } else { 0.0 });
+    el().key(key).role("status").label(format!("Loading {name}"))
+        .absolute(0.0,0.0).w_full().h_full().radius(4.0).clip_rounded(4.0).center().fill(base)
+        .child(el().absolute(0.0,0.0).w_full().h_full().a11y_hidden().shader(shader))
+        .child(icon("Image", 28.0, t.subtle))
+}
+
 pub(super) fn icon(name:&str,size:f32,color:rune::Color)->El{
     macro_rules! glyph{($name:literal)=>{&Icon{name:concat!("attachment-",$name),view:24.0,body:include_str!(concat!("../assets/attachments/",$name,".svg"))}};}
     let glyph:&'static Icon=match name{"ArrowLeft"=>glyph!("ArrowLeft"),"Copy"=>glyph!("Copy"),"FileArchive"=>glyph!("FileArchive"),"FileCode2"=>glyph!("FileCode2"),"FileSpreadsheet"=>glyph!("FileSpreadsheet"),"FileText"=>glyph!("FileText"),"Check"=>glyph!("Check"),"CircleAlert"=>glyph!("CircleAlert"),"Download"=>glyph!("Download"),"Eye"=>glyph!("Eye"),"X"=>glyph!("X"),"Image"=>glyph!("Image"),"Play"=>glyph!("Play"),"CornerUpRight"=>glyph!("CornerUpRight"),_=>glyph!("File")};
@@ -83,7 +98,15 @@ fn image_card(s:&State,message:&str,file:&Attachment)->El{
     let ratio=image.and_then(Image::size).or_else(||file.width.zip(file.height).map(|(w,h)|[w,h])).filter(|[w,h]|*w>0&&*h>0).map_or(1.6,|[w,h]|w as f32/h as f32);
     let mut picture=el().key(format!("preview-{}",file.id)).role("button").label(format!("Enlarge {}",file.filename)).focusable(true).w_full().aspect_ratio(ratio).max_h(280.0).center().focus_ring(2.0,-2.0,t.ink);
     if let Some(image)=image{picture=picture.child(el().key(format!("inline-image-{}",file.id)).role("img").label(&file.filename).w_full().h_full().pixels_fit(image.pixels(),rune::SurfaceFit::Fit));}
-    else{picture=picture.min_h(140.0).fill(t.row).child(col().center().gap(8.0).child(icon("Image",28.0,t.subtle)).child(text(thumb.and_then(|item|item.error.as_deref()).unwrap_or(if file.size>10*1024*1024{"Preview exceeds 10 MiB"}else{"Loading image preview…"})).role("status").font(font(11.0,400.0)).color(t.muted).wrap()));}
+    else {
+        picture = picture.min_h(140.0);
+        let error = thumb.and_then(|item|item.error.as_deref())
+            .or_else(|| (file.size > 10*1024*1024).then_some("Preview exceeds 10 MiB"))
+            .or_else(|| (thumb.is_none() && s.thumbnails.items.len() >= 32).then_some("Preview cache full"));
+        picture = if let Some(error) = error {
+            picture.fill(t.row).child(text(error).role("status").font(font(11.0,400.0)).color(t.muted).wrap())
+        } else { picture.child(skeleton(s, &file.filename, &format!("inline-loading-{}",file.id))) };
+    }
     let id=message.to_owned();let attachment=file.clone();picture=picture.on_press(move|s:&mut State,_:&mut Tx|open(s,&id,&attachment));
     let id=message.to_owned();let attachment=file.clone();picture=picture.on_visible(move|s:&mut State,visible,tx|{if visible{request_thumbnail(s,&id,&attachment);tx.request_poll();}});
     let id=message.to_owned();let attachment=file.clone();
@@ -111,9 +134,12 @@ pub fn image_dialog(s:&State,viewport:(f32,f32))->El{
     let t=s.preferences.theme();let ready=s.preview.image.as_ref().filter(|image|image.size().is_some()&&image.error().is_none());
     let [width,height]=ready.and_then(Image::size).map(|[w,h]|[w as f32,h as f32]).unwrap_or([800.0,500.0]);
     let max_w=(viewport.0*0.9).min(viewport.0*0.96-38.0).max(1.0);let max_h=(viewport.1*0.8).min(viewport.1*0.94-64.0).max(1.0);
-    let scale=(max_w/width.max(1.0)).min(max_h/height.max(1.0)).min(1.0);let(w,h)=(width*scale,height*scale);
+    let scale=(max_w/width.max(1.0)).min(max_h/height.max(1.0)).min(1.0);
+    let(w,h)=if ready.is_some(){(width*scale,height*scale)}else{((viewport.0*0.8).min(800.0),(viewport.1*0.65).min(500.0))};
     let surface=el().key("preview-image").role("img").label(&s.preview.title).size(w,h).center();
-    let surface=if let Some(image)=ready{surface.pixels_fit(image.pixels(),rune::SurfaceFit::Fit)}else{surface.fill(t.row).child(text(s.preview.image.as_ref().and_then(Image::error).map(|e|e.to_string()).unwrap_or_else(||s.preview.status.clone())).role("status").font(font(11.0,400.0)).color(t.muted).padding(16.0).wrap())};
+    let surface=if let Some(image)=ready{surface.pixels_fit(image.pixels(),rune::SurfaceFit::Fit)}
+        else if s.preview.image_pending { surface.child(skeleton(s, &s.preview.title, "lightbox-loading")) }
+        else{surface.fill(t.row).child(text(s.preview.image.as_ref().and_then(Image::error).map(|e|e.to_string()).unwrap_or_else(||s.preview.status.clone())).role("status").font(font(11.0,400.0)).color(t.muted).padding(16.0).wrap())};
     let panel=col().key("attachment-preview").w(w+38.0).px(19.0).pt(45.0).pb(19.0).radius(12.0).fill(t.surface).border(1.0,t.rule).frame_motion(Anim::INSTANT)
         .child(el().key("close-preview").role("button").label("Close image").focusable(true).pin(None,Some(15.0),Some(11.0),None).h(24.0).px(4.0).center().focus_ring(2.0,3.0,t.ink)
             .child(text("Close image").font(font(12.0,400.0)).color(t.text)).on_press(|s:&mut State|s.preview.close()))

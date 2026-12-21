@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub struct Preview {
     pub worker: Latest<(u64, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
-    pub image: Option<Image>, pub text: Option<String>, pub title: String,
+    pub image: Option<Image>, image_pending: bool, pub text: Option<String>, pub title: String,
     pub status: String, pub open: bool, revision: u64, image_type: bool,
     pub opener: String,
     pub file: Option<(String,Attachment)>,
@@ -18,9 +18,9 @@ pub struct Preview {
     pub audio: Option<Vec<u8>>, pub player: Option<crate::audio_playback::Player>, audio_mime: Option<&'static str>, waveform: Option<String>,
 }
 impl Preview {
-    pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, text: None,
+    pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, image_pending: false, text: None,
         title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(),file:None, lines: vec![], copy_status: None, copying: false,text_characters:0, html: None, renderer: None, html_type: false,html_mode:None,html_permission_revision:None,html_slot:rune::NativeView::new(),html_bounds:(0.0,0.0),html_rendered:false,html_pending:false,html_ready:false,html_focus_previous:false,html_key:None, audio: None, player: None, audio_mime: None, waveform: None } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.source(); self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0;self.html_mode=None;self.html_permission_revision=None; }
+    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.image_pending = false; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.source(); self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0;self.html_mode=None;self.html_permission_revision=None; }
     pub fn source(&mut self){self.renderer=None;self.html_rendered=false;self.html_pending=false;self.html_ready=false;self.html_key=None;self.html_slot=rune::NativeView::new();self.html_bounds=(0.0,0.0);self.html_focus_previous=false;}
     pub fn html_permission_open(&self)->bool{self.open&&self.html.is_some()&&self.html_permission_revision==Some(self.revision)}
     fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
@@ -30,6 +30,11 @@ impl Preview {
     }
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
+        // Byte transfer and image decoding complete on separate wakes.
+        if self.image_pending && self.image.as_ref().is_some_and(|i| i.size().is_some() || i.error().is_some()) {
+            self.image_pending = false;
+            changed = true;
+        }
         if let Some(result) = self.player.as_mut().and_then(|player| player.poll()) {
             changed = true;
             self.status = match result {
@@ -53,8 +58,10 @@ impl Preview {
         match result {
             Ok(bytes) if self.audio_mime.is_some() => { self.audio = Some(bytes); self.status = "Audio ready · open the player, then explicitly press Play · playback never transcribes or sends".into(); }
             Ok(bytes) if self.image_type => {
-                if let Some(cache) = &self.cache { self.image = Some(cache.load_scaled(bytes, 4096.0, 1.0)); }
-                self.status = "Image preview · open attachment for full size".into();
+                if let Some(cache) = &self.cache {
+                    self.image = Some(cache.load_scaled(bytes, 4096.0, 1.0));
+                    self.status = "Image preview · open attachment for full size".into();
+                } else { self.image_pending = false; self.status = "Image preview unavailable".into(); }
             }
             Ok(bytes) => match String::from_utf8(bytes) {
                 Ok(text) => {
@@ -67,7 +74,7 @@ impl Preview {
                 }
                 Err(_) => self.status = "Not a UTF-8 text file. Use Open attachment to download.".into(),
             },
-            Err(e) => self.status = e,
+            Err(e) => { self.image_pending = false; self.status = e; },
         }
         true
     }
@@ -159,6 +166,7 @@ pub fn open(s: &mut State, message: &str, attachment: &Attachment) {
         s.preview.status = "Preview unavailable for this type/size. Use Open attachment to download.".into(); return;
     }
     s.preview.status = "Loading attachment…".into();
+    s.preview.image_pending = s.preview.image_type;
     let path = format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}", attachment.id);
     s.preview.worker.request((s.port, path, s.preview.revision, limit), |(port, path, revision, limit)| {
         let result = (|| {
@@ -312,8 +320,7 @@ pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool,
         image = image.fill(t.row).child(text("Image preview unavailable").role("status")
             .font(TextStyle::new(11.0, 400.0)).color(t.muted).w_full().align(rune::Align::Center).wrap_anywhere());
     } else {
-        image = image.fill(t.row).role("status").label(format!("Loading {label}"))
-            .child(preview_icon("Image", 28.0, t.subtle));
+        image = image.child(presentation::skeleton(s, label, &format!("{key}-loading")));
     }
     // Refresh the visibility observer on an edited embed without exposing its URL
     // in element keys. The cache itself compares full URLs, never hash values.
