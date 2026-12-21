@@ -64,6 +64,8 @@ pub struct Composer {
     journal_error: bool,
 }
 impl Composer {
+    #[cfg(test)]
+    pub(crate) fn test_journal(&mut self) -> &mut PathBuf { &mut self.journal }
     pub fn acknowledge_creation(&mut self, id: &str) {
         if let Err(error) = std::fs::remove_file(self.journal.join(format!("{id}.json"))) { self.error = Some(format!("Conversation created; delivery journal cleanup failed: {error}")); }
         if let Some(item) = self.outgoing.iter_mut().find(|o| o.id == id) { if let Some(thread) = &item.created_thread { item.thread = thread.clone(); } }

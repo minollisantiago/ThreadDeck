@@ -114,7 +114,7 @@ fn choose(s:&mut State,option:&MenuChoice,tx:&mut Tx){
     if s.models.loading||s.models.error.is_some(){return;}
     if s.models.variants_only{s.models.variant=option.value.clone();}
     else if s.models.selected!=option.value{s.models.selected=option.value.clone();s.models.variant="default".into();}
-    // Like slash suggestions, Enter/click selects locally. Applying is separate.
+    // Pointer selection stays local; Enter also applies the highlighted choice.
     tx.focus("model-query",true);
 }
 fn menu_key(s:&mut State,event:&rune::KeyEvent,tx:&mut Tx)->bool{
@@ -124,7 +124,7 @@ fn menu_key(s:&mut State,event:&rune::KeyEvent,tx:&mut Tx)->bool{
     match event.key{
         rune::Key::Down=>s.models.cursor=(s.models.cursor+1)%count,
         rune::Key::Up=>s.models.cursor=(s.models.cursor+count-1)%count,
-        rune::Key::Enter if !event.mods.shift=>{choose(s,&options[s.models.cursor.min(count-1)],tx);return true;},
+        rune::Key::Enter if !event.mods.shift=>{choose(s,&options[s.models.cursor.min(count-1)],tx);apply(s);return true;},
         _=>return false,
     }
     tx.scroll_into_view(&options[s.models.cursor].key);true
@@ -170,9 +170,9 @@ pub fn modal(s: &State) -> El {
         .on_mount(|_:&mut State,tx:&mut Tx|tx.focus("model-query",true))
         .child(row().w_full().h(28.0).px(8.0).gap(8.0).center_y()
             .child(text(if variants{"Variants & thinking effort"}else{"Session models"}).font(TextStyle::new(11.0,500.0).lh(17.05)).color(t.muted).grow(1.0).min_w(0.0))
-            .child(text("↑ ↓ · Enter select · Esc close").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)))
+            .child(text("↑ ↓ · Enter apply · Esc close").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)))
         .child(text_input(&s.models.query,TextStyle::new(12.0,400.0).lh(18.6)).key("model-query").label(if variants{"Find a variant or thinking effort"}else{"Find a model"})
-            .placeholder(if variants{"Search variants and thinking effort…"}else{"Search models and providers…"},t.subtle).color(t.text).w_full().h(34.0).padding(8.0).mb(6.0).radius(6.0).fill(t.row).border(1.0,t.rule).focus_ring(1.0,0.0,t.ink).single_line()
+            .placeholder(if variants{"Search variants and thinking effort…"}else{"Search models and providers…"},t.subtle).color(t.text).w_full().h(34.0).padding(8.0).mb(6.0).radius(6.0).fill(t.row).border(1.0,t.rule).focus_ring(1.0,0.0,crate::appearance::mix(t.accent,t.rule,0.28)).single_line()
             .expanded(true).controls("model-options").active_descendant(active).on_edit(|s:&mut State|&mut s.models.query).on_input_key(menu_key))
         .child(text(summary).key("model-selection-summary").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).w_full().mb(8.0).truncate())
         .child(body)
@@ -184,6 +184,51 @@ pub fn modal(s: &State) -> El {
 
 #[cfg(test)] mod tests {
     use super::*;
+    fn keyboard_fixture() -> State {
+        let mut s=crate::initial();
+        // Port zero cannot reach a running bridge. Only inspect journalled intent.
+        s.demo=false;s.replay_mode=false;s.transcript_stale=false;s.port=0;
+        s.thread=Some("1580548865910898688".into());
+        s.controls.info=Some(serde_json::from_value(serde_json::json!({"protocol":1,"actor":"local-operator","capabilities":["model-controls"]})).unwrap());
+        s.composer=crate::composer::Composer::new(true);
+        *s.composer.test_journal()=std::env::temp_dir().join(format!("rune-model-keys-{}",uuid::Uuid::new_v4()));
+        s.models.open=true;s.models.selected="fixture/balanced".into();s.models.variant="high".into();
+        s.models.catalog=Some(Catalog{current:None,models:vec![
+            Model{provider:"fixture".into(),id:"balanced".into(),name:"Balanced".into(),variants:vec!["low".into(),"high".into()]},
+            Model{provider:"other".into(),id:"fast".into(),name:"Fast".into(),variants:vec![]},
+        ]});s
+    }
+    fn clean_journal(s:&mut State){
+        let journal=s.composer.test_journal().clone();
+        for item in &s.composer.outgoing{std::fs::remove_file(journal.join(format!("{}.json",item.id))).unwrap();}
+        if journal.exists(){std::fs::remove_dir(journal).unwrap();}
+    }
+    #[test] fn enter_applies_searched_models_and_variants_and_preserves_same_model_effort(){
+        for (variants,query,expected)in [(false,"other","/models other/fast"),(false,"balanced","/models fixture/balanced high"),(true,"low","/models fixture/balanced low"),(true,"default","/models fixture/balanced")]{
+            let mut s=keyboard_fixture();s.models.variants_only=variants;s.models.query=TextEdit::new(query);
+            assert!(menu_key(&mut s,&rune::KeyEvent{key:rune::Key::Enter,mods:Default::default()},&mut Tx::default()));
+            assert_eq!(s.composer.outgoing.len(),1);assert_eq!(s.composer.outgoing[0].text,expected);
+            assert!(!s.models.open);assert!(s.models.pending.is_some());clean_journal(&mut s);
+        }
+    }
+    #[test] fn arrows_choose_the_enter_target_while_pointer_selection_stays_local(){
+        let mut s=keyboard_fixture();let mut tx=Tx::default();
+        let options=matches(&s);choose(&mut s,&options[0],&mut tx);assert!(s.composer.outgoing.is_empty());
+        assert!(menu_key(&mut s,&rune::KeyEvent{key:rune::Key::Down,mods:Default::default()},&mut tx));
+        assert!(menu_key(&mut s,&rune::KeyEvent{key:rune::Key::Enter,mods:Default::default()},&mut tx));
+        assert_eq!(s.composer.outgoing[0].text,"/models other/fast");clean_journal(&mut s);
+    }
+    #[test] fn enter_does_not_apply_modified_empty_loading_or_failed_menus(){
+        let mut s=keyboard_fixture();let mut tx=Tx::default();
+        for mods in [rune::Mods{ctrl:true,..Default::default()},rune::Mods{cmd:true,..Default::default()},rune::Mods{alt:true,..Default::default()},rune::Mods{shift:true,..Default::default()}]{
+            assert!(!menu_key(&mut s,&rune::KeyEvent{key:rune::Key::Enter,mods},&mut tx));
+        }
+        let enter=rune::KeyEvent{key:rune::Key::Enter,mods:Default::default()};
+        s.models.query=TextEdit::new("missing");assert!(!menu_key(&mut s,&enter,&mut tx));
+        s.models.query=TextEdit::new("");s.models.loading=true;assert!(!menu_key(&mut s,&enter,&mut tx));
+        s.models.loading=false;s.models.error=Some("Unavailable".into());assert!(!menu_key(&mut s,&enter,&mut tx));
+        assert!(s.composer.outgoing.is_empty());assert!(s.models.open);clean_journal(&mut s);
+    }
     #[test] fn model_controls_only_emit_catalogued_models_and_variants() {
         let mut s = crate::initial(); s.models.catalog = Some(Catalog { current: None, models: vec![Model { provider: "fixture".into(), id: "balanced".into(), name: "Balanced".into(), variants: vec!["high".into()] }] });
         s.models.selected = "fixture/balanced".into(); assert_eq!(choice(&s).as_deref(), Some("fixture/balanced"));
