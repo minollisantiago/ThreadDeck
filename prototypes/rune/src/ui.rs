@@ -151,7 +151,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
         let active = if crate::responsive::has_document(s) { pane } else { browser_content.clone() };
         el().w_full().grow(1.0).min_h(0.0).child(active.w_full().h_full())
     } else { pane };
-    el().w_full().h_full().child(workspace.child(content)).child(crate::responsive::drawer(s,window_size,browser_content)).child(crate::workspace_rail::overlay(s)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::calendar::overlays(s))
+    el().w_full().h_full().child(workspace.child(content)).child(crate::responsive::drawer(s,window_size,browser_content)).child(crate::workspace_rail::overlay(s)).child(crate::shell::popup(s,window_size)).child(preview_view(s,window_size)).child(if s.commands.inline{el()}else{crate::command_picker::modal(s)}).child(crate::model_picker::modal(s)).child(crate::calendar::overlays(s))
 }
 
 fn conversation_state(s: &State,reduced:bool) -> El {

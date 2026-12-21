@@ -1,5 +1,5 @@
 use crate::{State, client, session_controls as controls};
-use rune::{Anim, Curve, Easing, El, Latest, ScrollSpec, TextEdit, TextStyle, Transition, Tx, col, el, row, text, text_input};
+use rune::{Align, Anim, Curve, Easing, El, Latest, ScrollSpec, Side, TextEdit, TextStyle, Transition, Tx, col, el, row, text, text_input};
 use serde::Deserialize;
 
 #[derive(Clone, Deserialize)]
@@ -163,7 +163,10 @@ pub fn modal(s: &State) -> El {
     }
     let blocked=choice(s).is_none()||s.models.loading||s.models.error.is_some()||s.transcript_stale||s.thread.as_ref().is_none_or(|id|s.composer.blocked(id)||s.draft_store.problem(id).is_some());
     let summary=choice(s).unwrap_or_else(||"Choose a model".into());
-    col().key("session-model-dialog").role("dialog").label(if variants{"Switch model variant"}else{"Switch session model"}).w_full().max_h(360.0).padding(7.0).mb(8.0).radius(10.0).fill(t.surface).border(1.0,t.rule)
+    // Anchor in the workspace overlay, never in the composer's measured flow:
+    // opening a selector must not shrink the transcript or shift its reading position.
+    col().key("session-model-dialog").role("dialog").label(if variants{"Switch model variant"}else{"Switch session model"}).w(520.0).max_h(360.0).padding(7.0).radius(10.0).fill(t.surface).border(1.0,t.rule)
+        .anchored_fit("composer-box",Side::Top,Align::Start,8.0)
         .transition(Transition::offset(0.0,10.0).combined(Transition::opacity()))
         .transition_motion(Curve::tween(0.18,Easing::cubic(0.22,1.0,0.36,1.0)),Curve::tween(0.12,Easing::EASE_OUT))
         .focus_return(if variants{"select-thinking-effort"}else{"select-session-model"}).modal_tx(true,|s:&mut State,_|s.models.open=false)
@@ -202,6 +205,37 @@ pub fn modal(s: &State) -> El {
         let journal=s.composer.test_journal().clone();
         for item in &s.composer.outgoing{std::fs::remove_file(journal.join(format!("{}.json",item.id))).unwrap();}
         if journal.exists(){std::fs::remove_dir(journal).unwrap();}
+    }
+    #[test] fn opening_model_and_variant_popups_does_not_move_the_chat_or_composer(){
+        for size in [(1440.0,940.0),(430.0,800.0),(900.0,420.0)]{
+            for (variants,expanded) in [(false,false),(true,false),(false,true),(true,true)]{
+                let mut s=keyboard_fixture();s.models.open=false;s.models.variants_only=variants;
+                s.composer.expanded=expanded;
+                s.models.catalog.as_mut().unwrap().current=Some(Current{provider:"fixture".into(),id:"balanced".into(),variant:Some("high".into())});
+                s.composer.drafts.insert(s.thread.clone().unwrap(),crate::composer::Draft{text:TextEdit::new("Keep my draft"),files:vec![]});
+                let mut rt=rune::Runtime::new(s,crate::ui::view,size,rune::Env::new(true,1.0));
+                rt.set_system_reduced_motion(true);for _ in 0..3{rt.frame(0.0);}
+                let transcript=rt.presented("transcript-host").map(|value|value.0);
+                let composer=rt.presented("composer-box").unwrap().0;
+                rt.update(|s,_|s.models.open=true);for _ in 0..3{rt.frame(0.0);}
+                assert_eq!(rt.presented("transcript-host").map(|value|value.0),transcript,"popup must not resize the transcript at {size:?}");
+                assert_eq!(rt.presented("composer-box").unwrap().0,composer,"popup must not move the composer at {size:?}");
+                assert!(rt.find("model-query").is_some(),"search must be reachable at {size:?}: {:?}",rt.presented("session-model-dialog"));
+                assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some("model-query")&&e.focused));
+                let popup=rt.presented("session-model-dialog").unwrap().0;
+                assert!(popup[0]>=0.0&&popup[1]>=0.0&&popup[0]+popup[2]<=size.0&&popup[1]+popup[3]<=size.1,"popup must stay inside the window: {popup:?}");
+                rt.key(rune::KeyEvent{key:rune::Key::Escape,mods:Default::default()});rt.frame(0.0);
+                assert!(!rt.state.models.open);
+                assert_eq!(rt.presented("transcript-host").map(|value|value.0),transcript);
+                let trigger=if variants{"select-thinking-effort"}else{"select-session-model"};
+                assert!(rt.elements().iter().any(|e|e.key.as_deref()==Some(trigger)&&e.focused));
+                assert_eq!(rt.state.composer.drafts[rt.state.thread.as_ref().unwrap()].text.text,"Keep my draft");
+                rt.update(|s,_|s.models.open=true);for _ in 0..3{rt.frame(0.0);}
+                rt.pointer_down(1.0,1.0);rt.pointer_up(1.0,1.0);rt.frame(0.0);
+                assert!(!rt.state.models.open);assert!(rt.state.composer.outgoing.is_empty());
+                clean_journal(&mut rt.state);
+            }
+        }
     }
     #[test] fn enter_applies_searched_models_and_variants_and_preserves_same_model_effort(){
         for (variants,query,expected)in [(false,"other","/models other/fast"),(false,"balanced","/models fixture/balanced high"),(true,"low","/models fixture/balanced low"),(true,"default","/models fixture/balanced")]{
