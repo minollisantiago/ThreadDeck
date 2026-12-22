@@ -32,24 +32,21 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if let Some(startup) = crate::startup::view(s, reduced_motion) { return startup; }
     let t = s.preferences.theme();
     let subtitle = if s.replay_mode { "Synthetic workload · no model requests · Markdown + code" } else { &s.status };
-    let utility_visible = s.preferences.diagnostics || s.replay_mode || s.navigation.open || s.before.is_some() || s.messages.len() > 50 || s.older_error.is_some();
+    let utility_visible = s.preferences.diagnostics || s.replay_mode || s.navigation.open || s.older_error.is_some();
     let mut header = col().w_full().px(24.0).py(if utility_visible { 10.0 } else { 0.0 }).gap(10.0);
     if s.preferences.diagnostics || s.replay_mode { header = header.child(text(subtitle).role("status").font(font(10.0)).color(t.muted).w_full().wrap()); }
     if s.replay_mode && !s.demo {
         header = header.child(button(t, "live-mode", "Live reader", false, |s, _| show_live(s)));
     }
-    if !s.replay_mode && !s.messages.is_empty() && (s.before.is_some() || s.messages.len() > 50 || s.preferences.diagnostics || s.older_error.is_some()) {
+    if !s.replay_mode && !s.messages.is_empty() && (s.preferences.diagnostics || s.demo) {
         let mut tools = row().w_full().min_h(36.0).gap(8.0).center_y();
-        if s.before.is_some() && !s.demo {
-            tools = tools.child(button(t, "load-earlier", if s.loading_older { "Loading earlier…" } else { "Load earlier" }, false, |s, _| load_older(s)));
-        } else if !s.demo { tools = tools.child(text("Start of available history").font(font(10.0)).color(t.muted)); }
         if s.messages.len() > 50 {
             tools = tools.child(button(t, "oldest-loaded", "Oldest loaded", false, |s, tx| { tx.scroll_to_y(s.viewport_key(), 0.0); s.away = true; }));
         }
         if s.preferences.diagnostics { tools = tools.child(text(format!("{} loaded · virtualized", s.messages.len())).key("loaded-count").font(font(10.0)).color(t.muted).wrap()); }
         header = header.child(tools);
-        if let Some(error) = &s.older_error { header = header.child(text(error.clone()).key("history-page-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     }
+    if !s.replay_mode && let Some(error) = &s.older_error { header = header.child(text(error.clone()).key("history-page-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if s.replay_mode {
         header = header.child(row().gap(6.0).w_full()
             .child(button(t, "replay-play", if s.replay.running { "Pause" } else { "Play" }, s.replay.running, |s, _| {
@@ -112,7 +109,16 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
             let changed = s.away != away; s.away = away;
             if !away { s.changed_while_away = false; } changed
         })};
-    let viewport=viewport.child(document).child(crate::compose_ui::outgoing(s));
+    // Keep the paging control in the scroll flow, outside the virtual rows
+    // so reading anchors and search targets are always published IDs.
+    let viewport = if !s.demo && !s.replay_mode && s.before.is_some() && !messages.is_empty() {
+        let label = if s.loading_older { "Loading earlier…" } else { "Load earlier messages" };
+        viewport.child(crate::dialogs::press(el().key("load-earlier").role("button").label(label).focusable(true)
+            .min_h(24.0).mt(if small {26.0} else {32.0}).mb(24.0).center().focus_ring(2.0,3.0,t.accent)
+            .child(text(label).font(font(12.0)).color(t.ink)), |s, _| load_older(s)).disabled(s.loading_older))
+            .child(document.pt(0.0))
+    } else { viewport.child(document) };
+    let viewport=viewport.child(crate::compose_ui::outgoing(s));
     let mut transcript = col().key("transcript-host").w_full().grow(1.0).min_h(0.0).child(viewport);
     if s.away {
         transcript = transcript.child(crate::composer_chrome::latest(s));
@@ -210,9 +216,12 @@ fn message_row(s: &State, index: usize) -> El {
     if let Some(edited) = &message.edited_at {
         content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle).my(6.0));
     }
-    if index == end && assistant && !working && (s.replay_mode || !s.transcript_stale) {
-        content = content.child(crate::rich_text::response_copy(s, message,
-            messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n")));
+    if index == end && assistant && !working {
+        // Keep the copy row's 10px inset + 30px control in the measured
+        // height while restored history waits for its freshness check.
+        content = content.child(if !s.replay_mode && s.transcript_stale { el().h(40.0).a11y_hidden() }
+            else { crate::rich_text::response_copy(s, message,
+                messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n")) });
     }
     if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
     let small=crate::responsive::small(s);

@@ -770,6 +770,39 @@ exit $p.ExitCode"""
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
 
+        def reading_checks():
+            def position(nodes, key):
+                return next(n['rect'][1] for n in nodes if n.get('key') == key and 'rect' in n)
+
+            opened = [tap(.6, 'thread-0')]
+            def scroll(distance):
+                return opened + [{'t': 1.2, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': distance}]
+
+            reset('history-reading')
+            top, _ = capture('reading-top', scroll(30000), 2.3)
+            assert position(top, 'live-scroll-1') < position(top, 'load-earlier') < position(top, mid(50))
+            shutil.copy2(root / 'reading-top/screen.png', '/tmp/opencode/reading-top.png')
+            reset('history-reading')
+            after, _ = capture('reading-prepend', scroll(30000) + [tap(2.4, 'load-earlier')], 4)
+            assert state['pages'] == 1 and not any(n.get('key') in ('load-earlier', 'oldest-loaded') for n in after)
+            assert abs(position(top, mid(50)) - position(after, mid(50))) < 1, (position(top, mid(50)), position(after, mid(50)))
+            print('PASS: inline history paging keeps the first published row in place.')
+
+            for distance, actions in [(1200, [('thread', 'thread-1', 'thread-0'), ('editor', 'toggle-composer', 'restore-compact-composer')]),
+                                      (120, [('preview', f'preview-{FILE}', 'close-preview')])]:
+                reset('history-reading')
+                before, _ = capture(f'reading-before-{distance}', scroll(distance), 2)
+                y = position(before, 'live-scroll-1')
+                assert position(before, 'load-earlier') < y
+                anchor = min((n for n in before if n.get('key', '').isdigit() and 'rect' in n and n['rect'][1] + n['rect'][3] > y), key=lambda n: n['rect'][1])
+                for name, enter, leave in actions:
+                    reset('history-reading')
+                    after, _ = capture(f'reading-{name}', scroll(distance) + [tap(2.1, enter), tap(2.9, leave)], 4)
+                    restored = position(after, anchor['key'])
+                    assert abs(restored - anchor['rect'][1]) < 1, (name, anchor['rect'], restored)
+                    assert not state['submits'] and not state['uploads']
+                    print(f'PASS: {name} round trip keeps the same visible message and sub-row offset.')
+
         def reference_checks():
             reset('catalog')
             draft = 'Unsent draft'
@@ -905,6 +938,9 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--reading-only' in sys.argv:
+                reading_checks()
                 return
             if '--stream-scroll' in sys.argv:
                 for distance in (60, 1200):
@@ -2860,31 +2896,7 @@ exit $p.ExitCode"""
             assert any(n.get('key', '').startswith('markdown-outgoing-') and 'rect' in n for n in nodes)
             print('PASS: outgoing prompts render native Markdown while submission preserves the exact source.')
 
-            reading_events = [tap(.6, 'thread-0'), {'t': 1.0, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 1200}]
-            reset()
-            before, _ = capture('reading-before', reading_events, 2)
-            viewport = next(n['rect'] for n in before if n.get('key') == 'live-scroll-1' and 'rect' in n)
-            rows = sorted((n for n in before if n.get('key', '').isdigit() and 'rect' in n
-                           and n['rect'][1] + n['rect'][3] > viewport[1] and n['rect'][1] < viewport[1] + viewport[3]), key=lambda n: n['rect'][1])
-            anchor = rows[0]
-            reset()
-            after, _ = capture('reading-restored', reading_events + [tap(2.1, 'thread-1'), tap(2.8, 'thread-0')], 4)
-            restored = next(n['rect'] for n in after if n.get('key') == anchor['key'] and 'rect' in n)
-            assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
-            assert not state['submits']
-            print('PASS: returning to a thread restores its measured visible message and sub-row offset.')
-
-            reset()
-            after, _ = capture('reading-editor-roundtrip', reading_events + [tap(2.1, 'toggle-composer'), tap(2.8, 'restore-compact-composer')], 4)
-            restored = next(n['rect'] for n in after if n.get('key') == anchor['key'] and 'rect' in n)
-            assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
-            print('PASS: expanding and restoring the editor preserves the measured conversation reading position.')
-
-            reset()
-            after, _ = capture('reading-prepend', reading_events + [tap(2.1, 'load-earlier')], 4)
-            restored = next(n['rect'] for n in after if n.get('key') == anchor['key'] and 'rect' in n)
-            assert state['pages'] == 1 and abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
-            print('PASS: prepending variable-height history preserves the measured on-screen reading anchor.')
+            reading_checks()
 
             reset('transcript-components')
             nodes, _ = capture('rich-components', [tap(.6, 'thread-0')], 2.5)
