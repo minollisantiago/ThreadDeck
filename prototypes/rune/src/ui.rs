@@ -90,7 +90,9 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     document=if failure.is_some() {document.padding(24.0).grow(1.0)}
         else if loading {document.padding(24.0).items_center()} else {document.px(if small{20.0}else{24.0}).py(if small{26.0}else{32.0})};
     if !messages.is_empty() {
-        document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref().or(s.unread.target.as_deref()))
+        // The unread divider is a marker, not a selection. Only explicit
+        // navigation may reveal a row while the reader is above the tail.
+        document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref())
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
     } else if let Some(detail) = failure {
         document = document.child(recovery::view(s, detail));
@@ -104,7 +106,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let viewport = if failure.is_some() {viewport.key(format!("recovery-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
         else if loading {viewport.key(format!("loading-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
         else {viewport.key(s.viewport_key()).scroll(ScrollSpec::stick_bottom())
-        .on_scroll_tail_gap_if(40.0, |s: &mut State, away| {
+        // Rune compares gap > margin; Electron follows while gap < 80.
+        .on_scroll_tail_gap_if(80.0_f32.next_down(), |s: &mut State, away| {
             if away && !s.away { crate::unread::leaving_tail(s); }
             let changed = s.away != away; s.away = away;
             if !away { s.changed_while_away = false; } changed

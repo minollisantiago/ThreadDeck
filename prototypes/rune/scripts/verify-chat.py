@@ -443,6 +443,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'cursor': 'fixture', 'resync': True, 'stale': False, 'changes': []})
                 return
             state['changes'] = state.get('changes', 0) + 1
+            if state['mode'] == 'history-stream' and state['changes'] >= 3:
+                chunk = state['changes'] - 2
+                reply = dict(message(100), content='Streaming reply\n\n```rust\n' + 'let value = 42;\n' * (chunk * 4) + '```')
+                self.respond({'cursor': str(chunk), 'resync': False, 'stale': False,
+                              'changes': [{'type': 'upsert', 'message': reply}]})
+                return
             draft_path = state.get('draft_path')
             if state['mode'] == 'draft-conflict' and state['changes'] >= 3 and not state.get('draft_changed') and draft_path and draft_path.exists():
                 saved = json.loads(draft_path.read_text())
@@ -899,6 +905,31 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--stream-scroll' in sys.argv:
+                for distance in (60, 1200):
+                    events = [tap(.6, 'thread-0'), {'t': 1.2, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': distance}]
+                    reset('history-stream')
+                    before, _ = capture(f'stream-before-{distance}', events, 1.95)
+                    viewport = next(n for n in before if n.get('key') == 'live-scroll-1' and 'scroll' in n)
+                    _, offset, end = viewport['scroll']
+                    assert abs(end - offset - distance) < 2, viewport['scroll']
+                    assert any(n.get('key') == 'jump-latest' for n in before) == (distance >= 80)
+                    reset('history-stream')
+                    after, _ = capture(f'stream-after-{distance}', events, 4.8)
+                    assert state['changes'] >= 5 and not state['submits'] and not state['uploads']
+                    if distance < 80:
+                        _, offset, end = next(n['scroll'] for n in after if n.get('key') == 'live-scroll-1' and 'scroll' in n)
+                        assert abs(end - offset) < 1, (offset, end)
+                        assert not any(n.get('key') == 'jump-latest' for n in after)
+                    else:
+                        top = viewport['bounds'][1]
+                        anchor = min((n for n in before if n.get('key', '').isdigit() and 'rect' in n and n['rect'][1] + n['rect'][3] > top), key=lambda n: n['rect'][1])
+                        rects = {n['key']: n['rect'] for n in after if n.get('key', '').isdigit() and 'rect' in n}
+                        assert anchor['key'] in rects, (anchor['key'], rects)
+                        restored = rects[anchor['key']]
+                        assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
+                print('PASS: new replies and streaming edits follow near the tail and preserve measured rows while reading.')
                 return
             if '--conversation-recovery' in sys.argv:
                 for size, thread in [('1440x940', 'thread-0'), ('430x760', 'thread-1')]:

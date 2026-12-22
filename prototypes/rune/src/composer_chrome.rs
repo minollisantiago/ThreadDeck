@@ -32,7 +32,7 @@ pub fn latest(s:&State)->El {
     let t=s.preferences.theme();
     el().pin(Some(0.0),None,Some(0.0),Some(12.0)).center()
         .child(el().key("jump-latest").role("button").label("Scroll to latest message").help("Scroll to latest message").help_side(Side::Top).help_delay(0.35)
-            .focusable(true).size(36.0,36.0).center().radius(8.0).fill(t.surface).border(1.0,t.rule).shadow(3.0,12.0,rune::Color::BLACK.alpha(2.0/15.0))
+            .focusable(true).size(36.0,36.0).center().radius(18.0).fill(t.surface).border(1.0,t.rule).shadow(3.0,12.0,rune::Color::BLACK.alpha(2.0/15.0))
             .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
             .on_hover_change(|s:&mut State,inside,_|s.shell.latest_hovered=inside)
             .on_focus_change(|s:&mut State,inside,_|s.shell.latest_focused=inside)

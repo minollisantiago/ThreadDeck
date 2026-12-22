@@ -374,7 +374,15 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     s.transcript_stale = stale;
                     s.cursor = cursor;
                     s.live_changes += count;
-                    if count > 0 && s.away && !s.replay_mode { s.changed_while_away = true; }
+                    if count > 0 && !s.replay_mode {
+                        if s.away { s.changed_while_away = true; }
+                        else if !replaced && !s.loading_older && !s.navigation.active && s.navigation.target.is_none()
+                            && s.conversation_visible() && !s.composer.expanded && !s.preview.open && !s.finder.active {
+                            // Rune unpins on the first upward wheel event. Re-pin on
+                            // published changes within Electron's near-bottom range.
+                            tx.scroll_to_bottom(s.viewport_key());
+                        }
+                    }
                     let status = if stale {
                         "Backend reports stale data · retrying".into()
                     } else {
