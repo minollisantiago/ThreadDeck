@@ -71,6 +71,7 @@ pub fn working(s: &State) -> bool {
 }
 pub fn discord_url(s: &State) -> Option<String> { context(s).and_then(|(_, session, _)| discord_link(session)) }
 pub fn selected_session(s: &State) -> Option<Session> { context(s).map(|(_, session, _)| session.clone()) }
+pub fn selected_title(s: &State) -> Option<&str> { context(s).map(|(_, session, _)| session.title.as_str()) }
 fn status_label(state: &str, verified: bool) -> (&'static str, &'static str) {
     if !verified { return ("Unknown", "unknown"); }
     match state {

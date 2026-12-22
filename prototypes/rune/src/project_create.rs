@@ -38,7 +38,7 @@ pub fn open(s: &mut State, id: &str, tx: &mut Tx) {
     s.replay_mode = false; s.replay.running = false; s.away = false;
     s.composer.expanded = false; s.composer.editor_anchor = None; s.composer.editor_prefix = None;
     s.commands.open = false; s.models.open = false; s.preview.close(); s.finder.clear();
-    s.catch_up.visible = false; s.catch_up.tab_open = false;
+    s.catch_up.visible = false; s.catch_up.anchor = None;
     s.title = "New conversation".into();
     if s.detached { tx.set_title("New conversation · ThreadDeck Rust"); }
     tx.focus(format!("composer-{key}"), true);

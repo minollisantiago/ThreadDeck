@@ -8,21 +8,27 @@ fn icon(name:&str,size:f32,color:Color)->El{
     let icon=match name{"Newspaper"=>glyph!("Newspaper"),"ArrowRight"=>glyph!("ArrowRight"),"RefreshCw"=>glyph!("RefreshCw"),_=>glyph!("X")};
     rune::icon(icon,size).color(color).a11y_hidden()
 }
-fn tab(s:&State,key:&str,label:&str,selected:bool,callback:impl Fn(&mut State,&mut Tx)+'static)->El{
+fn tab(s:&State,key:&str,label:&str,callback:impl Fn(&mut State,&mut Tx)+'static)->El{
     let t=s.preferences.theme();
-    row().key(key).role("button").label(label).checked(selected).focusable(true).padding(10.0).gap(8.0).center_y().min_w(0.0)
-        .focus_ring(2.0,3.0,t.accent).on_press(callback)
+    crate::dialogs::press(row().key(key).role("button").label(label).focusable(true).padding(10.0).gap(8.0).center_y().min_w(0.0)
+        .focus_ring(2.0,3.0,t.accent),callback)
 }
 pub fn tabs(s:&State,pane_width:f32)->El{
     let t=s.preferences.theme();let color=if s.catch_up.visible{t.ink}else{t.muted};
-    let review=row().key("review-tab-group").min_w(0.0).border_sides([0.0,0.0,2.0,0.0],if s.catch_up.visible{t.accent}else{Color::TRANSPARENT})
-        .child(tab(s,"review-tab","Review summary",s.catch_up.visible,open)
+    let review=row().key("review-tab-group").center_y().border_sides([0.0,0.0,2.0,0.0],if s.catch_up.visible{t.accent}else{Color::TRANSPARENT})
+        .child(tab(s,"review-tab","Review summary",open).checked(s.catch_up.visible)
             .child(icon("Newspaper",13.0,color)).child(text("Review summary").font(font(11.0,400.0)).color(color)))
-        .child(tab(s,"review-close","Close review summary tab",false,|s,tx|{leave(s,tx);s.catch_up.tab_open=false;s.catch_up.entries.clear();})
+        .child(tab(s,"review-close","Close review summary tab",|s,tx|{leave(s,tx);s.catch_up.tab_open=false;s.catch_up.entries.clear();})
+            .size(32.0,32.0).center()
             .child(icon("X",12.0,color)));
     let mut out=row().key("catch-up-tabs").role("navigation").label("Workspace tabs").w_full().min_h(42.0).px(14.0).gap(6.0).center_y().border_sides([0.0,0.0,1.0,0.0],t.rule).child(review);
-    if s.thread.is_some(){out=out.child(tab(s,"review-session-tab",&s.title,!s.catch_up.visible,leave).max_w((pane_width*0.55).max(0.0))
-        .child(text(&s.title).font(font(11.0,400.0)).color(t.muted).min_w(0.0).truncate().help_when_truncated(s.title.clone())));}
+    if s.draft_key().is_some(){
+        // Match the conversation header after inventory updates. The second
+        // tab represents the selected thread or an unsent project draft.
+        let title=crate::chat_header::selected_title(s).filter(|title|!title.is_empty()).unwrap_or("New thread");
+        out=out.child(tab(s,"review-session-tab",title,leave).checked(!s.catch_up.visible).max_w(((pane_width-28.0)*0.55).max(0.0))
+            .child(text(title).font(font(11.0,400.0)).color(t.muted).min_w(0.0).truncate().help_when_truncated(title)));
+    }
     out
 }
 fn link(s:&State,key:String,label:String,size:f32,weight:f32,color:Color,session:Session)->El{

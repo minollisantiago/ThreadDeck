@@ -892,6 +892,21 @@ exit $p.ExitCode"""
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
                 return
+            if '--review-tabs' in sys.argv:
+                reset('catch-up')
+                opened = [tap(1.5, f'review-open-{A}')]
+                nodes, _ = capture('review-session', opened, 2.6)
+                assert any(n.get('text') == 'Review the native layout' and 'review-session-tab' in n.get('path', '') for n in nodes)
+                shutil.copy2(root / 'review-session/screen.png', '/tmp/opencode/rune-review-session.png')
+                draft = opened + [tap(2.3, 'new-conversation'), tap(2.7, f'create-in-{PROJECT}'), typing(3.2, 'Keep this draft')]
+                nodes, _ = capture('review-new', draft, 4)
+                assert any(n.get('text') == 'New thread' and 'review-session-tab' in n.get('path', '') for n in nodes), 'Review tab lost when starting a draft'
+                nodes, _ = capture('review-dismiss', draft + [tap(3.9,'review-tab'),tap(4.5,'review-close')], 5.3)
+                assert not any(n.get('key') == 'catch-up-tabs' for n in nodes)
+                assert any(n.get('key') == f'composer-project:{PROJECT}' and n.get('text') == 'Keep this draft' for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: review tabs follow session and draft targets; closing review returns to the intact unsent draft.')
+                return
             if '--cursor-only' in sys.argv:
                 sample = 'Check the cursor (normal mode)'
                 opened = [tap(.6,'thread-0'),tap(.9,f'composer-{A}'),typing(1,sample),tap(1.8,'toggle-composer')]
