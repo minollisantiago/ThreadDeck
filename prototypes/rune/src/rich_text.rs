@@ -110,14 +110,18 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
         .code_frame_key((key, &s.clipboard.key, s.clipboard.phase, t.accent, reduced, s.preferences.mode == Mode::Dark))
         .code_frame(move |card, c| code_frame(card, c.index, c.source))
         .diff_frame(move |card, c| diff_frame(card, c.index, c.source))
+        .link_targets(|value| markdown_link(value).is_some())
         .on_link_tx(open_link).render_str(&style(s), source).key(format!("markdown-{key}")).w_full()
 }
 pub fn safe_link(value: &str) -> Option<url::Url> {
     let url = url::Url::parse(value).ok()?;
     (["http", "https"].contains(&url.scheme()) && url.host_str().is_some() && url.username().is_empty() && url.password().is_none()).then_some(url)
 }
+fn markdown_link(value: &str) -> Option<url::Url> {
+    safe_link(value).filter(|url| url.scheme() == "https")
+}
 fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
-    let Some(url) = safe_link(value) else { s.composer.error = Some("This link uses an unsupported or unsafe address.".into()); return; };
+    let Some(url) = markdown_link(value) else { return; };
     if url.scheme() == "https" && url.host_str() == Some("discord.com") && url.port().is_none() && url.query().is_none() && url.fragment().is_none() {
         let path: Vec<_> = url.path().trim_end_matches('/').split('/').collect();
         if let ["", "channels", guild, thread] = path.as_slice() {
@@ -133,6 +137,18 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn wrapped_markdown_selection_preserves_unicode_and_inert_link_labels() {
+        assert!(markdown_link("http://example.com").is_none());
+        assert!(markdown_link("https://user@example.com").is_none());
+        assert!(markdown_link("https://example.com").is_some());
+        let mut rt = rune::Runtime::new(crate::initial(), |s, _| col().w_full().child(fragment(s, "sample",
+            "**Café** [東京](http://example.com) · [docs](https://example.com) · `cargo test`", false)),
+            (180.0, 300.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.select_all_text("markdown-sample"));
+        rt.frame(0.016);
+        assert_eq!(rt.selected_text().as_deref(), Some("Café 東京 · docs · cargo test"));
+    }
     #[test] fn links_reject_local_files_scripts_and_credentials() {
         for value in ["file:///C:/private.txt", "javascript:alert(1)", "data:text/html,bad", "https://user:pass@example.com", "not a URL"] { assert!(safe_link(value).is_none()); }
         assert!(safe_link("https://example.com/path?q=x").is_some());
