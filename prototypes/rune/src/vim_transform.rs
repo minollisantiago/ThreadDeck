@@ -86,6 +86,49 @@ impl Substitution {
 
 pub(super) struct Edit { pub text: String, pub caret: usize, pub search: String }
 
+pub(super) fn sort<'a>(lines: &[&'a str], args: &str, reverse: bool) -> Result<Vec<&'a str>,String> {
+    let (flags, query) = args.split_at(args.find('/').unwrap_or(args.len()));
+    let decimal = flags.contains(['d','n']);
+    let hex = flags.contains('x');
+    let octal = flags.contains('o');
+    if !flags.chars().all(|c| "diunoxr \t".contains(c)) || decimal as u8 + hex as u8 + octal as u8 > 1 {
+        return Err("Vim Ex: sort supports only i, u, r and one numeric base (n/d, x, o).".into());
+    }
+    let ignore_case = flags.contains('i');
+    let key_pattern = if query.is_empty() { None } else {
+        let (key, tail) = split(&query[1..],'/').ok_or("Vim Ex: expected /pattern/.")?;
+        if !tail.trim().is_empty() { return Err("Vim Ex: unexpected sort arguments.".into()); }
+        Some(pattern(key, "", ignore_case)?)
+    };
+    let number = if decimal { Some(r"(-?)([0-9]+)") } else if hex { Some(r"(?i)(-?)(?:0x)?([0-9a-f]+)") }
+        else if octal { Some(r"(-?)([0-7]+)") } else { None }.map(|p| Regex::new(p).unwrap());
+    let mut rows = Vec::with_capacity(lines.len());
+    for &line in lines {
+        let key = match &key_pattern {
+            None => Some(line),
+            Some(re) => re.find(line).map(|m| if flags.contains('r') {m.as_str()} else {&line[m.end()..]}),
+        };
+        // Compare normalized magnitudes directly: very long integers never round or overflow.
+        let key = key.and_then(|value| {
+            if let Some(re) = &number {
+                let caps = re.captures(value)?;
+                let digits = caps[2].trim_start_matches('0').to_ascii_lowercase();
+                Some((!caps[1].is_empty() && !digits.is_empty(),digits.len(),digits))
+            } else { Some((false,0,if ignore_case {value.to_lowercase()} else {value.into()})) }
+        });
+        rows.push((key,line));
+    }
+    rows.sort_by(|(a,_),(b,_)| {
+        let negative = a.as_ref().is_some_and(|k| k.0) || b.as_ref().is_some_and(|k| k.0);
+        let flip = negative && a.is_some() && b.is_some();
+        if reverse != flip { b.cmp(a) } else { a.cmp(b) }
+    });
+    if flags.contains('u') {
+        rows.dedup_by(|a,b| if ignore_case {a.1.to_lowercase()==b.1.to_lowercase()} else {a.1==b.1});
+    }
+    Ok(rows.into_iter().map(|(_,line)|line).collect())
+}
+
 pub(super) fn transform(text: &str, range: std::ops::RangeInclusive<usize>, args: &str,
     invert: Option<bool>, previous: &str) -> Result<Edit, String> {
     if text.len() > MAX_BYTES || range.end() - range.start() >= 10_000 { return Err(LIMIT.into()); }

@@ -233,13 +233,6 @@ impl Editor {
         let global = matches!(name, "g" | "global" | "v" | "vglobal");
         let replace = global || matches!(name, "s" | "sub" | "substitute");
         let sort = matches!(name, "sor" | "sort");
-        let sort_flags = if sort {
-            let flags = command.arg.text.trim();
-            if !flags.chars().all(|ch| matches!(ch, 'i' | 'u' | ' ' | '\t')) {
-                return Err("Vim Ex: sort supports only i (ignore case), u (unique) and ! (reverse); no edit was applied.".into());
-            }
-            Some((flags.contains('i'), flags.contains('u')))
-        } else { None };
         if matches!(name, "noh" | "nohl" | "nohlsearch") {
             if command.bang || command.range.is_some() || !command.arg.text.trim().is_empty() {
                 return Err("Vim Ex: nohlsearch accepts no range, bang or arguments.".into());
@@ -298,19 +291,15 @@ impl Editor {
             self.search_visible = true;
             return Ok(());
         }
-        if let Some((ignore_case, unique)) = sort_flags {
+        if sort {
             if text.len() > 1024 * 1024 || end - first + 1 > 10_000 {
                 return Err("Vim Ex: sort exceeds the 1 MiB / 10000-line local editing limit; no edit was applied.".into());
             }
             // Sort only validated local lines. Stable keys retain the first spelling
-            // for :sort iu. No regex/file expansion or host dispatcher is involved.
+            // for :sort iu. Patterns only select a local comparison key.
             let mut lines: Vec<_> = text.split('\n').collect();
-            let mut sorted: Vec<_> = lines[first..=end].iter().map(|line| {
-                (if ignore_case { line.to_lowercase() } else { (*line).to_string() }, *line)
-            }).collect();
-            sorted.sort_by(|a, b| if command.bang { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) });
-            if unique { sorted.dedup_by(|a, b| a.0 == b.0); }
-            lines.splice(first..=end, sorted.iter().map(|(_, line)| *line));
+            let sorted = transform::sort(&lines[first..=end], &command.arg.text, command.bang)?;
+            lines.splice(first..=end, sorted);
             let mut replacement = TextEdit::new(&lines.join("\n"));
             replacement.set_caret(byte(&replacement.text, &Cursor::new(first, 0)));
             // Import the validated transformation through the same mature buffer
@@ -629,7 +618,7 @@ impl Editor {
         run(&mut editor, &mut edit, "u:2,6sort!\n");
         assert_eq!(edit.text, "keep\n尾\nzèbre\nalpha\nAlpha\nAlpha\nend");
         run(&mut editor, &mut edit, "u"); assert_eq!(edit.text, original);
-        for line in [":sort n\n", ":sort /a/\n", ":sort i | !echo nope\n", ":9sort\n", ":6,2sort\n", ":sort 2\n"] {
+        for line in [":sort nx\n", ":sort /a/|w\n", ":sort /[/\n", ":sort i | !echo nope\n", ":9sort\n", ":6,2sort\n", ":sort 2\n"] {
             let before = (edit.text.clone(), edit.carets());
             run(&mut editor, &mut edit, line);
             assert!(editor.status.is_some(), "{line}");
@@ -637,6 +626,19 @@ impl Editor {
         }
         run(&mut editor, &mut edit, ":%sort\n");
         assert_eq!(edit.text, "Alpha\nAlpha\nalpha\nend\nkeep\nzèbre\n尾");
+    }
+    #[test] fn numeric_and_pattern_sort_preserve_equal_rows_and_undo() {
+        for (source,cmd,expected) in [
+            ("a10\nz02\nb-1\nx\ny2\nd-10",":sort n\n","x\nd-10\nb-1\nz02\ny2\na10"),
+            ("0xff\n0x01\n0x10",":sort x\n","0x01\n0x10\n0xff"),
+            ("7\n11\n2",":sort! o\n","11\n7\n2"),
+            ("z=b\na=c\nb=A",":sort i /=/\n","b=A\nz=b\na=c"),
+            ("z3a\ny1b\nx2c",":sort r /[0-9]/\n","y1b\nx2c\nz3a"),
+        ] {
+            let mut edit=TextEdit::new(source); let mut editor=Editor::new(&edit);
+            run(&mut editor,&mut edit,cmd); assert_eq!(edit.text,expected,"{cmd}");
+            run(&mut editor,&mut edit,"u"); assert_eq!(edit.text,source);
+        }
     }
     #[test] fn local_ex_sort_defaults_to_all_lines_and_preserves_exact_newlines() {
         for (source, expected) in [("z\na", "a\nz"), ("z\na\n", "\na\nz"), ("", ""), ("b\n\na", "\na\nb")] {

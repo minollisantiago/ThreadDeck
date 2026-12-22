@@ -1279,11 +1279,11 @@ exit $p.ExitCode"""
                 assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == sort_text
                 assert not state['submits']
                 reset()
-                nodes, native_state = capture('vim-ex-sort-refusal', sort_opened + modal_keys(4.9, [':', 's', 'o', 'r', 't', ' ', 'n', 'Enter']), 6.8)
+                nodes, native_state = capture('vim-ex-sort-refusal', sort_opened + modal_keys(4.9, [':', 's', 'o', 'r', 't', ' ', 'n', 'x', 'Enter']), 6.8)
                 assert json.loads((native_state / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == sort_text
                 assert any(n.get('key') == 'vim-status' and 'supports only' in n.get('text', '') for n in nodes)
                 assert not state['submits']
-                print('PASS: native sort shares exact single-step modal undo and unsupported numeric flags refuse without mutation or dispatch.')
+                print('PASS: native sort shares exact single-step modal undo and conflicting bases refuse without mutation or dispatch.')
 
                 reset()
                 nodes, native_state = capture('vim-ex-invalid-range', ex_opened + modal_keys(3.2, [':', '9', 'd', 'Enter']), 5.0)
