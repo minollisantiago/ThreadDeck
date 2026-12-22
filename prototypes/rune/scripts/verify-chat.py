@@ -901,6 +901,12 @@ exit $p.ExitCode"""
                 nodes, _ = capture('editor-expand-shortcut', focus + [typing(1.7, 'p')], 2.4)
                 assert any(n.get('key') == 'expanded-editor-heading' for n in nodes)
                 assert not state['submits'] and not state['uploads']
+                tag_events = [tap(.6,'thread-0'),tap(1,'toggle-composer'),{'t':1.4,'type':'key','name':'i'},typing(1.7,'<deta')]
+                nodes, _ = capture('editor-tag-list', tag_events, 2.6)
+                assert any(n.get('key')=='editor-tag-details' for n in nodes)
+                nodes, profile = capture('editor-tag-enter', tag_events+[{'t':2.4,'type':'key','name':'Enter'}],3.6)
+                assert json.loads((profile / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text']=='<details'
+                assert not state['submits']
                 for value, kind in [('café [one (two)]', 'match'), ('café [one (two)}', 'mismatch')]:
                     events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, value), tap(1.8, 'toggle-composer')]
                     nodes, _ = capture('editor-brackets-'+kind, events, 3)

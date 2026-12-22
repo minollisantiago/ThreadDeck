@@ -1,10 +1,12 @@
 //! Compact prompt editor. Delivery rules live in composer.rs, never in visuals.
 use crate::{State, appearance, client::Message, composer, shell};
 use rune::{El, ScrollSpec, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
+#[path="editor_completion.rs"] mod completion;
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.8) }
 pub fn toggle(s: &mut State, tx: &mut Tx) {
     if s.draft_key().is_none() || s.demo || s.replay_mode { return; }
     s.composer.editor_prefix = None;
+    s.composer.editor_layout.completion=None;
     s.composer.expanded = !s.composer.expanded;
     if !s.composer.expanded && let Some(key)=s.draft_key().cloned() && let Some(draft)=s.composer.drafts.get_mut(&key) {
         draft.text.clear_replacements();
@@ -153,12 +155,13 @@ pub fn view(s: &State) -> El {
         let brackets = if s.composer.expanded && s.composer.focused {
             crate::editor_presentation::bracket_highlights(&draft.text)
         } else { vec![] };
+        let suggestion=completion::suggest(s);
         let field = text_input(&draft.text, editor_font).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
             .text_highlights(search_matches.into_iter().enumerate().map(|(index, range)| rune::TextHighlight::new(range, appearance::mix(t.accent, t.surface, 0.22)).pad(0.0).vpad(0.0).radius(2.0).key(format!("vim-match-{index}"))).chain(brackets))
             .placeholder("Ask anything, / for commands and skills, or attach files…", t.subtle).color(t.text).w_full().px(if s.composer.expanded{16.0}else{19.0}).pt(if s.composer.expanded{20.0}else{18.0}).pb(if s.composer.expanded{20.0}else{4.0})
             .return_inserts_newline(true)
-            .expanded(s.commands.open && s.commands.inline).controls(if s.commands.inline { "command-options" } else { "" })
-            .active_descendant(if s.commands.inline { crate::command_picker::active_option(s) } else { String::new() })
+            .expanded(suggestion.is_some() || s.commands.open && s.commands.inline).controls(if suggestion.is_some(){"editor-tags"}else if s.commands.inline { "command-options" } else { "" })
+            .active_descendant(if let Some(list)=&suggestion {list.active()} else if s.commands.inline { crate::command_picker::active_option(s) } else { String::new() })
             .on_input_paste_handler(rune::InputPasteHandler::new(composer::paste_image))
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
              .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
@@ -174,12 +177,14 @@ pub fn view(s: &State) -> El {
                 let vim = s.composer.expanded && s.preferences.vim_enabled();
                 let insert = s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.mode() == modalkit::env::vim::VimMode::Insert);
                 if (!vim || insert && event.key != rune::Key::Escape) && crate::command_picker::inline_key(s, event, tx) { return true; }
+                 if completion::key(s,event,tx){return true;}
                  let handled = vim_key(s, event);
                  if s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) { tx.focus("vim-command-line", true); }
                  handled
             });
         editor = editor.child(if s.composer.expanded { crate::editor_presentation::expanded(s,&draft.text,field) }
             else { auto_grow(field, 2, 7).key("composer-grow").min_h(69.0).max_h(180.0) });
+        if let Some(list)=suggestion {panel=panel.child(list.view(s));}
         if search_limited {
             editor = editor.child(text("Vim search highlighting reached its scan limit; search navigation is unchanged.").key("vim-search-paint-limit").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
         }
