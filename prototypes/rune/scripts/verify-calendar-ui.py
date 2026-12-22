@@ -140,6 +140,12 @@ exit $p.ExitCode"""
             def has(nodes, key):
                 assert any(n.get('key') == key for n in nodes), key
 
+            hover = [{'t':2.3,'type':'move','key':'calendar-block-0'}]
+            nodes = capture('hover', hover); has(nodes, 'calendar-event-preview')
+            assert any(n.get('text')=='Confirmed commits' for n in nodes)
+            nodes = capture('hover-dismiss', hover+[{'t':3.3,'type':'key','name':'Escape'}])
+            assert not any(n.get('key')=='calendar-event-preview' for n in nodes)
+            if '--hover-only' in sys.argv: return
             nodes = capture('first-open', mode='first-open')
             assert Handler.refreshes == 1 and Handler.reads >= 2, (Handler.refreshes, Handler.reads)
             has(nodes, 'calendar-block-0')

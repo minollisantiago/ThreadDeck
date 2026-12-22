@@ -89,7 +89,7 @@ pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     }
     if s.proposals.visible { return crate::proposals::input_key(s, event, tx); }
     if s.schedules.visible { return crate::schedule_ui::input_key(s, event, tx); }
-    if s.plugins.visible { return false; }
+    if s.plugins.visible { return event.key==rune::Key::Escape && crate::calendar::dismiss_preview(s); }
     if s.shell.popup.is_none() && !s.preview.open && event.mods.cmd && !event.mods.alt && !event.mods.shift {
         match &event.key {
             rune::Key::Text(value) if value.eq_ignore_ascii_case("n") => { crate::project_create::choose(s, tx); return true; }

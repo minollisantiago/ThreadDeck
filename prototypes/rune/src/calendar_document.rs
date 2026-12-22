@@ -97,6 +97,81 @@ fn diff(s: &State, stats: Option<&Diff>) -> El {
             .child(text(if stats.binary > 0.0 { format!("{} binary files", stats.binary) } else { String::new() }).font(font(11.0)).color(t.muted))
     } else { muted(s, "Diff statistics unavailable (not zero)") }
 }
+pub(super) struct Preview { index: usize, visible: bool, opening: bool, due: f64 }
+
+pub(super) fn preview_event(s: &mut State, index: usize, inside: bool, keyboard: bool, tx: &mut Tx) {
+    let w = &mut s.plugins.calendar_view;
+    if inside {
+        let delay = if keyboard { 0.0 } else { 0.25 };
+        w.preview = Some(Preview { index, visible: keyboard, opening: true, due: tx.t()+delay });
+        tx.wake_after(std::time::Duration::from_secs_f64(delay));
+    } else if let Some(p) = &mut w.preview && p.index == index {
+        // Allow the pointer to cross the ten-pixel gap into a scrollable card.
+        p.opening = false; p.due = tx.t()+0.16;
+        tx.wake_after(std::time::Duration::from_millis(160));
+    }
+}
+pub(super) fn poll_preview(s:&mut State, now:f64, tx:&mut Tx) -> bool {
+    let blocked = !s.plugins.visible || !allowed(s) || s.shell.popup.is_some() || crate::calendar_collection::reviewing(s);
+    let w=&mut s.plugins.calendar_view;
+    let Some(p)=&mut w.preview else { return false; };
+    if blocked || !w.visible || w.settings || w.selected.is_some() || w.repository_selected.is_some() || w.report.is_none() {
+        w.preview=None; return true;
+    }
+    if p.visible==p.opening {return false;}
+    if now<p.due {tx.wake_after(std::time::Duration::from_secs_f64(p.due-now));return false;}
+    if p.opening {p.visible=true;} else {w.preview=None;}
+    true
+}
+fn event_card(s:&State, r:&Report, index:usize) -> Option<El> {
+    let b=r.data.blocks.get(index)?;
+    let session=r.data.sessions.iter().find(|item|item.id==b.session)?;
+    let t=s.preferences.theme();let zone=&r.data.timezone;
+    let duration=if b.start==b.end {"Duration unknown".into()} else {format!("{} estimated activity",presentation::hours(b.duration/60.0))};
+    let mut card=col().key("calendar-event-preview").role("tooltip").label(&session.title)
+        .anchored_fit(format!("calendar-block-{index}"),rune::Side::Right,rune::Align::Start,10.0).anchored_margin(12.0)
+        .w(380.0_f32.min(s.responsive.width-24.0)).max_h(520.0_f32.min(s.responsive.height-74.0))
+        .fill(t.surface).border(1.0,t.rule).radius(12.0).shadow(12.0,36.0,rune::Color::BLACK.alpha(0.2))
+        .padding(16.0).gap(8.0).scroll(ScrollSpec::default())
+        .on_hover_change(move |s:&mut State,inside,tx| {
+            if inside {if let Some(p)=&mut s.plugins.calendar_view.preview {p.opening=true;}}
+            else {preview_event(s,index,false,false,tx);}
+        })
+        .child(row().w_full().gap(7.0).center_y().child(el().size(7.0,7.0).radius(2.0).fill(presentation::project_color(s,&session._color)))
+            .child(text(&session.project).font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).truncate()))
+        .child(text(&session.title).font(TextStyle::new(14.0,600.0).lh(21.0)).color(t.text).w_full().wrap_anywhere())
+        .child(muted(s,format!("{} – {}\n{zone} · {duration}",display_clock(b.start,zone,"%b %-d · %-I:%M %p"),display_clock(b.end,zone,"%-I:%M %p"))).font(font(10.0)))
+        .child(col().w_full().gap(2.0).py(9.0).border_sides([1.0,0.0,1.0,0.0],t.rule)
+            .child(label(s,if session.models.is_empty(){"Model unavailable".into()}else{session.models.join(", ")},11.0))
+            .child(label(s,presentation::tokens(b.usage.as_ref()).replace("tokens","event tokens"),11.0)))
+        .child(changes(s,session))
+        .child(muted(s,if session.possible.is_empty(){session.status.clone()}else{format!("{} · {} possible repository/time matches (not confirmed)",session.status,session.possible.len())}));
+    for (heading,body) in [("First recorded request",&session.prompt),("Recorded outcome",&session.outcome)] {
+        if !body.is_empty(){card=card.child(col().w_full().gap(3.0).child(muted(s,heading).font(font(9.0)))
+            .child(text(body).font(font(11.0)).color(t.text).w_full().wrap_anywhere().max_lines(3)));}
+    }
+    if !session.commits.is_empty() {
+        card=card.child(muted(s,"Confirmed commits").font(font(9.0)));
+        for c in session.commits.iter().take(3) {
+            card=card.child(row().gap(8.0).w_full().child(text(c.hash.chars().take(7).collect::<String>()).font(font(10.0)).color(t.muted))
+                .child(text(&c.subject).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate()));
+        }
+        if session.commits.len()>3 {card=card.child(muted(s,format!("+{} more in details",session.commits.len()-3)));}
+    }
+    Some(card.child(muted(s,"Click the event or press Enter for full details").font(font(10.0)).pt(10.0).border_sides([1.0,0.0,0.0,0.0],t.rule)))
+}
+fn changes(s:&State,session:&Session)->El {
+    let t=s.preferences.theme();
+    if session.status.starts_with("Git") {muted(s,"Commit and file evidence unavailable")} else if session.commits.is_empty() {label(s,"No linked commits · this does not imply unfinished work.",12.0)} else {
+        let files=session.commits.iter().flat_map(|c|&c.files).collect::<HashSet<_>>().len();
+        let stats:Vec<_>=session.commits.iter().filter_map(|c|c.stats.as_ref()).collect();
+        let total=if stats.is_empty() {None} else {Some(Diff {added:stats.iter().map(|v|v.added).sum(),deleted:stats.iter().map(|v|v.deleted).sum(),binary:stats.iter().map(|v|v.binary).sum()})};
+        let mut changes=row().w_full().flex_wrap().gap(10.0).center_y()
+            .child(text(format!("{} {} · {files} {} changed",session.commits.len(),if session.commits.len()==1 {"commit"} else {"commits"},if files==1 {"file"} else {"files"})).font(font(12.0)).color(t.text))
+            .child(diff(s,total.as_ref()).w(120.0));
+        if stats.len()<session.commits.len() {changes=changes.child(text("Partial line statistics").font(font(11.0)).color(t.muted));}changes
+    }
+}
 fn detail(s: &State, r: &Report, b: &Block, session: &Session) -> El {
     let t = s.preferences.theme(); let w = &s.plugins.calendar_view;
     let mut body = col().key("calendar-detail-evidence").w_full().px(22.0).pt(4.0).pb(22.0).gap(8.0)
@@ -106,16 +181,7 @@ fn detail(s: &State, r: &Report, b: &Block, session: &Session) -> El {
         facts = facts.child(text(value).font(font(10.0)).color(t.muted).px(8.0).py(5.0).radius(5.0).border(1.0, t.rule));
     }
     body = body.child(facts);
-    let changes = if session.status.starts_with("Git") {muted(s,"Commit and file evidence unavailable")} else if session.commits.is_empty() {label(s,"No linked commits · this does not imply unfinished work.",12.0)} else {
-        let files=session.commits.iter().flat_map(|c|&c.files).collect::<HashSet<_>>().len();
-        let stats:Vec<_>=session.commits.iter().filter_map(|c|c.stats.as_ref()).collect();
-        let total=if stats.is_empty() {None} else {Some(Diff {added:stats.iter().map(|v|v.added).sum(),deleted:stats.iter().map(|v|v.deleted).sum(),binary:stats.iter().map(|v|v.binary).sum()})};
-        let mut changes=row().w_full().flex_wrap().gap(10.0).center_y()
-            .child(text(format!("{} {} · {files} {} changed",session.commits.len(),if session.commits.len()==1 {"commit"} else {"commits"},if files==1 {"file"} else {"files"})).font(font(12.0)).color(t.text))
-            .child(diff(s,total.as_ref()).w(120.0));
-        if stats.len()<session.commits.len() {changes=changes.child(text("Partial line statistics").font(font(11.0)).color(t.muted));}changes
-    };
-    body=body.child(changes.mt(12.0));
+    body=body.child(changes(s,session).mt(12.0));
     for (title, value) in [("First recorded request", &session.prompt), ("Recorded outcome", &session.outcome)] {
         body = body.child(label(s, title, 12.0).font(TextStyle::new(12.0, 600.0)).mt(16.0)).child(label(s, value, 12.0).font(TextStyle::new(12.0, 400.0).lh(20.4)).color(t.muted));
     }
@@ -212,6 +278,8 @@ pub(super) fn overlays(s: &State) -> El {
     if !s.plugins.visible || !s.plugins.calendar_view.visible {return el();}
     let w=&s.plugins.calendar_view;
     let mut out=el().absolute(0.0,0.0).w_full().h_full().child(crate::calendar_collection::review(s));
+    if !w.settings && w.selected.is_none() && w.repository_selected.is_none() && !crate::calendar_collection::reviewing(s)
+        && let Some(p)=w.preview.as_ref().filter(|p|p.visible) && let Some(r)=&w.report && let Some(card)=event_card(s,r,p.index) {out=out.child(card);}
     if w.settings {out=out.child(settings(s));}
     if let Some((r,b,session))=w.report.as_ref().and_then(|r|w.selected.and_then(|i|r.data.blocks.get(i)).and_then(|b|r.data.sessions.iter().find(|session|session.id==b.session).map(|session|(r,b,session)))) {out=out.child(detail(s,r,b,session));}
     if let Some((r,(project,day)))=w.report.as_ref().zip(w.repository_selected).filter(|(r,(project,day))|*project<r.data.projects.len()&&*day<r.data.dates.len()) {out=out.child(repository_detail(s,r,project,day));}

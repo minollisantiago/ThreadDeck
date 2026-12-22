@@ -75,7 +75,16 @@ pub(super) fn timeline(s: &State, r: &Report) -> El {
             let color = project_color(s, &session._color); let unlinked = session.commits.is_empty(); let trigger = format!("calendar-block-{i}");
             let (ink, band) = event_colors(color);
             let help = format!("{} · {}\n{} to {} · {}\n{}\n{}\n{}\n{}", session.title, session.project, clock(b.start, &d.timezone), clock(b.end, &d.timezone), if b.duration == 0.0 { "Duration unknown".into() } else { hours(b.duration/60.0) }, tokens(b.usage.as_ref()), session.status, session.prompt, session.outcome);
-            let mut block = el().key(&trigger).role("button").label(&help).help(help).focusable(true).absolute(x, y).size(bw, height).radius(8.0).clip_rounded(8.0)
+            let mut block = el().key(&trigger).role("button").label(&help).focusable(true).absolute(x, y).size(bw, height).radius(8.0).clip_rounded(8.0)
+                .on_hover_change(move |s:&mut State, inside, tx| document::preview_event(s,i,inside,false,tx))
+                .on_focus_change(move |s:&mut State, inside, tx| document::preview_event(s,i,inside && tx.focus_visible(),true,tx))
+                .on_key(move |s:&mut State,event,tx| {
+                    if event.key==rune::Key::Enter && event.mods==Default::default() {
+                        if !tx.key_repeat() { select(s,i,format!("calendar-block-{i}"),tx); }
+                        return true;
+                    }
+                    false
+                })
                 .fill(color).hover_border(ink.alpha(0.4)).border(1.0, rune::Color::TRANSPARENT).focus_ring(2.0, 1.0, t.ink).center();
             if unlinked {
                 // Clipped diagonal bands carry the same no-linked-commit meaning

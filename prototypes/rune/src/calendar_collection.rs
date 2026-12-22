@@ -113,6 +113,7 @@ pub fn review(s: &State) -> El {
             .child(button(s,"calendar-collection-confirm","Confirm collect reviewed range",|s,_|submit(s)).disabled(!writable(s)))
             .child(button(s,"calendar-collection-cancel","Cancel without collecting",|s,_|s.plugins.calendar_collection.reviewed=None).disabled(c.dispatching)))
 }
+pub(crate) fn reviewing(s:&State)->bool {s.plugins.calendar_collection.reviewed.is_some()}
 
 #[cfg(test)] mod tests {
     use super::*;

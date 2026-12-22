@@ -110,6 +110,7 @@ pub(crate) fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Resu
     Ok(Loaded { status, raw })
 }
 pub struct Workspace {
+    preview: Option<document::Preview>,
     first_read: bool,
     pub(crate) initial_collection: bool,
     pub(crate) loom: crate::loading_loom::Motion,
@@ -126,7 +127,7 @@ pub struct Workspace {
     settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { first_read: false, initial_collection: false, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
+    pub fn new() -> Self { Self { preview: None, first_read: false, initial_collection: false, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -193,6 +194,7 @@ fn open_session(s: &mut State) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::calendar_collection::poll(s, now);
+    changed |= document::poll_preview(s, now, tx);
     let visible = s.plugins.visible && s.plugins.calendar_view.visible && allowed(s);
     let w = &mut s.plugins.calendar_view;
     if !visible { w.first_read = false; w.initial_collection = false; }
@@ -225,6 +227,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 pub(crate) fn accept_collection(w: &mut Workspace, out: Loaded, now: f64) {
+    if w.report.as_ref().map(|r|&r.id)!=out.status.report.as_ref().map(|r|&r.id) { w.preview = None; }
     w.next_poll=now+1.2; w.refreshing=out.status.refreshing; w.error=out.status.error;
     if w.saved.is_some() { if let Some(r)=&out.status.report {w.form(&r.request);} }
     if w.report.as_ref().map(|r|&r.id)!=out.status.report.as_ref().map(|r|&r.id) {w.selected=None;w.repository_selected=None;w.filter=None;w.feedback=None;w.timeline_restore=true;w.fits.clear();w.source_details=false;}
@@ -258,6 +261,7 @@ pub fn view(s: &State) -> El {
 }
 pub fn view_with_motion(s: &State, reduced: bool) -> El { document::view(s, reduced) }
 pub fn overlays(s: &State) -> El { document::overlays(s) }
+pub fn dismiss_preview(s:&mut State)->bool {s.plugins.calendar_view.preview.take().is_some()}
 pub fn sidebar(s: &State) -> El {
     let t=s.preferences.theme();let mut out=col().key("calendar-sidebar").w(430.0).h_full().px(19.0).py(23.0).fill(t.surface).radius(14.0).border(1.0,t.rule).scroll(ScrollSpec::default());
     if allowed(s) {if let Some(r)=&s.plugins.calendar_view.report {out=out.child(presentation::summary(s,r));}else{out=out.child(copy(s,"Activity report · The summary will appear when a report is available."));}}else{out=out.child(copy(s,"Calendar is disabled or unavailable. Inspect Plugins for its setup reason."));}out
