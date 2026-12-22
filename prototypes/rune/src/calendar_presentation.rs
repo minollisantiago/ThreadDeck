@@ -16,6 +16,24 @@ pub(super) fn tokens(u: Option<&Usage>) -> String { u.filter(|u| u.recorded > 0.
 pub(super) fn project_color(s: &State, value: &str) -> rune::Color {
     if value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit()) { crate::appearance::hex(value) } else { s.preferences.theme().accent }
 }
+// Rune channels are linear. Choose the higher WCAG contrast against the
+// project fill and tint the alternate band away from the chosen text color.
+fn event_colors(fill: rune::Color) -> (rune::Color, rune::Color) {
+    let luminance = 0.2126 * fill.r + 0.7152 * fill.g + 0.0722 * fill.b;
+    let (ink, tint) = if (luminance + 0.05).powi(2) >= 0.0525 {
+        (rune::Color::BLACK, rune::Color::WHITE)
+    } else { (rune::Color::WHITE, rune::Color::BLACK) };
+    (ink, crate::appearance::mix(fill, tint, 0.65))
+}
+#[test]
+fn both_event_bands_meet_small_text_contrast() {
+    let lum = |c: rune::Color| 0.2126*c.r + 0.7152*c.g + 0.0722*c.b + 0.05;
+    for value in ["#9ccfbd", "#192353", "#757575", "#767676", "#ffffff", "#000000", "#f5a0ba"] {
+        let fill = crate::appearance::hex(value);
+        let (ink, stripe) = event_colors(fill);
+        for bg in [fill, stripe] { assert!(lum(bg).max(lum(ink))/lum(bg).min(lum(ink)) >= 4.5, "{value}"); }
+    }
+}
 fn day(value: i64, zone: &str, format: &str) -> String { chrono::DateTime::from_timestamp_millis(value).unwrap().with_timezone(&zone.parse::<chrono_tz::Tz>().unwrap()).format(format).to_string() }
 pub(super) fn select(s: &mut State, index: usize, trigger: String, tx: &mut Tx) {
     s.plugins.calendar_view.selected = Some(index); s.plugins.calendar_view.source_details = false;
@@ -55,21 +73,22 @@ pub(super) fn timeline(s: &State, r: &Report) -> El {
             let x = (b.lane/b.lanes) as f32*(day_width-1.0)+3.0; let y = b.minute as f32/60.0*HOUR;
             let height = ((b.duration.max(28.0)/60.0) as f32*HOUR).min((24.0*HOUR-y).max(28.0/60.0*HOUR)); let bw = ((day_width-1.0)/b.lanes as f32-4.0).max(1.0);
             let color = project_color(s, &session._color); let unlinked = session.commits.is_empty(); let trigger = format!("calendar-block-{i}");
+            let (ink, band) = event_colors(color);
             let help = format!("{} · {}\n{} to {} · {}\n{}\n{}\n{}\n{}", session.title, session.project, clock(b.start, &d.timezone), clock(b.end, &d.timezone), if b.duration == 0.0 { "Duration unknown".into() } else { hours(b.duration/60.0) }, tokens(b.usage.as_ref()), session.status, session.prompt, session.outcome);
             let mut block = el().key(&trigger).role("button").label(&help).help(help).focusable(true).absolute(x, y).size(bw, height).radius(8.0).clip_rounded(8.0)
-                .fill(if unlinked { crate::appearance::mix(color, t.row, 0.4) } else { color }).hover_brightness(1.08).focus_ring(2.0, 1.0, t.ink).center();
+                .fill(color).hover_border(ink.alpha(0.4)).border(1.0, rune::Color::TRANSPARENT).focus_ring(2.0, 1.0, t.ink).center();
             if unlinked {
                 // Clipped diagonal bands carry the same no-linked-commit meaning
                 // as Electron. Visual minimum height never changes evidence.
                 for stripe in -((height/14.0) as i32+2)..((bw/14.0) as i32+3) {
-                    block = block.child(el().absolute(stripe as f32*19.8, -height).size(7.0, height*3.0).rotate(std::f32::consts::FRAC_PI_4).fill(crate::appearance::mix(color, t.row, 0.65)).a11y_hidden().inert());
+                    block = block.child(el().absolute(stripe as f32*19.8, -height).size(7.0, height*3.0).rotate(std::f32::consts::FRAC_PI_4).fill(band).a11y_hidden().inert());
                 }
             }
             let mut content = col().w((bw-10.0).max(1.0)).gap(4.0).a11y_hidden()
                 .opacity(if w.fits.get(&i).copied().unwrap_or(false) { 1.0 } else { 0.0 })
-                .child(text(&session.title).font(TextStyle::new(11.0, 700.0).lh(15.4)).color(t.text).w_full().wrap())
-                .child(text(format!("{} · {}", day(b.start, &d.timezone, "%-I:%M %p"), session.project)).font(font(9.0)).color(t.text).w_full().wrap());
-            if b.duration > 90.0 { content = content.child(text(b.usage.as_ref().filter(|u| u.recorded > 0.0).map_or("Tokens unavailable".into(), |u| format!("{} tokens",compact(u.total)))).font(font(9.0)).color(t.text).w_full().wrap()); }
+                .child(text(&session.title).font(TextStyle::new(11.0, 700.0).lh(15.4)).color(ink).w_full().wrap())
+                .child(text(format!("{} · {}", day(b.start, &d.timezone, "%-I:%M %p"), session.project)).font(font(9.0)).color(ink).w_full().wrap());
+            if b.duration > 90.0 { content = content.child(text(b.usage.as_ref().filter(|u| u.recorded > 0.0).map_or("Tokens unavailable".into(), |u| format!("{} tokens",compact(u.total)))).font(font(9.0)).color(ink).w_full().wrap()); }
             content = content.on_layout(move |s: &mut State, bounds| { s.plugins.calendar_view.fits.insert(i, bounds[3] <= height-10.0); });
             column = column.child(block.child(content).on_press(move |s: &mut State, tx: &mut Tx| select(s, i, trigger.clone(), tx)));
         }
