@@ -1,5 +1,6 @@
 //! Own a dedicated Rune preview window; no browser engine enters the chat process.
 #[path="app_preview/model.rs"] mod model;
+pub use model::Rotation;
 use crate::State;
 use std::{process::Child,sync::mpsc};
 pub struct Host { child:Option<Child>,commands:Option<mpsc::Sender<model::Command>>,theme:String }
@@ -11,14 +12,14 @@ pub fn open(s:&mut State,tx:&mut rune::Tx){
     if let Some(host)=&mut s.local_preview{if host.child.as_mut().is_some_and(|child|matches!(child.try_wait(),Ok(None))){if let Some(send)=&host.commands{if send.send(model::Command::Focus).is_ok(){return;}}}}s.local_preview=None;
     match launch(s){Ok(host)=>{s.local_preview=Some(host);tx.request_poll();},Err(error)=>s.shell.error=Some(error)}
 }
-fn launch(s:&State)->Result<Host,String>{
+fn launch(s:&mut State)->Result<Host,String>{
     #[cfg(not(windows))]{let _=s;Err("Local app preview currently requires Windows WebView2.".into())}
     #[cfg(windows)]{
         use std::{io::Write,process::{Command,Stdio}};
         let app=std::env::current_exe().map_err(|e|e.to_string())?;let directory=app.parent().ok_or("Application directory unavailable")?;
         let bundled=directory.join(format!("{}-app-preview.exe",app.file_stem().unwrap_or_default().to_string_lossy()));
         let helper=if bundled.is_file(){bundled}else{directory.join("threaddeck-app-preview.exe")};
-        let configuration=model::Configuration{dashboard_port:s.port,theme:model::Theme::from_preferences(&s.preferences)};
+        let configuration=model::Configuration{dashboard_port:s.port,theme:model::Theme::from_preferences(&s.preferences),scene:s.preview_rotation.next()};
         let bytes=serde_json::to_vec(&configuration).map_err(|e|e.to_string())?;let theme=serde_json::to_string(&configuration.theme).map_err(|e|e.to_string())?;
         let mut child=Command::new(helper).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e|format!("Could not open local app preview: {e}"))?;
         let mut input=child.stdin.take().ok_or("Preview lifeline unavailable")?;let(send,receive)=mpsc::channel::<model::Command>();

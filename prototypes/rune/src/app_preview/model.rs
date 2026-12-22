@@ -12,7 +12,41 @@ impl Theme {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Configuration { pub dashboard_port:u16, pub theme:Theme }
+pub struct Configuration { pub dashboard_port:u16, pub theme:Theme, #[serde(default)] pub scene: Scene }
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all="lowercase")]
+pub enum Scene {
+    #[default]
+    Sleep,
+    Watch,
+    Lofi,
+    Fishing,
+}
+
+// Keep the draw in the parent: the preview helper exits on every close.
+#[derive(Default)]
+pub struct Rotation {
+    remaining: Vec<Scene>,
+    last: Option<Scene>,
+}
+
+impl Rotation {
+    pub fn next(&mut self) -> Scene {
+        if self.remaining.is_empty() {
+            self.remaining.extend([Scene::Sleep, Scene::Watch, Scene::Lofi, Scene::Fishing]);
+            // Set the last draw aside for the first pick of the new round.
+            if let Some(i) = self.remaining.iter().position(|s| Some(*s) == self.last) {
+                self.remaining.swap(i, 3);
+            }
+        }
+        let count = self.remaining.len() - usize::from(self.remaining.last() == self.last.as_ref());
+        let pick = uuid::Uuid::new_v4().as_u128() % count as u128;
+        let scene = self.remaining.swap_remove(pick as usize);
+        self.last = Some(scene);
+        scene
+    }
+}
 #[derive(Serialize, Deserialize)]
 #[serde(tag="command",rename_all="lowercase",deny_unknown_fields)]
 pub enum Command { Focus, Theme{theme:Theme} }
@@ -91,6 +125,19 @@ impl History {
     }
     #[test]fn navigation_never_escapes_the_selected_origin(){let url=preview_url("3000",4444).unwrap();assert!(navigation_allowed(&url,"http://127.0.0.1:3000/next"));for value in["http://localhost:3000/","http://127.0.0.1:4444/","https://example.com","about:blank","file:///x"]{assert!(!navigation_allowed(&url,value));}}
     #[test]fn app_resources_allow_hmr_but_not_dashboard_or_local_files(){for url in["http://localhost:3000/main.js","ws://localhost:3000/hmr","https://cdn.example.com/font.woff2","data:image/png;base64,eA=="]{assert!(resource_allowed(url,4444));}for url in["http://localhost:4444/api/chat","http://127.0.0.1:4444/","https://anything:4444/","file:///c:/private","threaddeck-audio://x"]{assert!(!resource_allowed(url,4444));}}
-    #[test]fn preview_configuration_is_bounded_and_has_no_app_capability(){let value=serde_json::to_vec(&Configuration{dashboard_port:4444,theme:Default::default()}).unwrap();let packet=[(value.len()as u64).to_le_bytes().as_slice(),value.as_slice()].concat();assert!(configuration(&mut packet.as_slice()).is_ok());assert!(configuration(&mut 4097u64.to_le_bytes().as_slice()).is_err());let bad=br#"{"dashboard_port":4444,"theme":{"mode":"dark","palette":"pink","dark":"original","light":"original"},"url":"https://example.com"}"#;assert!(configuration(&mut[(bad.len()as u64).to_le_bytes().as_slice(),bad].concat().as_slice()).is_err());}
+    #[test]fn preview_configuration_is_bounded_and_has_no_app_capability(){let value=serde_json::to_vec(&Configuration{dashboard_port:4444,theme:Default::default(),scene:Scene::Fishing}).unwrap();let packet=[(value.len()as u64).to_le_bytes().as_slice(),value.as_slice()].concat();assert_eq!(configuration(&mut packet.as_slice()).unwrap().scene,Scene::Fishing);assert!(configuration(&mut 4097u64.to_le_bytes().as_slice()).is_err());let bad=br#"{"dashboard_port":4444,"theme":{"mode":"dark","palette":"pink","dark":"original","light":"original"},"url":"https://example.com"}"#;assert!(configuration(&mut[(bad.len()as u64).to_le_bytes().as_slice(),bad].concat().as_slice()).is_err());}
+    #[test]
+    fn rotation_covers_each_scene_without_adjacent_repeats() {
+        let mut bag = Rotation::default();
+        let mut last = None;
+        for _ in 0..20 {
+            let round = std::array::from_fn::<_,4,_>(|_| bag.next());
+            assert_ne!(last, Some(round[0]));
+            last = Some(round[3]);
+            for scene in [Scene::Sleep, Scene::Watch, Scene::Lofi, Scene::Fishing] {
+                assert!(round.contains(&scene));
+            }
+        }
+    }
     #[test]fn history_is_bounded_query_free_and_selection_does_not_connect(){let mut history=History::new(None,4444);history.remember("http://localhost:3000/app?token=secret#fragment","My app\n title");assert_eq!(history.entries[0].url,"http://localhost:3000/app");assert_eq!(history.entries[0].name,"My app title");for port in 5000..5030{history.remember(&port.to_string(),"");}assert_eq!(history.entries.len(),20);assert!(history.matches("5030").is_empty());history.clear();assert!(history.entries.is_empty());}
 }

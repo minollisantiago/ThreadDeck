@@ -112,11 +112,16 @@ pub fn view(s:&State,cx:&mut Cx<State>)->El{
     let mut body=col().key("preview-body").w_full().grow(1.0).min_h(0.0).items_center().child(if s.connected{slot}else{slot.inert()});
     if !s.connected{
         let empty=if s.loading{loading(s,cx.is_reduced_motion())}else{
-            col().max_w(440.0).items_center()
-                .child(el().key("preview-empty-brand").size(100.0,100.0).center().radius(24.0).border(1.0,t.rule).fill(crate::appearance::mix(t.accent,t.ground,0.04)).mb(28.0)
-                    .box_shadow(rune::Shadow{x:0.0,y:0.0,blur:64.0,color:t.accent.alpha(0.07),..Default::default()}).child(icon("Brand",54.0,t.accent)))
+            let (width,height)=cx.window_size();
+            let scale=if height<=460.0{1.0}else if height<=600.0||width<528.0{2.0}else{3.0};
+            let mut art=el().key("preview-hush").size(160.0*scale,96.0*scale).mb(12.0).a11y_hidden();
+            if let Some(hush)=&s.hush {
+                let image=if cx.is_reduced_motion(){&hush.still}else{&hush.animated};
+                art=art.pixels(image.pixels()).image_filter(rune::ImageFilter::Nearest);
+            }
+            col().w_full().max_w(480.0).items_center().child(art)
                 .child(text("LOCAL DEVELOPMENT").font(font(9.0,400.0).tracking(1.8)).color(t.subtle))
-                .child(text(&s.status).key("preview-status").role("status").font(TextStyle::new(12.0,400.0).lh(22.8)).color(t.muted).w_full().wrap().center())
+                .child(text(&s.status).key("preview-status").role("status").font(TextStyle::new(12.0,400.0).lh(22.8)).color(t.muted).w_full().max_w(440.0).wrap().center())
         };
         body=body.child(el().absolute(0.0,0.0).w_full().h_full().px(24.0).py(32.0).center().scroll(ScrollSpec::default()).child(empty));
     }
@@ -125,9 +130,9 @@ pub fn view(s:&State,cx:&mut Cx<State>)->El{
 
 #[cfg(test)]mod tests{
     use super::*;
-    fn runtime()->rune::Runtime<State>{let mut rt=rune::Runtime::new(State::new(model::Configuration{dashboard_port:4444,theme:Default::default()},None),view,(1100.0,850.0),rune::Env::new(true,1.0));rt.frame(0.0);rt}
+    fn runtime()->rune::Runtime<State>{let mut rt=rune::Runtime::new(State::new(model::Configuration{dashboard_port:4444,theme:Default::default(),scene:Default::default()},None),view,(1100.0,850.0),rune::Env::new(true,1.0));rt.frame(0.0);rt}
     fn click(rt:&mut rune::Runtime<State>,key:&str){let(x,y)=rt.find(key).unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);}
-    #[test]fn initial_toolbar_matches_source_geometry_without_connecting(){let rt=runtime();assert_eq!(rt.presented("preview-titlebar").unwrap().0[3],38.0);assert_eq!(rt.presented("preview-toolbar").unwrap().0[3],73.0);assert_eq!(rt.presented("preview-body").unwrap().0,[0.0,111.0,1100.0,739.0]);assert!(rt.state.url.is_none());assert!(!rt.state.pending);assert_eq!(rt.presented("preview-empty-brand").unwrap().0[2],100.0);}
+    #[test]fn initial_toolbar_matches_source_geometry_without_connecting(){let rt=runtime();assert_eq!(rt.presented("preview-titlebar").unwrap().0[3],38.0);assert_eq!(rt.presented("preview-toolbar").unwrap().0[3],73.0);assert_eq!(rt.presented("preview-body").unwrap().0,[0.0,111.0,1100.0,739.0]);assert!(rt.state.url.is_none());assert!(!rt.state.pending);assert_eq!(&rt.presented("preview-hush").unwrap().0[2..],&[480.0,288.0]);}
     #[test]fn recent_selection_only_fills_and_explicit_connect_owns_loading(){let mut rt=runtime();rt.state.history.remember("3000","Fixture app");rt.state.history_open=true;rt.frame(0.0);click(&mut rt,"preview-history-0");assert_eq!(rt.state.input.text,"http://127.0.0.1:3000/");assert!(rt.state.url.is_none());assert!(!rt.state.pending);click(&mut rt,"preview-connect");assert!(rt.state.loading&&rt.state.pending);assert!(rt.state.history.entries.len()==1);}
     #[test]fn phone_viewport_is_exactly_390_and_errors_never_remember_failures(){let mut rt=runtime();click(&mut rt,"preview-phone");assert!(rt.state.phone,"phone {:?}, body {:?}",rt.presented("preview-phone"),rt.presented("preview-body"));assert_eq!(rt.presented("preview-browser").unwrap().0[2],390.0);rt.state.input.replace_text("4444");click(&mut rt,"preview-connect");assert!(!rt.state.loading);assert!(rt.state.history.entries.is_empty());}
 }

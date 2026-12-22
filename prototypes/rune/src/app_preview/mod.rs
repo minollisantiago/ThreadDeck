@@ -5,7 +5,31 @@ use crate::appearance::Preferences;
 use rune::{NativeView,TextEdit,Tx};
 use std::{sync::{Arc,mpsc},time::{Duration,Instant}};
 pub enum Event { Complete(u64,bool,String,String), Title(u64,String), Blocked(u64) }
+
+// Load only this window's artwork. Rune advances APNGs while they are drawn;
+// the still is the same opening frame for the reduced-motion preference.
+struct Hush {
+    animated: rune::Image,
+    still: rune::Image,
+}
+impl Hush {
+    fn load(scene: model::Scene, cache: &rune::ImageCache) -> Self {
+        macro_rules! artwork {
+            ($name:literal) => { Self {
+                animated: cache.load(include_bytes!(concat!("../../../../electron/hush/", $name, ".apng")) as &[u8]),
+                still: cache.load(include_bytes!(concat!("../../../../electron/hush/", $name, ".png")) as &[u8]),
+            } };
+        }
+        match scene {
+            model::Scene::Sleep => artwork!("sleep"),
+            model::Scene::Watch => artwork!("watch"),
+            model::Scene::Lofi => artwork!("lofi"),
+            model::Scene::Fishing => artwork!("fishing"),
+        }
+    }
+}
 pub struct State {
+    scene: model::Scene, hush: Option<Hush>,
     pub preferences:Preferences,pub port:u16,pub input:TextEdit,pub url:Option<url::Url>,pub current_url:String,pub title:String,
     pub status:String,pub connected:bool,pub loading:bool,pub phone:bool,pub history:model::History,
     pub history_open:bool,pub history_query:String,pub selected:Option<usize>,pub history_width:f32,
@@ -19,7 +43,7 @@ const EMPTY:&str="Enter the port of an already running app. Its dev server suppl
 impl State {
     fn new(configuration:model::Configuration,path:Option<std::path::PathBuf>)->Self{
         let(send,events)=mpsc::channel();
-        Self{preferences:configuration.theme.preferences(),port:configuration.dashboard_port,input:TextEdit::new(""),url:None,current_url:String::new(),title:String::new(),status:EMPTY.into(),connected:false,loading:false,phone:false,
+        Self{scene:configuration.scene,hush:None,preferences:configuration.theme.preferences(),port:configuration.dashboard_port,input:TextEdit::new(""),url:None,current_url:String::new(),title:String::new(),status:EMPTY.into(),connected:false,loading:false,phone:false,
             history:model::History::new(path,configuration.dashboard_port),history_open:false,history_query:String::new(),selected:None,history_width:0.0,slot:NativeView::new(),bounds:(0.0,0.0),pending:false,generation:0,started:None,
             events,send,commands:None,wake:None,window:None,#[cfg(windows)]browser:None,#[cfg(windows)]profile:None}
     }
@@ -86,6 +110,7 @@ fn poll(s:&mut State,_now:f64,tx:&mut Tx)->bool{
     let mut spec=rune::AppSpec::new("ThreadDeck · Local app preview (experimental)",(1100.0,850.0),initial,ui::view);
     spec.min_size=Some((500.0,360.0));spec.fonts=&[include_bytes!("../../../../public/fonts/JetBrainsMono-Regular.woff2")];spec.families=("JetBrains Mono","JetBrains Mono");spec.poll=Some(poll);
     spec.setup=Some(|s,wake|{
+        s.hush=Some(Hush::load(s.scene,&rune::ImageCache::new(wake.clone())));
         s.wake=Some(wake.clone());let(send,receive)=mpsc::channel();s.commands=Some(receive);
         std::thread::spawn(move||{
             let mut input=std::io::BufReader::new(std::io::stdin());loop{
@@ -101,7 +126,22 @@ fn poll(s:&mut State,_now:f64,tx:&mut Tx)->bool{
 
 #[cfg(test)]mod tests{
     use super::*;
-    fn state()->State{State::new(model::Configuration{dashboard_port:4444,theme:Default::default()},None)}
+    fn state()->State{State::new(model::Configuration{dashboard_port:4444,theme:Default::default(),scene:Default::default()},None)}
+    #[test]
+    fn all_hush_assets_decode_at_native_pixel_size() {
+        let (tx,rx) = mpsc::channel();
+        let cache = rune::ImageCache::new(Arc::new(move || { let _ = tx.send(()); }));
+        use model::Scene::*;
+        for scene in [Sleep,Watch,Lofi,Fishing] {
+            let art = Hush::load(scene,&cache);
+            for image in [art.still,art.animated] {
+                while image.size().is_none() && image.error().is_none() {
+                    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+                }
+                assert_eq!(image.size(),Some([160,96]),"{:?}",image.error());
+            }
+        }
+    }
     #[test]fn late_connections_and_titles_cannot_replace_a_new_target(){let mut s=state();s.begin("3000");let old=s.generation;s.begin("3001");let current=s.generation;s.apply(Event::Complete(old,true,"http://127.0.0.1:3000/".into(),String::new()));assert!(!s.connected);assert!(s.history.entries.is_empty());s.apply(Event::Complete(current,true,"http://127.0.0.1:3001/".into(),String::new()));assert!(s.connected);assert_eq!(s.history.entries.len(),1);s.apply(Event::Title(old,"Wrong app".into()));assert!(s.title.is_empty());}
     #[test]fn failure_requires_an_explicit_retry_and_does_not_write_history(){let mut s=state();s.begin("3000");let revision=s.generation;s.fail("Fixture failure".into());s.apply(Event::Complete(revision,true,"http://127.0.0.1:3000/".into(),String::new()));assert!(!s.connected);assert!(!s.pending);assert!(s.history.entries.is_empty());s.begin("3000");assert!(s.pending&&s.loading);}
     #[test]fn blocked_in_app_navigation_preserves_the_current_page(){let mut s=state();s.begin("3000");s.apply(Event::Complete(s.generation,true,"http://127.0.0.1:3000/".into(),String::new()));s.apply(Event::Blocked(s.generation));assert!(s.connected);assert!(s.status.contains("was blocked"));assert_eq!(s.history.entries.len(),1);}
