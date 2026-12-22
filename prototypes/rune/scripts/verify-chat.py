@@ -380,6 +380,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
             state.setdefault('histories', []).append(path.path)
+            if state['mode'] == 'history-oversize':
+                self.respond({'messages': [message(i) for i in range(5200 if f'/{A}/' in path.path else 5)],
+                              'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             if state['mode'] == 'history-stress':
                 messages = []
                 for i in range(3000):
@@ -959,6 +963,20 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--reading-oversize' in sys.argv:
+                events = [tap(.6, 'thread-0'), {'t': 2, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 2100}]
+                reset('history-oversize')
+                before, _ = capture('oversize-first', events, 3)
+                top = next(n['rect'][1] for n in before if n.get('key') == 'live-scroll-1' and 'rect' in n)
+                anchor = min((n for n in before if n.get('key', '').isdigit() and 'rect' in n and n['rect'][1] + n['rect'][3] > top), key=lambda n: n['rect'][1])
+                reset('history-oversize')
+                after, _ = capture('oversize-return', events + [tap(3.2, 'thread-1'), tap(4, 'thread-0')], 5.5)
+                restored = next((n['rect'][1] for n in after if n.get('key') == anchor['key'] and 'rect' in n), None)
+                assert restored is not None and abs(restored - anchor['rect'][1]) < 1, (anchor['key'], anchor['rect'], restored)
+                assert any(n.get('key') == 'load-earlier' for n in after)
+                assert not state['uploads'] and not state['submits']
+                print('PASS: returning to a 5,200-message conversation preserves the visible row and offset with older pages accessible.')
                 return
             if '--history-stress' in sys.argv:
                 reset('history-stress')

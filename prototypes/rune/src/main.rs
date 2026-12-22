@@ -410,13 +410,13 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     if page.before.as_deref() == Some(&requested_before) {
                         s.older_error = Some("History cursor did not advance. Try again later.".into());
                     } else {
-                        reading::keep_prepend(s, tx);
                         for message in page.messages {
                             if !s.deleted.contains(&message.id) && !s.messages.iter().any(|m| m.id == message.id) { s.messages.push(message); }
                         }
                         s.messages.sort_by(|a, b| a.timestamp.cmp(&b.timestamp).then_with(|| a.id.cmp(&b.id)));
                         s.before = page.before;
                         s.paged = true;
+                        reading::keep_prepend(s, tx);
                         s.older_error = page.stale.then(|| "Backend reports stale history; displayed messages may be out of date.".into());
                     }
                 }
