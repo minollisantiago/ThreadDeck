@@ -110,6 +110,8 @@ pub(crate) fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Resu
     Ok(Loaded { status, raw })
 }
 pub struct Workspace {
+    first_read: bool,
+    pub(crate) initial_collection: bool,
     pub(crate) loom: crate::loading_loom::Motion,
     pub visible: bool, pub(crate) request: Option<Request>, pub(crate) report: Option<Report>, raw: Option<Value>, pub(crate) saved: Option<String>,
     from: TextEdit, to: TextEdit, zone: TextEdit, projects: TextEdit, saved_input: TextEdit,
@@ -124,7 +126,7 @@ pub struct Workspace {
     settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
+    pub fn new() -> Self { Self { first_read: false, initial_collection: false, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -134,14 +136,14 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     s.plugins.calendar_view.timeline_restore = true;
     if s.plugins.calendar_view.request.is_none() {
         let zone = s.plugins.calendar().unwrap().timezone.clone();
-        match Request::week(&zone) { Ok(r) => { s.plugins.calendar_view.form(&r); s.plugins.calendar_view.request = Some(r); }, Err(e) => s.plugins.calendar_view.error = Some(e) }
+        match Request::week(&zone) { Ok(r) => { s.plugins.calendar_view.form(&r); s.plugins.calendar_view.request = Some(r); s.plugins.calendar_view.first_read = true; }, Err(e) => s.plugins.calendar_view.error = Some(e) }
     }
     read(s); tx.focus("calendar-read", true);
 }
 fn read(s: &mut State) {
     if s.demo || !allowed(s) || s.plugins.calendar_collection.dispatching { return; } let w = &mut s.plugins.calendar_view;
     if w.busy { return; } let Some(request) = w.request.clone() else { return; };
-    let saved = w.saved.clone(); w.busy = true; w.error = None;
+    let saved = w.saved.clone(); w.busy = true; w.error = None; w.initial_collection = false;
     w.worker.request((s.port, request, saved), |(port, request, saved)| {
         let (operation, input) = if let Some(id) = &saved { ("saved", json!({"id":id})) } else { ("read", json!(request)) };
         let raw = client::post_timeout(port, &format!("/api/plugins/calendar/{operation}"), &input, std::time::Duration::from_secs(15))?;
@@ -149,7 +151,7 @@ fn read(s: &mut State) {
     });
 }
 pub(crate) fn browse(s: &mut State, r: Request) {
-    if s.plugins.calendar_view.busy { return; }
+    if s.plugins.calendar_view.busy || s.plugins.calendar_collection.dispatching { return; }
     if let Err(e) = r.validate() { s.plugins.calendar_view.error = Some(e); return; }
     let w = &mut s.plugins.calendar_view; w.form(&r); w.request = Some(r); w.saved = None; w.report = None; w.raw = None; w.selected = None; w.repository_selected = None; w.filter = None; w.refreshing = false; w.evidence = false; w.feedback = None; w.settings = false; read(s);
 }
@@ -164,6 +166,7 @@ fn shift(s: &mut State, days: i64) {
     if let (Ok(from), Ok(to)) = (date(&r.from), date(&r.to)) { r.from = (from + Duration::days(days)).to_string(); r.to = (to + Duration::days(days)).to_string(); browse(s, r); }
 }
 fn saved(s: &mut State) {
+    if s.plugins.calendar_collection.dispatching { return; }
     let input = s.plugins.calendar_view.saved_input.text.trim();
     let id = url::Url::parse(input).ok().and_then(|url| url.query_pairs().find(|(k,_)| k == "calendar-report").map(|(_,v)| v.into_owned())).unwrap_or_else(|| input.to_owned());
     if uuid::Uuid::parse_str(&id).is_err() { s.plugins.calendar_view.validation = Some((true,"Enter the saved report UUID, or copy it from a calendar-report link. No saved-report listing API is published.".into())); return; }
@@ -190,11 +193,22 @@ fn open_session(s: &mut State) {
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::calendar_collection::poll(s, now);
+    let visible = s.plugins.visible && s.plugins.calendar_view.visible && allowed(s);
     let w = &mut s.plugins.calendar_view;
+    if !visible { w.first_read = false; w.initial_collection = false; }
     if let Some(result) = w.worker.take() {
         changed = true; w.busy = false; w.next_poll = now + 1.2;
+        // Only the first explicit open of the current week can generate a report.
+        // Status polling, saved links, manual ranges and failures stay read-only.
+        w.initial_collection = std::mem::take(&mut w.first_read) && w.saved.is_none()
+            && result.as_ref().is_ok_and(|v| !v.status.refreshing && v.status.report.is_none() && v.status.error.is_none());
         match result { Ok(out) => accept_collection(w,out,now), Err(e) => { w.error = Some(e); w.refreshing = false; } }
     }
+    if w.initial_collection && crate::calendar_collection::start_initial(s) {
+        s.plugins.calendar_view.initial_collection = false;
+        changed = true;
+    }
+    let w = &mut s.plugins.calendar_view;
     if let Some((id, selected, result)) = w.link.take() { changed = true; w.linking = false;
         // Results from a workspace left while loading must not steal navigation.
         if s.plugins.visible && s.plugins.calendar_view.visible && s.plugins.calendar_view.report.as_ref().is_some_and(|r| r.id == id) && s.plugins.calendar_view.selected == Some(selected) {

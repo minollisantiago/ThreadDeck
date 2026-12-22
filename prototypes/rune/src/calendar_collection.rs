@@ -1,10 +1,10 @@
-//! Explicit Calendar collection, never automatic TTL refresh. The backend has no
+//! First-open cache miss and reviewed manual collection. The backend has no
 //! collection request UUID/lookup, so an unknown POST stays guarded across restart.
 use crate::{State, calendar::{self, Request}, client, operation_journal::{Journal, Record, request_id}, session_controls::button};
 use rune::{El, Latest, TextStyle, Tx, col};
 use serde_json::{Value, json};
 
-struct Outcome { record: Option<Record>, response: Option<calendar::Loaded> }
+struct Outcome { record: Option<Record>, response: Option<(Request, calendar::Loaded)> }
 pub struct Collection {
     journal: Journal, record: Option<Record>, worker: Latest<Result<Outcome, String>>,
     pub dispatching: bool, loading: bool, ready: bool, next_poll: f64, error: Option<String>,
@@ -32,10 +32,24 @@ pub fn begin(s: &mut State, tx: &mut Tx) {
 fn submit(s: &mut State) {
     if !writable(s) {return;} let c=&mut s.plugins.calendar_collection;
     let Some(payload)=c.reviewed.clone() else {return;};
+    dispatch(s, payload, false);
+}
+// Wait for the cross-window guard to load. Consume this opportunity even if
+// blocked, so dismissing an uncertain operation can never trigger a replay.
+pub(super) fn start_initial(s: &mut State) -> bool {
+    let c = &s.plugins.calendar_collection;
+    if !c.ready || c.loading { return false; }
+    if writable(s) && c.reviewed.is_none() && let Some(payload) = s.plugins.calendar_view.request.clone() {
+        dispatch(s, payload, true);
+    }
+    true
+}
+fn dispatch(s: &mut State, payload: Request, initial: bool) {
+    let c=&mut s.plugins.calendar_collection;
     if let Err(e)=payload.validate() {c.error=Some(e);return;}
-    let request=json!({"requestId":uuid::Uuid::new_v4().to_string(),"operation":"refresh","reviewedAt":wall(),"payload":payload});
+    let request=json!({"requestId":uuid::Uuid::new_v4().to_string(),"operation":"refresh","reviewedAt":wall(),"origin":if initial {"first-open"} else {"manual"},"payload":payload});
     let j=c.journal.clone(); c.dispatching=true;
-    c.worker.request((s.port,j,request,payload),|(port,j,request,payload)| {
+    c.worker.request((s.port,j,request,payload),move |(port,j,request,payload)| {
         let plugins=client::get(port,"/api/plugins").and_then(crate::plugins::decode)?;
         if !plugins.plugins.iter().any(|p|p.id=="calendar" && p.enabled && p.available) {return Err("Calendar is no longer enabled and available. Nothing was sent.".into());}
         let r=j.claim(request)?; let id=request_id(&r.request)?;
@@ -43,7 +57,8 @@ fn submit(s: &mut State) {
             Ok(response)=>{j.receipt(id,json!({"id":id,"state":"succeeded","updatedAt":wall(),"meaning":"Refresh request acknowledged, not report completion"}))?;Some(response)},
             Err(e)=>{j.receipt(id,json!({"id":id,"state":"unknown","updatedAt":wall(),"error":format!("{e}. Collection may have started. No automatic refresh/retry; inspect read-only status and other clients before releasing the local guard.")}))?;None}
         };
-        Ok(Outcome {record:load(&j)?,response})
+        if initial && response.is_some() { j.dismiss(id)?; }
+        Ok(Outcome {record:load(&j)?, response:response.map(|out| (payload, out))})
     });
 }
 pub fn poll(s: &mut State, now: f64) -> bool {
@@ -52,7 +67,9 @@ pub fn poll(s: &mut State, now: f64) -> bool {
         changed=true;c.dispatching=false;c.loading=false;c.ready=true;c.next_poll=now+2.0;
         match result {
             Ok(out)=>{c.record=out.record;c.error=None;if c.record.is_some(){c.reviewed=None;}
-                if let Some(out)=out.response {if c.record.as_ref().and_then(|r|retained(r).ok()).as_ref()==s.plugins.calendar_view.request.as_ref() && s.plugins.calendar_view.saved.is_none() {calendar::accept_collection(&mut s.plugins.calendar_view,out,now);}}
+                if let Some((payload,out))=out.response {
+                    if Some(&payload)==s.plugins.calendar_view.request.as_ref() && s.plugins.calendar_view.saved.is_none() {calendar::accept_collection(&mut s.plugins.calendar_view,out,now);}
+                }
             },
             Err(e)=>{c.error=Some(e);if let Ok(record)=load(&c.journal){c.record=record;}}
         }

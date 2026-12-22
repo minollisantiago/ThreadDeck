@@ -159,7 +159,7 @@ pub(super) fn view(s: &State, reduced: bool) -> El {
     out = out.child(crate::calendar_collection::status(s));
     if let Some(e) = &w.error { out = out.child(muted(s, format!("{e}{}", if w.report.is_some() { " Showing the last collected report." } else { "" })).key("calendar-error").role("alert").color(t.danger).padding(13.0).mx(20.0).my(12.0).radius(8.0).border(1.0, t.rule)); }
     if allowed(s) && let Some(r) = &w.report { out = out.child(presentation::timeline(s, r)); }
-    else if allowed(s) && (w.busy || w.refreshing) { out = out.child(loading(s, reduced)); }
+    else if allowed(s) && (w.busy || w.refreshing || w.initial_collection || s.plugins.calendar_collection.dispatching) { out = out.child(loading(s, reduced)); }
     else {
         out = out.child(col().key("calendar-empty").role("status").w_full().grow(1.0).min_h(0.0).padding(40.0).gap(14.0).center()
             .child(crate::shell::icon(s, "CalendarRange", 32.0, t.ink))
@@ -170,7 +170,7 @@ pub(super) fn view(s: &State, reduced: bool) -> El {
 }
 fn loading(s: &State, reduced: bool) -> El {
     let w = &s.plugins.calendar_view; let t = s.preferences.theme();
-    let collecting = w.refreshing;
+    let collecting = w.refreshing || w.initial_collection || s.plugins.calendar_collection.dispatching;
     let mut footer = row().w_full().min_h(48.0).px(20.0).gap(10.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
         .child(muted(s, if collecting { "Collecting retained activity" } else { "Loading report" }).grow(1.0));
     if !reduced { footer = footer.child(button(s, "calendar-loom-pause", if w.loom.paused() { "Resume animation" } else { "Pause animation" }, Some(if w.loom.paused() { "Play" } else { "Pause" }), false, |s, tx| s.plugins.calendar_view.loom.toggle(tx.t()))); }

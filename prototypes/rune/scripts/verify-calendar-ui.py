@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Calendar UI acceptance. Synthetic read/saved POSTs only; forbid collection."""
+"""Calendar UI acceptance. Only first-open fixtures allow a synthetic refresh."""
 from datetime import datetime, timedelta
 import http.server
 import json
@@ -71,7 +71,7 @@ def fixture(req=None):
 
 
 class Handler(support['Handler']):
-    mode, reads = 'normal', 0
+    mode, reads, refreshes = 'normal', 0, 0
 
     def do_GET(self):
         if self.path == '/api/plugins':
@@ -80,6 +80,13 @@ class Handler(support['Handler']):
             super().do_GET()
 
     def do_POST(self):
+        if self.path == '/api/plugins/calendar/refresh' and self.mode in ('first-open', 'lost-ack'):
+            value = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
+            assert value == request()
+            Handler.refreshes += 1
+            if self.mode == 'lost-ack':
+                return self.send_json({'error': 'Synthetic lost acknowledgement'}, 503)
+            return self.send_json({'report': None, 'refreshing': True, 'error': None})
         if self.path in ('/api/plugins/calendar/read', '/api/plugins/calendar/saved'):
             value = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
             Handler.reads += 1
@@ -87,7 +94,7 @@ class Handler(support['Handler']):
                 self.send_json({'error': 'Synthetic Calendar report unavailable'}, 503)
                 return
             report = fixture(value if self.path.endswith('/read') else request())
-            if self.mode == 'empty':
+            if self.mode in ('first-open', 'lost-ack') and not Handler.refreshes:
                 report['report'] = None
             if self.mode == 'collecting':
                 report['refreshing'] = True
@@ -112,7 +119,7 @@ def main():
             win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
             def capture(name, events=(), light=False, mode='normal', scale=1):
-                Handler.mode, Handler.reads = mode, 0
+                Handler.mode, Handler.reads, Handler.refreshes = mode, 0, 0
                 case = root / name; state = case / 'state/ThreadDeckRunePrototype'; state.mkdir(parents=True)
                 (state / 'preferences.json').write_text(json.dumps({'mode': 'light' if light else 'dark', 'dark': 'charcoal', 'filter': 'all'}))
                 (case / 'input.json').write_text(json.dumps({'events': [tap(.8, 'rail-plugins'), tap(1.4, 'plugin-calendar-open'), *events]}))
@@ -133,6 +140,12 @@ exit $p.ExitCode"""
             def has(nodes, key):
                 assert any(n.get('key') == key for n in nodes), key
 
+            nodes = capture('first-open', mode='first-open')
+            assert Handler.refreshes == 1 and Handler.reads >= 2, (Handler.refreshes, Handler.reads)
+            has(nodes, 'calendar-block-0')
+            nodes = capture('lost-ack', mode='lost-ack'); has(nodes, 'calendar-collection-status')
+            assert Handler.refreshes == 1
+            if '--first-open' in sys.argv: return
             for light in (False, True):
                 nodes = capture('light' if light else 'dark', light=light)
                 for key in ('calendar-workspace', 'calendar-timeline', 'calendar-day-0', 'calendar-block-0', 'calendar-summary', 'calendar-repository-table'):
@@ -162,11 +175,10 @@ exit $p.ExitCode"""
             nodes = capture('read', [tap(2.3, 'calendar-read')]); assert Handler.reads >= 2
             nodes = capture('error', mode='error'); has(nodes, 'calendar-error')
             nodes = capture('cached-error', [tap(2.3, 'calendar-read')], mode='cached-error'); has(nodes, 'calendar-error'); has(nodes, 'calendar-block-0')
-            nodes = capture('empty', mode='empty'); has(nodes, 'calendar-empty')
             nodes = capture('collecting', mode='collecting'); has(nodes, 'calendar-status')
             nodes = capture('hidden', [tap(2.3, 'sidebar-toggle')]); assert next(n['rect'][2] for n in nodes if n.get('key') == 'sidebar-slot' and 'rect' in n) == 0
             capture('scale-125', scale=1.25)
-            print('PASS: 28 Windows hardware scenarios; zero collection, settings mutations, launches or uploads.', flush=True)
+            print('PASS: Windows Calendar scenarios; only first-open fixtures generated reports. No settings writes, launches or uploads.', flush=True)
     finally:
         server.shutdown(); server.server_close()
 
