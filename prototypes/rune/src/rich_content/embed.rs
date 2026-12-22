@@ -73,17 +73,21 @@ mod tests {
     }
 
     #[test]
-    fn cached_images_open_only_the_article_and_reclaim_space_after_decode() {
+    fn cached_images_open_only_the_article_and_preserve_layout_after_decode() {
+        let loading = fixture(TARGET, 600.0, false);
         let mut rt = fixture(TARGET, 600.0, true);
         let rect = |suffix: &str| rt.presented(&format!("rich-fixture-body-0{suffix}")).unwrap().0;
         let thumb = rect("-thumbnail");
         let beside = rect("-0-beside");
         let below = rect("-0-below");
         let image = rect("-image");
-        assert_eq!((thumb[2],thumb[3]), (80.0,40.0));
+        for suffix in ["-thumbnail", "-0-beside", "-0-below", "-image", ""] {
+            assert_eq!(rect(suffix), loading.presented(&format!("rich-fixture-body-0{suffix}")).unwrap().0);
+        }
+        assert_eq!((thumb[2],thumb[3]), (80.0,80.0));
         assert_eq!(thumb[0] - beside[0] - beside[2], 16.0);
         assert!(below[1] >= thumb[1]+thumb[3]+10.0 && below[2] == 406.0);
-        assert_eq!((image[2],image[3]),(406.0,300.0));
+        assert_eq!((image[2],image[3]),(406.0,203.0));
         assert!(image[1] >= below[1]+below[3]+11.9);
         assert!(rt.take_url_requests().is_empty());
         for suffix in ["thumbnail-link", "link", "image-link"] {

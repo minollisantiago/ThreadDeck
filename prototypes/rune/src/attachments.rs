@@ -308,7 +308,7 @@ pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool,
     let mut frame = col().key(key).role("img").label(label).w_full().radius(8.0).clip_rounded(8.0);
     if thumbnail { frame = frame.max_w(80.0).h(height); }
     else {
-        frame = frame.child(el().w_full().aspect_ratio(ratio).max_h(300.0).a11y_hidden());
+        frame = frame.min_h(140.0).child(el().w_full().aspect_ratio(ratio).max_h(300.0).a11y_hidden());
     }
     let mut image = el().absolute(0.0,0.0).w_full().h_full().center();
     if let Some(pixels) = decoded {
