@@ -1,10 +1,55 @@
 //! Display-only expanded-editor chrome. Reuse Rune's source-layout engine for
 //! wrapped gutters; never insert line numbers/markup into the actual TextEdit.
 use crate::{State,appearance};
-use rune::{El,Span,TextEdit,TextStyle,ScrollSpec,col,el,row,text};
+use rune::{El,Span,TextEdit,TextStyle,TextHighlight,ScrollSpec,col,el,row,text};
 use std::{borrow::Cow,rc::Rc};
 
 pub struct Layout{pub wrap_width:f32,pub height:f32}
+
+// CodeMirror checks the character before an empty caret first. Scan only
+// nearby source, never the rendered gutter or an IME's temporary display.
+fn brackets(source: &str, caret: usize) -> Option<(usize, Option<usize>, bool)> {
+    let bytes = source.as_bytes();
+    let kind = |b| b"()[]{}".iter().position(|&c| c == b);
+    let (start, left) = [caret.checked_sub(1), Some(caret)].into_iter().flatten()
+        .find_map(|pos| Some((pos, kind(*bytes.get(pos)?)?)))?;
+    let forward = left % 2 == 0;
+    let mut depth = 1;
+    let mut distance = 0;
+    let scan = |pos, ch: char| {
+        distance += ch.len_utf16();
+        if distance > 10_000 { return Some(None); }
+        if ch.is_ascii() && let Some(right) = kind(ch as u8) {
+            if (right % 2 == 0) == forward { depth += 1; }
+            else {
+                depth -= 1;
+                if depth == 0 { return Some(Some((start, Some(pos), left / 2 == right / 2))); }
+            }
+        }
+        None
+    };
+    let mut scan = scan;
+    let hit = if forward {
+        source[start+1..].char_indices().find_map(|(i,c)| scan(start+1+i,c))
+    } else { source[..start].char_indices().rev().find_map(|(i,c)| scan(i,c)) };
+    hit.unwrap_or(Some((start, None, false)))
+}
+
+pub fn bracket_highlights(edit: &TextEdit) -> Vec<TextHighlight> {
+    if edit.is_composing() || edit.is_masked() || edit.has_display_transforms() { return vec![]; }
+    let mut marks = vec![];
+    for caret in edit.carets().iter().take(32) {
+        if caret.anchor != caret.focus { continue; }
+        let Some((start, end, matched)) = brackets(&edit.text, caret.focus) else { continue; };
+        let (name, color) = if matched { ("match", appearance::hex("#328c8252")) }
+                            else { ("mismatch", appearance::hex("#bb555544")) };
+        for pos in [Some(start), end].into_iter().flatten() {
+            marks.push(TextHighlight::new(pos..pos+1,color).pad(0.0).vpad(0.0).radius(0.0)
+                .key(format!("editor-bracket-{name}-{}", marks.len())));
+        }
+    }
+    marks
+}
 impl Default for Layout{fn default()->Self{Self{wrap_width:600.0,height:300.0}}}
 struct SourceLine{start:usize,y:f32,height:f32}
 struct Prepared{source:String,width:f32,decorated:bool,lines:Vec<SourceLine>,numbers:String,spans:Vec<Span>,strikes:Vec<(usize,usize,Option<rune::Color>)>}
@@ -84,6 +129,16 @@ pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn adjacent_brackets_use_utf8_offsets_and_ignore_selection(){
+        let src="é[文\n(x)]{}";
+        assert_eq!(brackets(src,2),Some((2,Some(10),true)));
+        assert_eq!(brackets(src,11),Some((10,Some(2),true)));
+        assert_eq!(brackets("{]",0),Some((0,Some(1),false)));
+        assert_eq!(brackets("(🦀",1),Some((0,None,false)));
+        assert_eq!(brackets(&format!("({})","x".repeat(10_000)),0),None);
+        let mut edit=TextEdit::new(src); edit.set_carets(rune::Caret::selection(0,2),vec![]);
+        assert!(bracket_highlights(&edit).is_empty());
+    }
     #[test]fn markdown_decorations_are_bounded_and_leave_authored_bytes_untouched(){
         let source="# Heading\n\n**bold café** and *italic* [link](https://example.com)";
         let(spans,_)=decorations(source);assert!(spans.iter().any(|s|s.weight==Some(700.0)));assert!(spans.iter().any(|s|s.italic));assert!(spans.iter().any(|s|s.underline.is_some()));

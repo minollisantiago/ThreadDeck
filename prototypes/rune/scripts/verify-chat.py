@@ -901,6 +901,11 @@ exit $p.ExitCode"""
                 nodes, _ = capture('editor-expand-shortcut', focus + [typing(1.7, 'p')], 2.4)
                 assert any(n.get('key') == 'expanded-editor-heading' for n in nodes)
                 assert not state['submits'] and not state['uploads']
+                for value, kind in [('café [one (two)]', 'match'), ('café [one (two)}', 'mismatch')]:
+                    events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, value), tap(1.8, 'toggle-composer')]
+                    nodes, _ = capture('editor-brackets-'+kind, events, 3)
+                    assert len([n for n in nodes if n.get('key','').startswith('editor-bracket-'+kind+'-')]) == 2
+                    assert any(n.get('text') == value for n in nodes) and not state['submits']
                 text = 'café first line\nKeep the expanded editor draft.'
                 expand = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, text), tap(1.8, 'toggle-composer')]
                 nodes, _ = capture('editor-parity-dark', expand, 3)

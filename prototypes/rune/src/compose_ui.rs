@@ -146,8 +146,11 @@ pub fn view(s: &State) -> El {
             s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).map_or((vec![], false), |(_, editor)| editor.search_matches(&draft.text.text))
         } else { (vec![], false) };
         let editor_font=if s.composer.expanded{TextStyle::new(14.0,400.0).lh(26.6)}else{font(13.0)};
+        let brackets = if s.composer.expanded && s.composer.focused {
+            crate::editor_presentation::bracket_highlights(&draft.text)
+        } else { vec![] };
         let field = text_input(&draft.text, editor_font).key(format!("composer-{thread}")).label("Write a prompt · Ctrl+Enter sends · Ctrl+Shift+Enter queues")
-            .text_highlights(search_matches.into_iter().enumerate().map(|(index, range)| rune::TextHighlight::new(range, appearance::mix(t.accent, t.surface, 0.22)).pad(0.0).vpad(0.0).radius(2.0).key(format!("vim-match-{index}"))))
+            .text_highlights(search_matches.into_iter().enumerate().map(|(index, range)| rune::TextHighlight::new(range, appearance::mix(t.accent, t.surface, 0.22)).pad(0.0).vpad(0.0).radius(2.0).key(format!("vim-match-{index}"))).chain(brackets))
             .placeholder("Ask anything, / for commands and skills, or attach files…", t.subtle).color(t.text).w_full().px(if s.composer.expanded{16.0}else{19.0}).pt(if s.composer.expanded{20.0}else{18.0}).pb(if s.composer.expanded{20.0}else{4.0})
             .return_inserts_newline(true)
             .expanded(s.commands.open && s.commands.inline).controls(if s.commands.inline { "command-options" } else { "" })
