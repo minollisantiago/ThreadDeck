@@ -4,6 +4,21 @@ const { appIcon } = require('./app-icon.cjs')
 const { existsSync } = require('node:fs')
 const { previewHistory } = require('./preview-history.cjs')
 
+// Each round covers all four scenes. Exclude the last draw across the boundary too.
+function hushRotation() {
+  const remaining = new Set()
+  let last
+  return () => {
+    if (!remaining.size) {
+      for (const scene of ['sleep', 'watch', 'lofi', 'fishing']) remaining.add(scene)
+    }
+    const choices = [...remaining].filter(scene => scene !== last)
+    last = choices[Math.floor(Math.random() * choices.length)]
+    remaining.delete(last)
+    return last
+  }
+}
+
 function previewURL(value, dashboardPort) {
   if (typeof value !== 'string' || value.length > 4096) throw new Error('Enter a local port or HTTP(S) URL.')
   let input = value.trim()
@@ -21,6 +36,7 @@ function previewURL(value, dashboardPort) {
 
 // The trusted toolbar owns the bridge; app content never does.
 function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardPort, historyFile }) {
+  const nextScene = hushRotation()
   const history = previewHistory({ file: historyFile, validateURL: value => previewURL(value, dashboardPort) })
   let generation = 0
   const font = path.join(__dirname, 'JetBrainsMono-Regular.woff2')
@@ -86,7 +102,7 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
     },
     open() {
       if (window && !window.isDestroyed()) { window.show(); window.focus(); return }
-      state = { ...state, url: '', connected: false, loading: false, status: 'Enter the port of an already running app. Its dev server supplies hot reload.' }
+      state = { ...state, scene: nextScene(), url: '', connected: false, loading: false, status: 'Enter the port of an already running app. Its dev server supplies hot reload.' }
       window = new BrowserWindow({ width: 1100, height: 850, minWidth: 500, minHeight: 360,
         title: 'ThreadDeck · Local app preview (experimental)', frame: false, backgroundColor: state.theme?.colors.ground || '#101014', icon: appIcon(__dirname),
         webPreferences: { preload: path.join(__dirname, 'app-preview-preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true },
@@ -121,7 +137,13 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
       window.webContents.on('will-navigate', event => event.preventDefault())
       window.contentView.addChildView(view)
       window.on('resize', layout)
-      window.on('closed', () => { generation++; if (!content.isDestroyed()) content.close(); window = null; view = null })
+      const opened = window
+      window.on('closed', () => {
+        if (!content.isDestroyed()) content.close()
+        // A fast reopen can replace a destroyed window before its closed event.
+        if (window !== opened) return
+        generation++; window = null; view = null
+      })
       layout()
       void window.loadFile(path.join(__dirname, 'app-preview.html'))
     },
@@ -129,4 +151,4 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
   }
 }
 
-module.exports = { previewURL, appPreview }
+module.exports = { previewURL, appPreview, hushRotation }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self';">
   <title>ThreadDeck · Local app preview</title>
   <link rel="stylesheet" href="app-chrome.css">
   <link rel="stylesheet" href="app-preview.css">
@@ -40,7 +40,10 @@
   </div>
   <main id="empty-state">
     <div class="empty-copy">
-      <div class="preview-brand" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5" /></svg></div>
+      <picture class="preview-hush">
+        <source media="(prefers-reduced-motion: reduce)">
+        <img width="160" height="96" alt="">
+      </picture>
       <span class="eyebrow">LOCAL DEVELOPMENT</span>
       <p id="status" role="status">Enter the port of an already running app. Its dev server supplies hot reload.</p>
     </div>

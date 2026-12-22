@@ -69,6 +69,11 @@ document.getElementById('clear-history').addEventListener('keydown', event => { 
 window.addEventListener('resize', renderHistory)
 function render(state) {
   if (!state) return
+  const hush = document.querySelector('.preview-hush img')
+  if (!hush.hasAttribute('src')) {
+    document.querySelector('.preview-hush source').srcset = `hush/${state.scene}.png`
+    hush.src = `hush/${state.scene}.apng`
+  }
   // Theme/layout updates must not overwrite a draft while Connect is being clicked.
   if (state.url !== displayedURL) { displayedURL = state.url; input.value = state.url }
   status.textContent = state.status

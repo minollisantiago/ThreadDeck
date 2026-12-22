@@ -1,7 +1,18 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { previewURL } = require('../electron/app-preview.cjs')
+const { previewURL, hushRotation } = require('../electron/app-preview.cjs')
 require('./preview-history.test.cjs')
+
+test('Hush shows all four scenes per round without repeating across rounds', () => {
+  const next = hushRotation()
+  let previous
+  for (let round = 0; round < 20; round++) {
+    const scenes = Array.from({ length: 4 }, next)
+    assert.notEqual(scenes[0], previous)
+    previous = scenes.at(-1)
+    assert.deepEqual(scenes.sort(), ['fishing', 'lofi', 'sleep', 'watch'])
+  }
+})
 
 test('preview accepts ports, loopback URLs, routes and IPv6', () => {
   for (const [input, expected] of [
