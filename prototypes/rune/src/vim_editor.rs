@@ -10,6 +10,7 @@ use modalkit::{
 };
 use rune::{Caret, TextEdit};
 use std::{cell::RefCell, ops::Range};
+#[path="vim_transform.rs"] mod transform;
 
 #[derive(Default)]
 struct SearchPaint {
@@ -215,13 +216,22 @@ impl Editor {
         // local edit allowlist, validated completely before touching the buffer.
         // modalkit 0.0.32 parses range numbers/offsets with usize::parse().unwrap().
         // Bound numeric runs BEFORE entering it, not by catching a panic after
-        // state changes. Our closed Ex grammar has no numeric string literals:
-        // only addresses/offsets/counts can be accepted here.
+        // state changes. Conservatively reject oversized literal runs too.
         if input.split(|ch: char| !ch.is_ascii_digit()).any(|number| !number.is_empty() && number.parse::<usize>().is_err()) {
             return Err("Vim Ex: line address or count is too large; no edit was applied.".into());
         }
-        let command: CommandDescription = input.parse().map_err(|error| format!("Vim Ex: {error}"))?;
+        let mut command: CommandDescription = input.parse().map_err(|error| format!("Vim Ex: {error}"))?;
+        // Modalkit treats #, @ and ~ as command-name characters. Recover
+        // the original argument verbatim only for substitution delimiters.
+        if let Some(at) = command.command.find(['#','@','~'])
+            && matches!(&command.command[..at], "s" | "sub" | "substitute") {
+            let prefix = command.command.split_off(at);
+            command.arg.text = format!("{prefix}{}{}", if command.bang {"!"} else {""}, command.arg.untrimmed);
+            command.bang = false;
+        }
         let name = command.command.as_str();
+        let global = matches!(name, "g" | "global" | "v" | "vglobal");
+        let replace = global || matches!(name, "s" | "sub" | "substitute");
         let sort = matches!(name, "sor" | "sort");
         let sort_flags = if sort {
             let flags = command.arg.text.trim();
@@ -244,13 +254,13 @@ impl Editor {
             "j" | "join" => Some(EditAction::Join(if command.bang { JoinStyle::NoChange } else { JoinStyle::OneSpace })),
             _ => None,
         };
-        if history.is_none() && operation.is_none() && !sort && !name.is_empty() {
+        if history.is_none() && operation.is_none() && !sort && !replace && !name.is_empty() {
             return Err("This Ex command is not available in the prompt editor; it never sends or executes anything.".into());
         }
-        if command.bang && !matches!(name, "j" | "join" | "sor" | "sort") || history.is_some() && (command.range.is_some() || !command.arg.text.trim().is_empty()) || name.is_empty() && !command.arg.text.trim().is_empty() {
+        if command.bang && !matches!(name, "j" | "join" | "sor" | "sort" | "g" | "global") || history.is_some() && (command.range.is_some() || !command.arg.text.trim().is_empty()) || name.is_empty() && !command.arg.text.trim().is_empty() {
             return Err("Vim Ex: unsupported arguments, range or bang; no local edit was applied.".into());
         }
-        let (register, update, count) = if sort { (None, RegisterUpdateStyle::Replace, None) } else { ex_arguments(&command.arg.text, matches!(name, "d" | "del" | "delete" | "y" | "yank"))? };
+        let (register, update, count) = if sort || replace { (None, RegisterUpdateStyle::Replace, None) } else { ex_arguments(&command.arg.text, matches!(name, "d" | "del" | "delete" | "y" | "yank"))? };
         let context = EditContextBuilder::default().target_shape(Some(TargetShape::LineWise)).register(register).register_update(update).build();
         if let Some(history) = history {
             return self.buffer.editor_command(&EditorAction::History(history), &(self.group, viewport, &context), &mut self.store).map(|_| ()).map_err(|error| format!("Vim: {error}"));
@@ -261,7 +271,7 @@ impl Editor {
         let current = self.buffer.get_leader(self.group).y.min(last);
         // Unlike delete/yank, an unaddressed sort covers the entire draft.
         let all = RangeSpec::Single(RangeEnding(RangeEndingType::All, vec![]));
-        let range = if sort && command.range.is_none() { Some(&all) } else { command.range.as_ref() };
+        let range = if (sort || global) && command.range.is_none() { Some(&all) } else { command.range.as_ref() };
         let (mut first, mut end) = ex_range(range, current, last, |mark| {
             self.store.cursors.get_mark(String::new(), mark).map(|cursor| cursor.y).map_err(|error| format!("Vim Ex: {error}"))
         }, |line, direction| {
@@ -277,6 +287,17 @@ impl Editor {
                 .filter(|line| *line <= last)
                 .ok_or_else(|| "Vim Ex: search pattern not found; no edit was applied.".into())
         })?;
+        if replace {
+            let invert = global.then_some(command.bang || name.starts_with('v'));
+            let previous = self.store.registers.get_last_search().to_string();
+            let edit = transform::transform(&text, first..=end, &command.arg.text, invert, &previous)?;
+            let mut replacement = TextEdit::new(edit.text);
+            replacement.set_caret(edit.caret);
+            self.import(&replacement, viewport)?;
+            self.store.registers.set_last_search(edit.search.as_str());
+            self.search_visible = true;
+            return Ok(());
+        }
         if let Some((ignore_case, unique)) = sort_flags {
             if text.len() > 1024 * 1024 || end - first + 1 > 10_000 {
                 return Err("Vim Ex: sort exceeds the 1 MiB / 10000-line local editing limit; no edit was applied.".into());
@@ -640,11 +661,32 @@ impl Editor {
         run(&mut editor, &mut edit, ":.-1,.delete\n"); assert_eq!(edit.text, "one\nfour");
         run(&mut editor, &mut edit, "u:%d\n"); assert_eq!(edit.text, "");
         run(&mut editor, &mut edit, ":undo\n"); assert_eq!(edit.text, "one\ntwo\nthree\nfour");
-        for command in [":0d\n", ":9d\n", ":3,2d\n", ":1-2d\n", ":1+999999999d\n", ":delete!\n", ":d | !echo nope\n", ":1,2undo\n", ":y private\n", ":'<,'>d\n", ":source private\n", ":wq\n", ":!echo dangerous\n", ":s/one/two/\n"] {
+        for command in [":0d\n", ":9d\n", ":3,2d\n", ":1-2d\n", ":1+999999999d\n", ":delete!\n", ":d | !echo nope\n", ":1,2undo\n", ":y private\n", ":'<,'>d\n", ":source private\n", ":wq\n", ":!echo dangerous\n", ":%s/one/two/|w\n", ":g/one/d|!echo\n", ":g/one/source a\n", ":g/one/g/two/d\n", ":%s/one/\\=expr/\n", ":%s/one/two/c\n", ":%s/[/x/\n"] {
             let before = (edit.text.clone(), edit.anchor, edit.focus);
             run(&mut editor, &mut edit, command);
             assert!(editor.status.is_some(), "{command}"); assert_eq!((edit.text.clone(), edit.anchor, edit.focus), before, "{command}");
         }
+    }
+    #[test] fn local_ex_substitutions_and_filtered_edits_are_undoable() {
+        let original = "foo FOO\nbar foo\nfoo café\n";
+        for (command,expected) in [
+            (":s/foo/x/\n", "x FOO\nbar foo\nfoo café\n"),
+            (":1,2s#(foo)#<\\1>&#gi\n", "<foo>foo <FOO>FOO\nbar <foo>foo\nfoo café\n"),
+            (":%s/foo/a\\/b/g\n", "a/b FOO\nbar a/b\na/b café\n"),
+            (":g/^foo/d\n", "bar foo\n"),
+            (":v/^foo/d\n", "foo FOO\nfoo café"),
+            (":g!/bar/s/foo/x/gi\n", "x x\nbar foo\nx café\n"),
+            (":2,3global/foo/s//尾/\n", "foo FOO\nbar 尾\n尾 café\n"),
+            (":%s/^/> /\n", "> foo FOO\n> bar foo\n> foo café\n> "),
+        ] {
+            let mut edit = TextEdit::new(original); edit.set_caret(0);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, command);
+            assert!(editor.status.is_none(), "{command} {:?}", editor.status);
+            assert_eq!(edit.text, expected,"{command}");
+            run(&mut editor, &mut edit,"u"); assert_eq!(edit.text,original,"{command}");
+        }
+        assert!(transform::transform(&"a".repeat(300_000),0..=0,"/a+/&&&&/",None,"").is_err());
     }
     fn block(editor: &mut Editor, edit: &mut TextEdit) {
         editor.key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL).into(), edit);

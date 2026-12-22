@@ -1056,6 +1056,22 @@ exit $p.ExitCode"""
                 assert not state['submits']
                 print('PASS: document-width text preview, source lines, Copy and Download; Escape preserves the draft and Ctrl+Enter never sends.')
                 return
+            if '--vim-transforms' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
+                for name, command, expected in [
+                    ('replace', '%s/one/yes/g', 'yes yes\ncafé\nyes'),
+                    ('filter', 'v/one/d', 'one one\none'),
+                    ('filter-replace', 'g/one/s/one/two/', 'two one\ncafé\ntwo'),
+                    ('reject-chain', 'g/one/d|w', 'one one\ncafé\none'),
+                ]:
+                    reset()
+                    events = [tap(.6,'thread-0'), tap(.9,f'composer-{A}'), typing(1,'one one\ncafé\none'), tap(2,'toggle-composer'),
+                              {'t':2.4,'type':'key','name':':'}, typing(2.7,command), {'t':4,'type':'key','name':'Enter'}]
+                    nodes, profile = capture('vim-ex-'+name, events, 5.2)
+                    assert json.loads((profile / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == expected, name
+                    assert any(n.get('key')=='vim-status' for n in nodes) == (name=='reject-chain')
+                    assert not state['submits'] and not state['uploads']
+                print('PASS: native Vim substitutions, filtered edits and chain refusal preserve unsent drafts.')
+                if '--vim-transforms' in sys.argv: return
             if '--vim-only' in sys.argv or len(sys.argv) == 1:
                 def modal_keys(at, names):
                     return [{'t': at + index * .12, 'type': 'key', 'name': name} for index, name in enumerate(names)]
