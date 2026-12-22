@@ -62,6 +62,12 @@ fn decorations(source:&str)->(Vec<Span>,Vec<(usize,usize,Option<rune::Color>)>){
             Event::Start(Tag::Heading{..})=>Some(Span::new(range.start,range.end).weight(700.0).underline(rune::Color::WHITE)),
             Event::Start(Tag::Strong)=>Some(Span::new(range.start,range.end).weight(700.0)),
             Event::Start(Tag::Emphasis)=>Some(Span::new(range.start,range.end).italic()),
+            Event::Code(_)|Event::Start(Tag::CodeBlock(_))=>Some(Span::new(range.start,range.end).color(appearance::hex("#116644"))),
+            Event::Start(Tag::BlockQuote(_)|Tag::Item)=>{
+                let raw=&source[range.clone()];
+                let n=raw.bytes().take_while(|b| matches!(b,b'>'|b'-'|b'+'|b'*'|b'0'..=b'9'|b'.'|b')')).count();
+                (n>0).then(||Span::new(range.start,range.start+n).color(appearance::hex("#994400")))
+            },
             Event::Start(Tag::Link{dest_url,..})=>{
                 if !dest_url.is_empty(){if let Some(at)=source[range.clone()].rfind(dest_url.as_ref()){spans.push(Span::new(range.start+at,range.start+at+dest_url.len()).color(appearance::hex("#221199")));}}
                 Some(Span::new(range.start,range.end).underline(rune::Color::WHITE))
@@ -116,7 +122,12 @@ pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
         .child(text(numbers.as_ref()).key("editor-line-numbers").font(style).color(t.subtle).align(rune::Align::End).w_full().unselectable());
     if active{if let Some(line)=line{gutter=gutter.child(el().key("editor-gutter-active").absolute(0.0,20.0+line.y).w_full().h(line.height).fill(t.row.alpha(0.35)).a11y_hidden());}}
     let mut spans=prepared.spans.clone();
-    for span in &mut spans{if span.underline.is_some(){span.underline=Some(t.text);}}
+    for span in &mut spans{
+        if span.underline.is_some(){span.underline=Some(t.text);}
+        if s.preferences.mode==appearance::Mode::Dark && let Some(color)=span.color {
+            span.color=Some(appearance::mix(color,rune::Color::WHITE,0.36));
+        }
+    }
     let field=field.px(4.0).py(20.0).grow(1.0).min_w(0.0).min_h(s.composer.editor_layout.height).reveal_caret_on_focus(true).spans(spans).strikes(prepared.strikes.clone()).caret_color(t.accent).selection_color(t.accent.alpha(0.18))
         .on_layout_tx(|s:&mut State,[_,_,w,_],tx|{let width=(w-8.0).max(1.0);if (s.composer.editor_layout.wrap_width-width).abs()>0.1{s.composer.editor_layout.wrap_width=width;tx.request_poll();}});
     let controls=folds::controls(s,edit,&prepared);
@@ -152,7 +163,9 @@ pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
         let big="*test*\n".repeat(50000);assert!(decorations(&big).0.iter().all(|s|s.end as usize<=128*1024));
     }
     #[test]fn literal_code_is_not_reinterpreted_as_markdown(){
-        assert!(decorations("`**literal**`\n\n```\n*literal*\n```\n").0.is_empty());
+        let code=decorations("`**literal**`\n\n```\n*literal*\n```\n").0;
+        assert_eq!(code.len(),2);
+        assert!(code.iter().all(|span|span.color.is_some() && span.weight.is_none() && !span.italic));
         let(_,strikes)=decorations("~~retired café~~");assert_eq!(strikes,vec![(0,17,None)]);
     }
     #[test]fn gutter_tracks_styled_wraps_empty_lines_and_trailing_newline(){
