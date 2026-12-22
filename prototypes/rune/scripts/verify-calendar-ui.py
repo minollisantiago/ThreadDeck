@@ -140,6 +140,17 @@ exit $p.ExitCode"""
             def has(nodes, key):
                 assert any(n.get('key') == key for n in nodes), key
 
+            open_dates = [tap(2.0,'calendar-settings'), tap(2.4,'calendar-pick-from')]
+            nodes = capture('month', open_dates); has(nodes, 'calendar-month')
+            start = datetime.fromisoformat(request()['from'])
+            tomorrow = str((start+timedelta(days=1)).date())
+            nodes = capture('date-keyboard', open_dates + [{'t':2.8,'type':'key','name':'Right'}, {'t':3.1,'type':'key','name':'Enter'}])
+            assert any(n.get('key')=='calendar-from' and n.get('text')==tomorrow for n in nodes)
+            nodes = capture('date-pointer',open_dates + [tap(2.9,'calendar-date-'+tomorrow),tap(3.4,'calendar-pick-to'),tap(3.8,'calendar-month-next'),{'t':4.2,'type':'key','name':'Escape'}])
+            for key, value in [('calendar-from',tomorrow), ('calendar-to', request()['to'])]:
+                assert any(n.get('key')==key and n.get('text')==value for n in nodes)
+            assert Handler.reads==1
+            if '--dates-only' in sys.argv: return
             hover = [{'t':2.3,'type':'move','key':'calendar-block-0'}]
             nodes = capture('hover', hover); has(nodes, 'calendar-event-preview')
             assert any(n.get('text')=='Confirmed commits' for n in nodes)

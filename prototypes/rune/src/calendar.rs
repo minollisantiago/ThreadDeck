@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 #[path = "calendar_presentation.rs"] mod presentation;
 #[path = "calendar_document.rs"] mod document;
+#[path = "calendar_dates.rs"] mod dates;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +111,7 @@ pub(crate) fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Resu
     Ok(Loaded { status, raw })
 }
 pub struct Workspace {
+    picking: Option<dates::Picker>,
     preview: Option<document::Preview>,
     first_read: bool,
     pub(crate) initial_collection: bool,
@@ -127,7 +129,7 @@ pub struct Workspace {
     settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { preview: None, first_read: false, initial_collection: false, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
+    pub fn new() -> Self { Self { picking: None, preview: None, first_read: false, initial_collection: false, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -243,6 +245,10 @@ fn field(s: &State, edit: &TextEdit, key: &str, label: &str, get: fn(&mut State)
     let t = s.preferences.theme();let invalid=s.plugins.calendar_view.validation.as_ref().is_some_and(|(saved,_)|*saved==(key=="calendar-saved-id"));
     let input=text_input(edit, presentation::font(12.0)).key(key).label(label).invalid(invalid).described_by(if invalid {"calendar-settings-error"} else {"calendar-range-help"}).required(matches!(key,"calendar-from"|"calendar-to"|"calendar-zone")).w_full().padding(8.0).radius(6.0).border(1.0,t.rule).fill(t.surface).color(t.text).focus_ring(2.0, 2.0, t.ink).on_edit(get);
     let input=if key=="calendar-projects" {input.h(64.0)} else {input.single_line().h(34.0)};
+    let input = match key {
+        "calendar-from" | "calendar-to" => dates::field(s, input, key=="calendar-from"),
+        _ => input,
+    };
     col().w_full().gap(5.0).child(presentation::label(s,label,11.0)).child(input)
 }
 fn clock(value: i64, zone: &str) -> String {

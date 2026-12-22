@@ -64,6 +64,7 @@ fn toolbar(s: &State) -> El {
 }
 fn settings(s: &State) -> El {
     let t = s.preferences.theme(); let w = &s.plugins.calendar_view;
+    if let Some(picker) = w.picking { return dates::view(s, picker); }
     let mut form = col().key("calendar-settings-form").w_full().max_w(420.0).max_h(780.0).padding(17.0).gap(12.0).fill(t.surface).radius(12.0).border(1.0, t.rule).scroll(ScrollSpec::default())
         .child(row().w_full().gap(12.0).center_y().child(label(s, "Dates and reporting timezone", 12.0).font(TextStyle::new(12.0, 600.0)).grow(1.0))
             .child(tool(s, "calendar-settings-close", "Close calendar settings", "X", |s, _| s.plugins.calendar_view.settings = false)))

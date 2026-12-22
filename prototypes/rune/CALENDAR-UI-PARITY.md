@@ -43,12 +43,11 @@ Hidden sidebars are not duplicated below the timeline.
 
 ## Retained evidence and safety
 
-- Opening, dates, week navigation, saved snapshots and the status dot only use
-  the existing read/saved operations. These are HTTP POSTs by backend contract,
-  not collection requests.
-- Refresh opens the existing checked collection review. It never collects
-  automatically, including on TTL expiry, an empty range or error. Saved
-  snapshots cannot collect. Lost acknowledgements retain their durable guard.
+- First open checks the current week and starts one guarded collection only
+  on a clean cache miss with no job in progress. Status polling, manual ranges,
+  week navigation and saved snapshots use read/saved operations only.
+- Manual Refresh opens collection review. Lost acknowledgements retain their
+  durable guard. Errors and TTL expiry do not trigger automatic retries.
 - Calendar navigation is exposed after a first-party settings GET confirms it
   enabled/available. Listing does not load a plugin runtime or collect a report.
 - Activity, repository and collection dialogs are mounted at the workspace root
@@ -70,18 +69,16 @@ Hidden sidebars are not duplicated below the timeline.
 - Workspace regression tests include measured toolbar/day/hour geometry,
   summary placement, unavailable-vs-zero heatmap evidence, hidden sidebar,
   exact report identity, DST, range-scoped scroll and guarded collection.
-- `scripts/verify-calendar-ui.py`: 28 isolated Windows D3D12 hardware scenarios:
+- `scripts/verify-calendar-ui.py`: isolated Windows D3D12 hardware scenarios:
   light/dark, project filtering/clearing, linked/unlinked details, source details,
   close/focus recovery, unavailable/available repository details, token/coverage
   disclosures, settings/invalid range/saved snapshot, week navigation, status
   reads with preserved scroll, explicit collection review, errors/cached errors,
-  empty/collecting states, hidden sidebar and 125% scale.
-  Read/saved POSTs are explicitly allowed; any refresh/settings/launch/upload
-  request is refused and recorded. Passing requires zero such mutations.
-- Native hover tooltips are not the browser's rich tooltip cards. Date fields
-  retain explicit YYYY-MM-DD text entry instead of Chromium's date picker.
-  The browser loading animation is not ported; native loading/collecting status
-  remains accessible. Font rasterization and some line breaks/dates differ.
+  collecting states, hidden sidebar and 125% scale. Only the first-open fixtures
+  allow synthetic refresh requests, including a lost acknowledgement case.
+- Event cards open on hover or keyboard focus. Date fields support YYYY-MM-DD
+  text entry and a native month grid. Arrow keys move the cursor, Enter selects,
+  and Escape cancels. Only Show range applies the settings to the report.
 - This is not pixel-identical or full-client acceptance. It does not resolve
   the older broad history-paging regression, Snap/DPI or screen-reader acceptance.
 - Published previews use committed source plus only this Calendar patch,
