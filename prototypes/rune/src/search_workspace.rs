@@ -99,8 +99,14 @@ pub fn view(s: &State) -> El {
     }
     body = body.child(results);
     if rows.is_empty() {
+        use crate::ui::recovery::{illustration, Scene};
+        let mark = if history && (s.search.loading || s.search.data.as_ref().is_some_and(|d| d.indexing)) {
+            shell::icon(s, "SearchCode", 28.0, t.subtle)
+        } else {
+            illustration(s, if history && s.search.error.is_some() { Scene::LostSignal } else { Scene::LostThread }, 240.0)
+        };
         body = body.child(col().key("finder-empty").w_full().min_h(220.0).center().gap(12.0)
-            .child(shell::icon(s, if history { "SearchCode" } else { "MessagesSquare" }, 28.0, t.subtle))
+            .child(mark)
             .child(text(if history && s.search.loading { "Searching…" } else if s.search.error.is_some() && history { "Search is temporarily unavailable" } else { "No matching conversations" }).font(TextStyle::new(16.0, 500.0)).color(t.text).w_full().wrap())
             .child(text(if history { "Search published text, or switch to Threads to find a title." } else { "Try another title or project name, or search Published messages." }).font(font(12.0)).color(t.muted).w_full().wrap()));
     }

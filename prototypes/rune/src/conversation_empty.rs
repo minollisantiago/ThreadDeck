@@ -4,8 +4,8 @@ use crate::{State,loading_loom};
 use rune::{El,Icon,TextStyle,Tx,col,el,text};
 
 const PROMPTS:[&str;3]=["Explain the architecture","Review uncommitted changes","Find missing tests"];
-pub struct Empty {pub loom:loading_loom::Motion,width:f32,height:f32}
-impl Default for Empty{fn default()->Self{Self{loom:Default::default(),width:800.0,height:320.0}}}
+pub struct Empty {pub loom:loading_loom::Motion,pub artwork:crate::ui::recovery::Artwork,width:f32,height:f32}
+impl Default for Empty{fn default()->Self{Self{loom:Default::default(),artwork:Default::default(),width:800.0,height:320.0}}}
 pub fn visible(s:&State)->bool{
     match &s.project_draft {
         Some(key) => !s.composer.outgoing.iter().any(|item| &item.thread == key),
@@ -70,14 +70,21 @@ pub fn view(s:&State,reduced:bool)->El{
     if !visible(s){return el();}
     let t=s.preferences.theme();let width=s.conversation_empty.width;let narrow=width<=550.0;
     let mask=if narrow{(0.65,0.78)}else{(0.48,0.60)};
+    let missing = s.project_draft.is_none() && s.startup_navigation.missing();
     let (key,label,copy) = if s.project_draft.is_some() {
         ("project-create-welcome", "New conversation", project_prompts(s,width,narrow))
     } else {
-        ("workspace-empty", "Conversation actions", workspace_actions(s,width*mask.0))
+        ("workspace-empty", "Conversation actions", workspace_actions(s,if narrow && missing {width} else {width*mask.0}))
     };
     let mut view=col().key(key).role("region").label(label).w_full().min_h(if narrow{290.0}else{320.0}).py(32.0).justify_center()
-        .on_layout_tx(|s:&mut State,[_,_,w,h],tx|{if (s.conversation_empty.width-w).abs()>0.1||(s.conversation_empty.height-h).abs()>0.1{s.conversation_empty.width=w;s.conversation_empty.height=h;tx.request_poll();}})
-        .child(loading_loom::calendar_background(s,&s.conversation_empty.loom,reduced,"conversation-empty-loom",mask)).child(copy);
+        .on_layout_tx(|s:&mut State,[_,_,w,h],tx|{if (s.conversation_empty.width-w).abs()>0.1||(s.conversation_empty.height-h).abs()>0.1{s.conversation_empty.width=w;s.conversation_empty.height=h;tx.request_poll();}});
+    if missing {
+        use crate::ui::recovery::{illustration, Scene};
+        let art = illustration(s, Scene::LostThread, if narrow {160.0} else {320.0});
+        if narrow { return view.items_center().gap(16.0).child(art).child(copy); }
+        return view.child(rune::row().w_full().center_y().child(copy).child(el().grow(1.0).min_w(0.0).center().child(art)));
+    }
+    view=view.child(loading_loom::calendar_background(s,&s.conversation_empty.loom,reduced,"conversation-empty-loom",mask)).child(copy);
     if !reduced{
         let paused=s.conversation_empty.loom.paused();let label=if paused{"Resume loom animation"}else{"Pause loom animation"};
         const PAUSE:Icon=Icon{name:"conversation-loom-pause",view:24.0,body:r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></g>"#};

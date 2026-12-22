@@ -1,7 +1,29 @@
 //! Initial connection failures occupy the transcript. Keep already loaded
 //! messages readable under the existing stale-history banner during outages.
 use crate::{State, chat_header, dialogs, rich_content};
-use rune::{Align, El, ElementShader, Icon, TextStyle, Tx, col, el, row, text};
+use rune::{Align, El, ElementShader, Image, ImageFilter, TextStyle, Tx, col, el, row, text};
+use std::cell::OnceCell;
+
+#[derive(Default)]
+pub(crate) struct Artwork {
+    signal: [OnceCell<Image>; 2],
+    thread: [OnceCell<Image>; 2],
+}
+
+pub(crate) enum Scene { LostSignal, LostThread }
+
+pub(crate) fn illustration(s: &State, scene: Scene, width: f32) -> El {
+    let art = &s.conversation_empty.artwork;
+    let reduced = s.transcript_reduced_motion.get();
+    let (images, bytes): (_, &[u8]) = match scene {
+        Scene::LostSignal => (&art.signal, if reduced { include_bytes!("../../../public/assets/hush/lost-signal.png") } else { include_bytes!("../../../public/assets/hush/lost-signal.apng") }),
+        Scene::LostThread => (&art.thread, if reduced { include_bytes!("../../../public/assets/hush/lost-thread.png") } else { include_bytes!("../../../public/assets/hush/lost-thread.apng") }),
+    };
+    let frame = el().key("recovery-hush").w_full().max_w(width).aspect_ratio(160.0 / 96.0).a11y_hidden();
+    let Some(cache) = &s.shell.cache else { return frame };
+    let image = images[usize::from(reduced)].get_or_init(|| cache.load(bytes));
+    frame.pixels(image.pixels()).image_filter(ImageFilter::Nearest)
+}
 
 pub(crate) fn error(s: &State) -> Option<&str> {
     if s.replay_mode || s.thread.is_none() || !s.messages.is_empty() { return None; }
@@ -22,12 +44,7 @@ fn reconnect(s: &mut State, tx: &mut Tx) {
 pub(super) fn view(s: &State, detail: &str) -> El {
     let t = s.preferences.theme();
     let grid = ElementShader::new(include_str!("loading/recovery-grid.wgsl")).clock(false).uniform_color(t.rule);
-    let mark = el().size(80.0, 80.0).center().mb(24.0).a11y_hidden()
-        .child(el().absolute(39.5, -15.0).size(1.0, 110.0).fill(t.rule))
-        .child(el().absolute(-15.0, 39.5).size(110.0, 1.0).fill(t.rule))
-        .child(el().size(38.0, 38.0).fill(t.ground).child(rune::icon(&Icon {
-            name: "conversation-unplug", view: 24.0, body: include_str!("../assets/Unplug.svg"),
-        }, 38.0).color(t.accent)));
+    let mark = illustration(s, Scene::LostSignal, 320.0).mb(12.0);
     let action = |key: &str, label: &str| el().key(key).label(label).focusable(true)
         .focus_ring(2.0, 3.0, t.accent).py(7.0).center()
         .child(text(label).font(TextStyle::new(11.0, 400.0).lh(17.05)).color(t.ink));
