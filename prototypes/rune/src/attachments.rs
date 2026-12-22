@@ -301,17 +301,14 @@ pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool,
     let t = s.preferences.theme();
     let item = s.thumbnails.items.get(url);
     let decoded = item.and_then(|i| i.image.as_ref()).filter(|i| i.size().is_some() && i.error().is_none());
-    let ratio = decoded.and_then(Image::size).filter(|[w,h]| *w > 0 && *h > 0)
-        .map(|[w,h]| w as f32 / h as f32).or(ratio).unwrap_or(1.6);
-    let height = if decoded.is_some() { (80.0 / ratio).min(80.0) } else { 80.0 };
+    let ratio = ratio.filter(|r| r.is_finite() && *r > 0.0).unwrap_or(if thumbnail { 1.0 } else { 1.6 });
+    let height = (80.0 / ratio).min(80.0);
     // Rune also reduces the width of an aspect-ratio box when max-height
     // binds. Measure with an inner spacer so the pixels and hit area stay full width.
     let mut frame = col().key(key).role("img").label(label).w_full().radius(8.0).clip_rounded(8.0);
     if thumbnail { frame = frame.max_w(80.0).h(height); }
     else {
-        let limit = if decoded.is_some() { 300.0 } else { 280.0 };
-        frame = frame.child(el().w_full().aspect_ratio(ratio).max_h(limit).a11y_hidden());
-        if decoded.is_none() { frame = frame.min_h(140.0); }
+        frame = frame.child(el().w_full().aspect_ratio(ratio).max_h(300.0).a11y_hidden());
     }
     let mut image = el().absolute(0.0,0.0).w_full().h_full().center();
     if let Some(pixels) = decoded {

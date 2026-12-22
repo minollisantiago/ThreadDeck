@@ -332,7 +332,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif '/attachments/' in path.path:
             state['previews'] += 1
             state['preview_files'].append(path.path.rsplit('/', 1)[-1])
-            if state['mode'] == 'component-gallery':
+            if state['mode'] in ('component-gallery', 'history-image'):
+                if state['mode'] == 'history-image':
+                    time.sleep(2)
                 import struct
                 import zlib
                 def chunk(kind, data):
@@ -340,7 +342,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 color = (70, 170, 140) if path.path.endswith(IMAGE) else (120, 110, 200)
                 pixels = b''.join(b'\0' + bytes(color) * 320 for _ in range(120))
                 png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 320, 120, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(pixels)) + chunk(b'IEND', b'')
-                self.respond(png, binary=True)
+                try:
+                    self.respond(png, binary=True)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # The pre-decode capture can close before the delayed image arrives.
                 return
             if state['mode'].startswith(('playback-', 'forward-')) and path.path.endswith(FILE):
                 if state['mode'] in ('playback-error', 'forward-error'):
@@ -380,6 +385,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
             state.setdefault('histories', []).append(path.path)
+            if state['mode'] == 'history-image':
+                messages = [message(i) for i in range(50, 100)]
+                messages[-3]['attachments'] = [messages[-1]['attachments'].pop()]
+                self.respond({'messages': messages, 'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             if state['mode'] == 'history-oversize':
                 self.respond({'messages': [message(i) for i in range(5200 if f'/{A}/' in path.path else 5)],
                               'before': None, 'cursor': 'fixture', 'stale': False})
@@ -458,7 +468,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'cursor': 'fixture', 'resync': True, 'stale': False, 'changes': []})
                 return
             state['changes'] = state.get('changes', 0) + 1
-            if state['mode'] in ('history-stream', 'history-stress') and state['changes'] >= 3:
+            if state['mode'] == 'history-interrupt' and state['changes'] == 4:
+                self.respond({'error': 'Interrupted during streaming'}, 503)
+                return
+            if state['mode'] in ('history-stream', 'history-stress', 'history-interrupt') and state['changes'] >= 3:
                 chunk = state['changes'] - 2
                 reply = dict(message(3000 if state['mode'] == 'history-stress' else 100), content='Streaming reply\n\n```rust\n' + 'let value = 42;\n' * (chunk * 4) + '```')
                 self.respond({'cursor': str(chunk), 'resync': False, 'stale': False,
@@ -918,7 +931,7 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 for width, mode in [(1440, 'loading'), (430, 'failed')]:
                     reset(f'transcript-embed-{mode}')
                     name = f'embed-{width}'
-                    nodes, _ = capture(name, [tap(.6, 'thread-0')], 2.5, extra_args=('--size', f'{width}x1100'))
+                    nodes, _ = capture(name, [tap(.6, 'thread-0' if width == 1440 else f'review-open-{A}')], 2.5, extra_args=('--size', f'{width}x1100'))
                     shutil.copy2(root / f'{name}/screen.png', f'/tmp/opencode/rune-{name}.png')
                     def rect(suffix):
                         return next(n['rect'] for n in nodes if n.get('key') == key + suffix and 'rect' in n)
@@ -963,6 +976,26 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--reading-live' in sys.argv:
+                def y(nodes, key):
+                    return next(n['rect'][1] for n in nodes if n.get('key') == key and 'rect' in n)
+                opened = [tap(.6, 'thread-0')]
+                for mode, distance, anchor, finish in [('history-interrupt', 1200, mid(93), 7), ('history-image', 160, mid(98), 4)]:
+                    events = opened + [{'t': 1.2, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': distance}]
+                    reset(mode)
+                    before, _ = capture(mode + '-before', events, 1.95)
+                    if mode == 'history-image':
+                        assert any(n.get('key') == f'inline-loading-{IMAGE}' for n in before)
+                    reset(mode)
+                    after, _ = capture(mode + '-after', events, finish)
+                    if mode == 'history-image':
+                        assert any(n.get('key') == f'inline-image-{IMAGE}' for n in after)
+                    else:
+                        assert state['changes'] >= 6 and not any(n.get('key') == 'history-stale-banner' for n in after)
+                    assert not state['submits'] and not state['uploads']
+                    assert abs(y(before, anchor) - y(after, anchor)) < 1, (mode, y(before, anchor), y(after, anchor))
+                    print(f'PASS: {mode} preserved row {anchor} at {y(after, anchor)}px.')
                 return
             if '--reading-oversize' in sys.argv:
                 events = [tap(.6, 'thread-0'), {'t': 2, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 2100}]

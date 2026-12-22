@@ -87,11 +87,12 @@ pub fn card(s:&State,message:&str,file:&Attachment)->El{
 fn image_card(s:&State,message:&str,file:&Attachment)->El{
     let t=s.preferences.theme();let thumb=s.thumbnails.items.get(&file.id);
     let image=thumb.and_then(|item|item.image.as_ref()).filter(|image|image.size().is_some()&&image.error().is_none());
-    let ratio=image.and_then(Image::size).or_else(||file.width.zip(file.height).map(|(w,h)|[w,h])).filter(|[w,h]|*w>0&&*h>0).map_or(1.6,|[w,h]|w as f32/h as f32);
+    // Reserve the same box for the placeholder and pixels. Fit uses the
+    // decoded aspect ratio without reflowing later messages on completion.
+    let ratio=file.width.zip(file.height).filter(|&(w,h)|w>0&&h>0).map_or(1.6,|(w,h)|w as f32/h as f32);
     let mut picture=el().key(format!("preview-{}",file.id)).role("button").label(format!("Enlarge {}",file.filename)).focusable(true).w_full().aspect_ratio(ratio).max_h(280.0).center().focus_ring(2.0,-2.0,t.ink);
     if let Some(image)=image{picture=picture.child(el().key(format!("inline-image-{}",file.id)).role("img").label(&file.filename).w_full().h_full().pixels_fit(image.pixels(),rune::SurfaceFit::Fit));}
     else {
-        picture = picture.min_h(140.0);
         let error = thumb.and_then(|item|item.error.as_deref())
             .or_else(|| (file.size > 10*1024*1024).then_some("Preview exceeds 10 MiB"))
             .or_else(|| (thumb.is_none() && s.thumbnails.items.len() >= 32).then_some("Preview cache full"));
