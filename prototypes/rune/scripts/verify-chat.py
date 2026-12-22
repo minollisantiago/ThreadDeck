@@ -380,6 +380,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond(b'first line\n\nthird line\n' if state['mode'] == 'preview-source' else b'Synthetic preview content', binary=True)
         elif path.path.endswith('/messages'):
             state.setdefault('histories', []).append(path.path)
+            if state['mode'] == 'history-stress':
+                messages = []
+                for i in range(3000):
+                    item = message(i)
+                    if i % 4 == 0:
+                        item['content'] = f'## Review {i}\n\n**Variable height** · `inline`\n\n```rust\nfn example_{i}() {{}}\n```'
+                    if i % 10 == 9:
+                        item['attachments'] = [dict(message(99)['attachments'][0], id=mid(10000 + i))]
+                    messages.append(item)
+                self.respond({'messages': messages, 'before': None, 'cursor': 'fixture', 'stale': False})
+                return
             if state['mode'] == 'component-gallery':
                 self.respond({'messages': gallery_messages(), 'before': None, 'cursor': 'fixture', 'stale': False})
                 return
@@ -443,9 +454,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.respond({'cursor': 'fixture', 'resync': True, 'stale': False, 'changes': []})
                 return
             state['changes'] = state.get('changes', 0) + 1
-            if state['mode'] == 'history-stream' and state['changes'] >= 3:
+            if state['mode'] in ('history-stream', 'history-stress') and state['changes'] >= 3:
                 chunk = state['changes'] - 2
-                reply = dict(message(100), content='Streaming reply\n\n```rust\n' + 'let value = 42;\n' * (chunk * 4) + '```')
+                reply = dict(message(3000 if state['mode'] == 'history-stress' else 100), content='Streaming reply\n\n```rust\n' + 'let value = 42;\n' * (chunk * 4) + '```')
                 self.respond({'cursor': str(chunk), 'resync': False, 'stale': False,
                               'changes': [{'type': 'upsert', 'message': reply}]})
                 return
@@ -747,7 +758,17 @@ $env:THREADDECK_RUNE_GPU_REPORT='{fwin}\\gpu.json';
 $null=Invoke-RestMethod -Uri 'http://127.0.0.1:{server.server_port}/api/snapshot' -TimeoutSec 10;
 $p=Start-Process -FilePath '{win}\\ThreadDeck-Rune-Verify.exe' -WorkingDirectory '{win}' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','{at}','--script','{fwin}\\input.json','--tree','{fwin}\\tree.json','--snap','{fwin}\\screen.png','--scale','{scale}'{selected_window}) -RedirectStandardError '{fwin}\\stderr.log' -Wait -PassThru;
 exit $p.ExitCode"""
+            if name == 'history-stress':
+                command = command.replace("'--fps','20'", "'--fps','60'").replace('-Wait -PassThru;', '''-PassThru;
+$peak = 0
+while (!$p.WaitForExit(100)) {
+    $p.Refresh()
+    if (!$p.HasExited) { $peak = [Math]::Max([long]$peak, $p.PeakWorkingSet64) }
+}
+Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
             result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45)
+            if name == 'history-stress':
+                print(result.stdout.strip(), (fixture / 'stderr.log').read_text(), sep='\n')
             if controller:
                 try:
                     output, error = controller.communicate(timeout=25)
@@ -938,6 +959,16 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--history-stress' in sys.argv:
+                reset('history-stress')
+                events = [tap(.6, 'thread-0')] + [{'t': 2 + i * .15, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 650} for i in range(30)]
+                nodes, _ = capture('history-stress', events + [tap(7, 'jump-latest')], 10)
+                rows = {n['key'] for n in nodes if n.get('key', '').isdigit() and 'rect' in n}
+                assert mid(3000) in rows and len(rows) < 100, len(rows)
+                assert not any(n.get('key') == 'jump-latest' for n in nodes)
+                assert state['changes'] >= 10 and not state['uploads'] and not state['submits']
+                print(f'PASS: 3,000 mixed rows and {state["changes"]-2} updates; {len(rows)} rows mounted at the tail.')
                 return
             if '--reading-only' in sys.argv:
                 reading_checks()
