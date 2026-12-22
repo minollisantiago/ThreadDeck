@@ -917,7 +917,7 @@ exit $p.ExitCode"""
                 assert pulse[0]>.9 and pulse[1]<.3 and pulse[2]>.9,pulse
                 print('PASS: Vim cursors follow the active visual endpoint, pending operators, replace and insert modes. Normal pulse:',pulse)
                 return
-            if '--editor-only' in sys.argv:
+            if '--editor-only' in sys.argv or '--editor-shortcut' in sys.argv:
                 reset('editor-parity')
                 focus = [tap(.6, 'thread-0'), tap(.95, 'composer-upload-storage'),
                          {'t': 1.4, 'type': 'key', 'name': 'p', 'cmd': True, 'ctrl': True}]
@@ -925,7 +925,18 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == f'composer-{A}' and n.get('focused') for n in nodes)
                 nodes, _ = capture('editor-expand-shortcut', focus + [typing(1.7, 'p')], 2.4)
                 assert any(n.get('key') == 'expanded-editor-heading' for n in nodes)
+                held = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1.0, 'draft'),
+                        *[{'t': at, 'type': 'key', 'name': 'p', 'cmd': True, 'ctrl': True} for at in (1.4, 1.65)]]
+                nodes, _ = capture('editor-expand-held-ctrl', held, 2.4)
+                assert any(n.get('key') == 'expanded-editor-heading' for n in nodes), 'Holding Ctrl across both P presses did not expand the editor'
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == 'draft' for n in nodes)
+                nodes, _ = capture('editor-restore-held-ctrl', held + [dict(held[-1], t=at) for at in (2.1, 2.35)], 3)
+                assert not any(n.get('key') == 'expanded-editor-heading' for n in nodes)
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == 'draft' for n in nodes)
                 assert not state['submits'] and not state['uploads']
+                if '--editor-shortcut' in sys.argv:
+                    print('PASS: Ctrl+P focuses; pressing P again with Ctrl held or released toggles the editor without changing the draft.')
+                    return
                 tag_events = [tap(.6,'thread-0'),tap(1,'toggle-composer'),{'t':1.4,'type':'key','name':'i'},typing(1.7,'<deta')]
                 nodes, _ = capture('editor-tag-list', tag_events, 2.6)
                 assert any(n.get('key')=='editor-tag-details' for n in nodes)
