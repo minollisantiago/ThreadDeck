@@ -892,6 +892,31 @@ exit $p.ExitCode"""
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
                 return
+            if '--cursor-only' in sys.argv:
+                sample = 'Check the cursor (normal mode)'
+                opened = [tap(.6,'thread-0'),tap(.9,f'composer-{A}'),typing(1,sample),tap(1.8,'toggle-composer')]
+                for name, keys, shape in [('normal', '', 'block'), ('visual', '0vllll', 'block'),
+                                          ('line','0V','block'), ('replace','0R','replace'),
+                                          ('pending','0d','half'), ('insert','0i',None)]:
+                    reset()
+                    events = opened + [{'t':2.2+i*.12,'type':'key','name':k} for i,k in enumerate(keys)]
+                    nodes,_ = capture('vim-native-cursor-'+name,events,2.5+.12*len(keys))
+                    blocks = [n for n in nodes if 'rect' in n and n.get('key','').startswith('vim-cursor-')]
+                    assert [n['key'] for n in blocks] == (['vim-cursor-'+shape] if shape else []), (name,blocks)
+                    assert any(n.get('text') == sample for n in nodes) and not state['submits']
+                    if shape:
+                        x,y,w,h = blocks[0]['rect']
+                        assert 7 < w < 10 and abs(h-{'block':18,'replace':3.6,'half':9}[shape]) < 1, blocks
+                        if name=='line': assert abs(x-visual_x+4*w)<2, (x,visual_x)
+                        if name=='visual': visual_x=x
+                reset()
+                pulse=[]
+                for i, at in enumerate([2.15,2.8,3.4]):
+                    nodes,_=capture(f'vim-native-cursor-pulse-{i}',opened,at)
+                    pulse.append(next(n['opacity'] for n in nodes if n.get('key')=='vim-cursor-block' and 'opacity' in n))
+                assert pulse[0]>.9 and pulse[1]<.3 and pulse[2]>.9,pulse
+                print('PASS: Vim cursors follow the active visual endpoint, pending operators, replace and insert modes. Normal pulse:',pulse)
+                return
             if '--editor-only' in sys.argv:
                 reset('editor-parity')
                 focus = [tap(.6, 'thread-0'), tap(.95, 'composer-upload-storage'),

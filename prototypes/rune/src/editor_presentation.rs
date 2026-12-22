@@ -4,8 +4,10 @@ use crate::{State,appearance};
 use rune::{El,Span,TextEdit,TextStyle,TextHighlight,ScrollSpec,col,el,row,text};
 use std::{borrow::Cow,rc::Rc};
 #[path="editor_folds.rs"] mod folds;
+#[path="editor_cursor.rs"] mod cursor;
+pub use cursor::poll;
 
-pub struct Layout{pub wrap_width:f32,pub height:f32,pub completion:Option<(String,usize)>}
+pub struct Layout{pub wrap_width:f32,pub height:f32,pub completion:Option<(String,usize)>,blink:cursor::Blink}
 
 // CodeMirror checks the character before an empty caret first. Scan only
 // nearby source, never the rendered gutter or an IME's temporary display.
@@ -51,7 +53,7 @@ pub fn bracket_highlights(edit: &TextEdit) -> Vec<TextHighlight> {
     }
     marks
 }
-impl Default for Layout{fn default()->Self{Self{wrap_width:600.0,height:300.0,completion:None}}}
+impl Default for Layout{fn default()->Self{Self{wrap_width:600.0,height:300.0,completion:None,blink:Default::default()}}}
 struct SourceLine{start:usize,y:f32,height:f32}
 struct Prepared{source:String,width:f32,decorated:bool,lines:Vec<SourceLine>,numbers:String,spans:Vec<Span>,strikes:Vec<(usize,usize,Option<rune::Color>)>}
 fn decorations(source:&str)->(Vec<Span>,Vec<(usize,usize,Option<rune::Color>)>){
@@ -128,13 +130,16 @@ pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
             span.color=Some(appearance::mix(color,rune::Color::WHITE,0.36));
         }
     }
-    let field=field.px(4.0).py(20.0).grow(1.0).min_w(0.0).min_h(s.composer.editor_layout.height).reveal_caret_on_focus(true).spans(spans).strikes(prepared.strikes.clone()).caret_color(t.accent).selection_color(t.accent.alpha(0.18))
+    let cursor=cursor::view(s,edit,&prepared,style);
+    let ink=if cursor.is_some(){rune::Color::TRANSPARENT}else{t.accent};
+    let field=field.px(4.0).py(20.0).grow(1.0).min_w(0.0).min_h(s.composer.editor_layout.height).reveal_caret_on_focus(true).spans(spans).strikes(prepared.strikes.clone()).caret_color(ink).caret_blink(cursor.is_none()).selection_color(t.accent.alpha(0.18))
         .on_layout_tx(|s:&mut State,[_,_,w,_],tx|{let width=(w-8.0).max(1.0);if (s.composer.editor_layout.wrap_width-width).abs()>0.1{s.composer.editor_layout.wrap_width=width;tx.request_poll();}});
     let controls=folds::controls(s,edit,&prepared);
     let fold_width=if controls.is_some(){18.0}else{0.0};
     let mut content=row().key("expanded-editor-content").w_full().px(12.0).items_start().child(gutter);
     if let Some(controls)=controls {content=content.child(controls);}
     content=content.child(field);
+    if let Some((x,y,block))=cursor {content=content.child(block.absolute(16.0+gutter_width+fold_width+x,20.0+y));}
     if active{if let Some(line)=line{
         // Insert behind the editable text. Source geometry shares its wrap width,
         // font and line breaker, including empty lines and soft continuations.

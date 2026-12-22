@@ -9,6 +9,7 @@ use modalkit::{
     prelude::*,
 };
 use rune::{Caret, TextEdit};
+use modalkit::editing::context::Resolve;
 use std::{cell::RefCell, ops::Range};
 #[path="vim_transform.rs"] mod transform;
 
@@ -21,6 +22,8 @@ struct SearchPaint {
 }
 
 pub struct Editor {
+    visual_head: Option<usize>,
+    operator_pending: bool,
     keys: VimMachine<TerminalKey>,
     buffer: EditBuffer<EmptyInfo>,
     group: CursorGroupId,
@@ -133,7 +136,7 @@ impl Editor {
         let mut buffer = EditBuffer::from_str(String::new(), &format!("{}\n", edit.text));
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
-        Self { keys: default_vim_keys(), buffer, group, store: Store::default(),
+        Self { visual_head: None, operator_pending: false, keys: default_vim_keys(), buffer, group, store: Store::default(),
             exported: (edit.text.clone(), edit.carets()), command: None, status: None,
             search_history: vec![], ex_history: vec![], search_visible: true,
             search_paint: RefCell::new(SearchPaint::default()) }
@@ -198,7 +201,17 @@ impl Editor {
         }
     }
     pub fn mode(&self) -> VimMode { self.keys.mode() }
+    /// Visual line/block selection endpoints in TextEdit are half-open and can
+    /// differ from the engine's moving cursor by an entire line.
+    pub fn cursor_byte(&self, edit: &TextEdit) -> usize {
+        if let Some(head)=self.visual_head
+            && self.exported.1.first() == edit.carets().first() && self.exported.0 == edit.text {
+            return head;
+        }
+        edit.focus
+    }
     pub fn label(&self) -> &'static str {
+        if self.operator_pending {return "OPERATOR";}
         if let Some(mode) = self.keys.show_mode() {
             if mode.starts_with("-- REPLACE --") { return "REPLACE"; }
             if mode.starts_with("-- VISUAL BLOCK --") { return "VISUAL BLOCK"; }
@@ -456,11 +469,19 @@ impl Editor {
             }
         }
         if remaining == 0 { self.keys = default_vim_keys(); self.status = Some("Vim repeat limit reached; returned to Normal without executing application commands.".into()); }
+        // Operator-pending is a fallthrough in modalkit, so mode() stays
+        // Normal. Read a snapshot: keys.context() would consume the operator.
+        self.operator_pending = self.mode()==VimMode::Normal && {
+            let context=modalkit::editing::context::EditContext::from(self.keys.state().clone());
+            !matches!(context.resolve(&Specifier::<EditAction>::Contextual),EditAction::Motion)
+        };
         let text = self.text();
         if edit.text != text { edit.replace_text_recorded(text); }
         let head = self.buffer.get_leader(self.group);
         let focus = byte(&edit.text, &head);
+        self.visual_head=None;
         if let Some((start, end, shape)) = self.buffer.get_leader_selection(self.group) {
+            self.visual_head=Some(focus);
             // modalkit exposes the current selection but leaves the conventional
             // Visual marks to its host. Store them in its adjusted cursor store,
             // never as untracked native byte offsets or cross-draft state.

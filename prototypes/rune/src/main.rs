@@ -305,6 +305,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= inline_audio::poll(s, tx);
     changed |= local_preview::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);
+    changed |= editor_presentation::poll(s,now,tx);
     changed |= project_create::poll(s, tx);
     changed |= draft_store::poll(s, now, tx);
     changed |= attachments::poll_preview(s,tx);
