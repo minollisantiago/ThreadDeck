@@ -1,4 +1,5 @@
 use crate::{State, appearance::Theme, load_older, show_live};
+#[path="conversation_loading.rs"] pub(crate) mod loading;
 use rune::{Curve, Cx, Easing, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
@@ -82,7 +83,9 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     }
     let messages = s.shown_messages();
     let small=crate::responsive::small(s);
-    let mut document = col().key("message-rows").w_full().max_w(848.0).px(if small{20.0}else{24.0}).py(if small{26.0}else{32.0});
+    let loading=loading::visible(s);
+    let mut document = col().key("message-rows").w_full().max_w(848.0);
+    document=if loading {document.padding(24.0).items_center()} else {document.px(if small{20.0}else{24.0}).py(if small{26.0}else{32.0})};
     if !messages.is_empty() {
         document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref().or(s.unread.target.as_deref()))
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
@@ -90,12 +93,17 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
         if crate::conversation_empty::visible(s){document=document.grow(1.0).min_h(384.0).justify_center();}
         document = document.child(conversation_state(s,reduced_motion));
     }
-    let viewport = col().key(s.viewport_key()).w_full().grow(1.0).min_h(0.0).items_center().scroll(ScrollSpec::stick_bottom())
+    // A tall placeholder starts at the top. Its scroll position must never
+    // become a reading anchor or make the first real page appear scrolled up.
+    let viewport = col().w_full().grow(1.0).min_h(0.0).items_center();
+    let viewport = if loading {viewport.key(format!("loading-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
+        else {viewport.key(s.viewport_key()).scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap_if(40.0, |s: &mut State, away| {
             if away && !s.away { crate::unread::leaving_tail(s); }
             let changed = s.away != away; s.away = away;
             if !away { s.changed_while_away = false; } changed
-        }).child(document).child(crate::compose_ui::outgoing(s));
+        })};
+    let viewport=viewport.child(document).child(crate::compose_ui::outgoing(s));
     let mut transcript = col().key("transcript-host").w_full().grow(1.0).min_h(0.0).child(viewport);
     if s.away {
         transcript = transcript.child(crate::composer_chrome::latest(s));
@@ -159,16 +167,7 @@ fn conversation_state(s: &State,reduced:bool) -> El {
     if crate::conversation_empty::visible(s) { return crate::conversation_empty::view(s,reduced); }
     if s.project_draft.is_some() { return el(); }
     let t = s.preferences.theme();
-    if s.thread.is_some() && s.cursor.is_empty() && s.busy {
-        let mut loading = col().key("conversation-loading").role("status").label("Loading conversation").w_full().gap(24.0);
-        for width in [0.9, 0.65, 0.8] {
-            loading = loading.child(row().w_full().gap(16.0)
-                .child(el().size(32.0, 32.0).radius(9.0).fill(t.row).a11y_hidden())
-                .child(col().grow(1.0).gap(14.0).child(el().w(120.0).h(12.0).radius(4.0).fill(t.row))
-                    .child(el().w_full().max_w(width * 400.0).h(12.0).radius(4.0).fill(t.row)).child(el().w_full().max_w(220.0).h(12.0).radius(4.0).fill(t.row)).a11y_hidden()));
-        }
-        return loading;
-    }
+    if loading::visible(s) {return loading::view(s,reduced);}
     let (title, detail) = if s.thread.is_none() { ("Loading thread…", "Waiting for the session inventory.") }
         else if s.history_error.is_some() { ("Conversation unavailable", "Reconnect to load published history. Your draft is preserved.") }
         else { ("No published messages yet", "Send a prompt below to start this conversation.") };

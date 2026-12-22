@@ -228,7 +228,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path.path == '/api/snapshot':
             with lock:
                 state['snapshots'] += 1
-                at = state['snapshots']
+                # Keep Catch Up prefetch out of first-page timing checks.
+                at = 0 if state['mode'].startswith('history-') else state['snapshots']
             if state['mode'].startswith(('project-create', 'schedules', 'proposals', 'calendar')):
                 self.respond({'health': 'connected', 'lastSuccessAt': 1 if state['mode'] in ('proposals-stale', 'proposals-launch-stale', 'proposals-resolve-stale') and state.get('proposal_reads') else int(time.time() * 1000), 'projects': [
                     {'id': PROJECT, 'name': 'Fixture', 'sessions': [{'id': 'ses_fixture', 'title': 'Native composer fixture', 'threadId': A, 'status': 'idle'}]},
@@ -399,6 +400,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.respond({'error': 'Synthetic review preview outage'}, 503)
                     return
                 self.respond({'messages': transcript_messages()[:3], 'before': None, 'cursor': 'fixture', 'stale': state['mode'] == 'catch-up-stale'})
+                return
+            if state['mode'] == 'history-loading':
+                time.sleep(1.7)
+                try:
+                    self.respond({'messages': [message(i) for i in range(50, 100)], 'before': None, 'cursor': 'fixture', 'stale': False})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # The loading snapshot ends before the response.
                 return
             if state['mode'] == 'history-error':
                 self.respond({'error': 'Synthetic history outage'}, 503)
@@ -751,7 +759,7 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
-            if name.startswith(('conversation-empty-', 'html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
+            if name.startswith(('conversation-empty-', 'conversation-loading-', 'html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
                 for source in ('tree.json', 'screen.png', 'stderr.log'):
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
@@ -891,6 +899,21 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--conversation-loading' in sys.argv:
+                for size in ('1440x1100', '430x760'):
+                    reset('history-loading')
+                    nodes, _ = capture(f'conversation-loading-{size}', [tap(.6, 'thread-0')], 1.5, extra_args=('--size', size))
+                    keys = {n.get('key') for n in nodes}
+                    assert {'conversation-loading', 'loading-code', 'loading-image', 'loading-file'} <= keys
+                    assert not keys.intersection({'conversation-empty', 'jump-latest', 'history-stale-banner'})
+                    assert not any('reconnect before sending' in n.get('text', '') for n in nodes)
+                reset('history-loading')
+                nodes, _ = capture('conversation-loading-ready', [tap(.6, 'thread-0')], 3.5)
+                assert any('Fixture message 99' in n.get('text', '') for n in nodes)
+                assert not any(n.get('key') in ('conversation-loading', 'jump-latest') for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: desktop and narrow loading placeholders give way to the latest published message.')
                 return
             if '--review-tabs' in sys.argv:
                 reset('catch-up')

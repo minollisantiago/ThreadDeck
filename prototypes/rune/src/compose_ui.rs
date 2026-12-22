@@ -271,6 +271,7 @@ pub fn view(s: &State) -> El {
     if let Some(error) = &s.upload_refs.error { panel = panel.child(text(error).key("upload-protection-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
         else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
+        else if crate::ui::loading::visible(s) && s.history_error.is_none() { String::new() }
         else if s.composer_stale() { "Backend data unavailable or stale · reconnect before sending".into() }
         else if let Some(problem) = audio_problem { problem }
         else if blocked { "Delivery/upload pending · do not resend".into() }

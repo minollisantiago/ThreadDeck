@@ -5,16 +5,8 @@ use rune::{Anim,Icon,Side,TextStyle,ScrollSpec};
 
 pub(super) fn skeleton(s: &State, name: &str, key: &str) -> El {
     let t = s.preferences.theme();
-    let (base, highlight) = match s.preferences.mode {
-        appearance::Mode::Dark => (t.row, appearance::mix(t.subtle, t.surface, 0.20)),
-        appearance::Mode::Light => (appearance::mix(t.subtle, t.ground, 0.40), appearance::mix(t.subtle, t.ground, 0.28)),
-    };
-    let animate = s.window_visible && !s.transcript_reduced_motion.get();
-    let shader = rune::ElementShader::new(include_str!("loading/image-preview.wgsl"))
-        .clock(animate).uniform_color(base).uniform_color(highlight).uniform_f32(if animate { 1.0 } else { 0.0 });
-    el().key(key).role("status").label(format!("Loading {name}"))
-        .absolute(0.0,0.0).w_full().h_full().radius(4.0).clip_rounded(4.0).center().fill(base)
-        .child(el().absolute(0.0,0.0).w_full().h_full().a11y_hidden().shader(shader))
+    crate::ui::loading::shape(s,s.transcript_reduced_motion.get(),4.0).key(key).role("status").label(format!("Loading {name}"))
+        .absolute(0.0,0.0).w_full().h_full().center()
         .child(icon("Image", 28.0, t.subtle))
 }
 
