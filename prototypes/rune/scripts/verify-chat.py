@@ -778,12 +778,18 @@ exit $p.ExitCode"""
             if name == 'history-stress':
                 command = command.replace("'--fps','20'", "'--fps','60'").replace('-Wait -PassThru;', '''-PassThru;
 $peak = 0
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$sample = 15
 while (!$p.WaitForExit(100)) {
     $p.Refresh()
     if (!$p.HasExited) { $peak = [Math]::Max([long]$peak, $p.PeakWorkingSet64) }
+    if (!$p.HasExited -and $timer.Elapsed.TotalSeconds -ge $sample) {
+        Write-Output "Working set at $sample s: $([Math]::Round($p.WorkingSet64 / 1MB, 1)) MiB"
+        $sample += 15
+    }
 }
 Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
-            result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45)
+            result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=45 + at)
             if name == 'history-stress':
                 print(result.stdout.strip(), (fixture / 'stderr.log').read_text(), sep='\n')
             if controller:
@@ -1011,14 +1017,19 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert not state['uploads'] and not state['submits']
                 print('PASS: returning to a 5,200-message conversation preserves the visible row and offset with older pages accessible.')
                 return
-            if '--history-stress' in sys.argv:
+            if '--history-stress' in sys.argv or '--history-soak' in sys.argv:
                 reset('history-stress')
-                events = [tap(.6, 'thread-0')] + [{'t': 2 + i * .15, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 650} for i in range(30)]
-                nodes, _ = capture('history-stress', events + [tap(7, 'jump-latest')], 10)
+                cycles = 12 if '--history-soak' in sys.argv else 1
+                events = [tap(.6, 'thread-0')]
+                for cycle in range(cycles):
+                    start = cycle * 10
+                    events += [{'t': start + 2 + i * .15, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 650} for i in range(30)]
+                    events.append(tap(start + 7, 'jump-latest'))
+                nodes, _ = capture('history-stress', events, cycles * 10)
                 rows = {n['key'] for n in nodes if n.get('key', '').isdigit() and 'rect' in n}
                 assert mid(3000) in rows and len(rows) < 100, len(rows)
                 assert not any(n.get('key') == 'jump-latest' for n in nodes)
-                assert state['changes'] >= 10 and not state['uploads'] and not state['submits']
+                assert state['changes'] >= cycles * 10 and not state['uploads'] and not state['submits']
                 print(f'PASS: 3,000 mixed rows and {state["changes"]-2} updates; {len(rows)} rows mounted at the tail.')
                 return
             if '--reading-only' in sys.argv:
