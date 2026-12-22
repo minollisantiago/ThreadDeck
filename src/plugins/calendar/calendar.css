@@ -41,10 +41,11 @@
 .calendar-hours { position: sticky; left: 0; height: 1248px; z-index: 2; background: var(--surface); }
 .calendar-hours span { display: block; height: 52px; font-size: 9px; color: var(--muted); text-align: center; padding-top: 5px; }
 .calendar-day-column { height: 1248px; position: relative; border-left: 1px solid var(--rule); background: repeating-linear-gradient(to bottom, transparent 0, transparent 51px, var(--rule) 51px, var(--rule) 52px); }
-.calendar-block { position: absolute; display: block; text-align: left; overflow: hidden; border: 0; border-radius: 9px; padding: 5px; color: #17171e; background: var(--project-color); font-size: 10px; z-index: 1; cursor: pointer; }
-.calendar-block[data-unlinked=true] { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--project-color) 65%, var(--row)) 0 7px, color-mix(in srgb, var(--project-color) 40%, var(--row)) 7px 14px); color: var(--text); }
-.calendar-block:hover { filter: brightness(1.08); z-index: 2; }
+.calendar-block { position: absolute; display: block; text-align: left; overflow: hidden; border: 0; border-radius: 9px; padding: 5px; color: var(--event-ink); background: var(--project-color); font-size: 10px; z-index: 1; cursor: pointer; }
+.calendar-block[data-unlinked=true] { background: repeating-linear-gradient(135deg, var(--project-color) 0 7px, color-mix(in srgb, var(--project-color) 65%, var(--event-stripe)) 7px 14px); }
+.calendar-block:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--event-ink) 40%, transparent); z-index: 2; }
 .calendar-block-content { display: flex; flex-direction: column; gap: 4px; width: 100%; visibility: hidden; overflow-wrap: anywhere; }
+.calendar-block .calendar-block-content > * { color: var(--event-ink); }
 .calendar-block[data-text-fits=true] .calendar-block-content { visibility: visible; }
 .calendar-block strong { line-height: 1.4; font-size: 11px; }
 .calendar-block span, .calendar-block small { font-size: 9px; }

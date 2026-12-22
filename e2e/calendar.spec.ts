@@ -4,13 +4,18 @@ import { currentWeek, type CalendarReport, type CalendarRequest } from '../share
 import type { Snapshot } from '../shared/model'
 import { reportData } from '../server/plugins/fixtures.test-support'
 
-async function fixture(page: Page, initiallyEnabled = false, dense = false, holdCollection = false, withEvidence = false) {
+async function fixture(page: Page, initiallyEnabled = false, dense = false, holdCollection = false, withEvidence = false, eventColor?: string) {
   let enabled = initiallyEnabled, report: CalendarReport | null = null, refreshing = false
   let heldReport: CalendarReport | null = null, failure: string | null = null
   const reports = new Map<string, CalendarReport>()
   const operations: string[] = [], chunks: string[] = []
   const calendarData = (request: CalendarRequest) => {
     const data = reportData(request)
+    if (eventColor) {
+      data.sessions[0].color = eventColor
+      data.blocks[0].duration = 180
+      data.blocks[0].end = data.blocks[0].start + 180 * 60_000
+    }
     if (dense) {
       data.sessions[0].title = 'A very long calendar event title that cannot fit inside a narrow event block and must be hidden completely'
       data.blocks[0].duration = 28
@@ -77,6 +82,21 @@ async function fixture(page: Page, initiallyEnabled = false, dense = false, hold
     }
     report = heldReport
   } }
+}
+for (const linked of [false, true]) for (const color of ['#9ccfbd', '#192353']) {
+  test(`Calendar event contrast for ${linked ? 'solid' : 'striped'} ${color}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    const { operations } = await fixture(page, true, false, false, linked, color)
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Calendar', exact: true }).click()
+    const block = page.locator('.calendar-block')
+    await expect(block.locator('small')).toBeVisible()
+    expect(operations.filter(op => op === 'refresh')).toHaveLength(1)
+    await block.hover()
+    for (const selector of ['strong', 'span', 'small']) {
+      await expect(block.locator(selector)).toHaveCSS('color', color === '#9ccfbd' ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)')
+    }
+  })
 }
 test('Calendar stays unloaded until enabled and opened; disabling removes its contribution', async ({ page }) => {
   const { operations, chunks } = await fixture(page)

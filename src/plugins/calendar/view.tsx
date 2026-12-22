@@ -13,6 +13,19 @@ import { EventHoverCard } from './event-hover-card'
 import { DiffStats, SessionChanges } from './diff-stats'
 import './calendar.css'
 
+// Choose the higher WCAG contrast against the actual project fill. Both
+// stripe tones move away from the ink, so neither can reduce that contrast.
+function eventColors(value: string) {
+  const color = /^#[0-9a-f]{6}$/i.test(value) ? value : '#88c1f2'
+  const linear = (start: number) => {
+    const c = parseInt(color.slice(start, start + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  const luminance = 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5)
+  const darkInk = (luminance + 0.05) ** 2 >= 0.0525
+  return { '--project-color': color, '--event-ink': darkInk ? '#000' : '#fff', '--event-stripe': darkInk ? '#fff' : '#000' }
+}
+
 const selectionKey = 'threaddeck:plugin:calendar:selection'
 const hours = (value: number) => `${Math.floor(Math.round(value * 60) / 60)}h ${Math.round(value * 60) % 60}m`
 const compact = (value: number) => new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
@@ -120,7 +133,7 @@ export default function CalendarView({ projects, open, timezone, sidebarHost }: 
     })}<div className="calendar-hours">{Array.from({ length: 24 }, (_, hour) => <span key={hour}>{String(hour).padStart(2, '0')}:00</span>)}</div>{data.dates.map((date, day) => <div className="calendar-day-column" key={date} aria-label={dateInZone(displayZone, date)}>{shown.filter(block => block.day === day).map((block, index) => {
       const session = sessions.get(block.session)
       if (!session) return null
-      return <EventHoverCard key={`${block.session}:${block.start}:${index}`} session={session} block={block} timezone={displayZone} disabled={Boolean(selected) || settingsOpen}><button className="calendar-block" data-unlinked={!session.commits.length} style={{ top: block.minute / 60 * 52, height: Math.max(28, block.duration) / 60 * 52, left: `calc(${block.lane / block.lanes * 100}% + 2px)`, width: `calc(${100 / block.lanes}% - 4px)`, '--project-color': session.color } as CSSProperties} aria-label={`${session.title}, ${clock.format(block.start)} to ${clock.format(block.end)}, ${session.project}`} onClick={() => setSelected(block)}><div className="calendar-block-content"><strong>{session.title}</strong><span>{clock.format(block.start)} · {session.project}</span>{block.duration > 90 && <small>{block.usage?.recorded ? `${compact(block.usage.total)} tokens` : 'Tokens unavailable'}</small>}</div></button></EventHoverCard>
+      return <EventHoverCard key={`${block.session}:${block.start}:${index}`} session={session} block={block} timezone={displayZone} disabled={Boolean(selected) || settingsOpen}><button className="calendar-block" data-unlinked={!session.commits.length} style={{ top: block.minute / 60 * 52, height: Math.max(28, block.duration) / 60 * 52, left: `calc(${block.lane / block.lanes * 100}% + 2px)`, width: `calc(${100 / block.lanes}% - 4px)`, ...eventColors(session.color) } as CSSProperties} aria-label={`${session.title}, ${clock.format(block.start)} to ${clock.format(block.end)}, ${session.project}`} onClick={() => setSelected(block)}><div className="calendar-block-content"><strong>{session.title}</strong><span>{clock.format(block.start)} · {session.project}</span>{block.duration > 90 && <small>{block.usage?.recorded ? `${compact(block.usage.total)} tokens` : 'Tokens unavailable'}</small>}</div></button></EventHoverCard>
     })}</div>)}</div></div>{shown.length === 0 && <p className="calendar-no-activity">No recorded activity in this selection. Check coverage before interpreting this as an empty period.</p>}</section></TooltipProvider>
       </div>}
     {!report && !showLoader && <div className="calendar-empty"><CalendarRange size={32} /><h2>No calendar report</h2><p>Refresh to collect activity for this range. Existing WeekTrace commands and scheduled reports remain unchanged.</p></div>}
