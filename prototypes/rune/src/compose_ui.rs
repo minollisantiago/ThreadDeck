@@ -241,7 +241,7 @@ pub fn view(s: &State) -> El {
                 panel = panel.child(text(status).key("vim-status").role("status").font(font(10.0)).color(t.warning).w_full().wrap());
             }
         }
-        tools = tools.child(el().key("toggle-vim").role("button").label(if s.preferences.vim_enabled() { "Vim on; turn Vim off" } else { "Vim off; turn Vim on" }).checked(s.preferences.vim_enabled()).focusable(true).min_h(34.0).px(8.0).radius(6.0).border(1.0,t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        tools = tools.child(el().key("toggle-vim").role("button").label(if s.preferences.vim_enabled() { "Vim on; turn Vim off" } else { "Vim off; turn Vim on" }).checked(s.preferences.vim_enabled()).focusable(true).min_h(34.0).px(8.0).center().radius(6.0).border(1.0,t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
             .child(text(if s.preferences.vim_enabled() { "Vim on" } else { "Vim off" }).font(font(11.0)).color(t.ink)).on_press(toggle_vim));
     }
     let working=crate::chat_header::working(s);
