@@ -1220,6 +1220,9 @@ exit $p.ExitCode"""
                 paint_opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'),
                     {'t': 1.0, 'type': 'type', 'text': 'café one\ncafé two', 'every': .08}, tap(2.8, 'toggle-composer')]
                 paint_search = modal_keys(3.2, ['/', 'c', 'a', 'f', '.', 'Enter'])
+                nodes, _ = capture('vim-search-preview', paint_opened + paint_search[:-1], 4.8)
+                assert any(n.get('key')=='vim-search-count' and n.get('text')=='2 matches' for n in nodes)
+                assert not state['submits']
                 for light in [False, True]:
                     reset()
                     events = paint_opened + paint_search

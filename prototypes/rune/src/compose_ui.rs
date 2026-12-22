@@ -145,6 +145,7 @@ pub fn view(s: &State) -> El {
         let (search_matches, search_limited) = if s.composer.expanded && s.preferences.vim_enabled() {
             s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).map_or((vec![], false), |(_, editor)| editor.search_matches(&draft.text.text))
         } else { (vec![], false) };
+        let match_count=search_matches.len();
         let editor_font=if s.composer.expanded{TextStyle::new(14.0,400.0).lh(26.6)}else{font(13.0)};
         let brackets = if s.composer.expanded && s.composer.focused {
             crate::editor_presentation::bracket_highlights(&draft.text)
@@ -174,12 +175,12 @@ pub fn view(s: &State) -> El {
         editor = editor.child(if s.composer.expanded { crate::editor_presentation::expanded(s,&draft.text,field) }
             else { auto_grow(field, 2, 7).key("composer-grow").min_h(69.0).max_h(180.0) });
         if search_limited {
-            editor = editor.child(text("Vim search painting is limited to 4096 matches and drafts up to 1 MiB; search navigation is unchanged.").key("vim-search-paint-limit").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
+            editor = editor.child(text("Vim search highlighting reached its scan limit; search navigation is unchanged.").key("vim-search-paint-limit").role("status").font(font(10.0)).color(t.subtle).w_full().wrap());
         }
         if s.composer.expanded && s.preferences.vim_enabled()
             && let Some(command) = s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).and_then(|(_, editor)| editor.command.as_ref()) {
             let label = match command.prompt.as_str() { "/" => "Vim forward search", "?" => "Vim backward search", _ => "Vim Ex command" };
-            editor = editor.child(row().key("vim-command-bar").w_full().px(19.0).gap(8.0).center_y().border(1.0, t.rule)
+            let mut bar = row().key("vim-command-bar").w_full().px(19.0).gap(8.0).center_y().border(1.0, t.rule)
                 .child(text(&command.prompt).font(font(13.0)).color(t.ink))
                 .child(text_input(&command.text, font(13.0)).key("vim-command-line").label(label)
                     .placeholder("Enter applies · Escape cancels · ↑/↓ history", t.subtle).help("Up/Down recalls local history matching this line's text; Down restores your unfinished line. Recall never executes or sends.").color(t.text).grow(1.0).min_w(0.0).min_h(36.0).focus_ring(1.0, 0.0, t.ink)
@@ -200,7 +201,12 @@ pub fn view(s: &State) -> El {
                         }
                         tx.focus(format!("composer-{thread}"), true);
                         true
-                    })));
+                    }));
+            if matches!(command.prompt.as_str(),"/"|"?") && !command.text.text.is_empty() && !command.text.is_composing() {
+                let title=format!("{match_count}{} {}",if search_limited {"+"} else {""},if match_count==1 {"match"}else{"matches"});
+                bar=bar.child(text(title).key("vim-search-count").role("status").font(font(11.0)).color(t.muted));
+            }
+            editor=editor.child(bar);
         }
         if !draft.files.is_empty() { editor = editor.child(crate::attachments::staged(s)); }
         if draft.files.iter().any(|file| file.audio_prompt) {

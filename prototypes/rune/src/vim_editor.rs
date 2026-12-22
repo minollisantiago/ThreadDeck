@@ -138,21 +138,27 @@ impl Editor {
             search_history: vec![], ex_history: vec![], search_visible: true,
             search_paint: RefCell::new(SearchPaint::default()) }
     }
-    /// Paint-only committed search matches, never selections or draft edits.
+    /// Preview a search without touching the engine's last search or caret.
     /// Cache by exact native text too, so paste/IME cannot leave stale byte ranges.
     pub fn search_matches(&self, text: &str) -> (Vec<Range<usize>>, bool) {
-        if !self.search_visible { return (vec![], false); }
-        let pattern = self.store.registers.get_last_search().to_string();
+        let preview = self.command.as_ref().filter(|cmd| cmd.kind == CommandType::Search
+            && !cmd.text.is_composing() && !cmd.text.text.is_empty());
+        if !self.search_visible && preview.is_none() { return (vec![], false); }
+        if preview.is_some_and(|cmd|cmd.text.text.len()>4096) { return (vec![],false); }
+        let pattern = preview.map_or_else(||self.store.registers.get_last_search().to_string(),|cmd|cmd.text.text.clone());
         if pattern.is_empty() { return (vec![], false); }
         if text.len() > 1024 * 1024 { return (vec![], true); }
         let mut paint = self.search_paint.borrow_mut();
         if paint.pattern != pattern || paint.text != text {
             let mut ranges = vec![];
             let mut limited = false;
-            if let Ok(regex) = regex::Regex::new(&pattern) {
+            if let Ok(regex) = regex::RegexBuilder::new(&pattern).size_limit(1024*1024).build() {
+                let mut budget=64*1024*1024usize;
                 for (index, hit) in regex.find_iter(text).take(4097).enumerate() {
                     if index == 4096 { limited = true; break; }
                     if !hit.is_empty() { ranges.push(hit.range()); }
+                    if let Some(left)=budget.checked_sub(text.len()-hit.end()){budget=left;}
+                    else {limited=true;break;}
                 }
             }
             *paint = SearchPaint { pattern, text: text.into(), ranges, limited };
@@ -668,6 +674,19 @@ impl Editor {
             run(&mut editor, &mut edit, command);
             assert!(editor.status.is_some(), "{command}"); assert_eq!((edit.text.clone(), edit.anchor, edit.focus), before, "{command}");
         }
+    }
+    #[test] fn live_search_cancel_restores_previous_matches_and_caret() {
+        let mut edit=TextEdit::new("red café red café");edit.set_caret(0);
+        let mut editor=Editor::new(&edit);
+        run(&mut editor,&mut edit,"/red\n");let old=edit.carets();
+        run(&mut editor,&mut edit,"?caf.");
+        assert_eq!(editor.search_matches(&edit.text).0,vec![4..9,14..19]);
+        run(&mut editor,&mut edit,"\x1b");
+        assert_eq!(editor.search_matches(&edit.text).0,vec![0..3,10..13]);
+        assert_eq!(old,edit.carets());
+        run(&mut editor,&mut edit,":noh\n/caf");
+        assert_eq!(editor.search_matches(&edit.text).0.len(),2);
+        run(&mut editor,&mut edit,"\x1b");assert!(editor.search_matches(&edit.text).0.is_empty());
     }
     #[test] fn local_ex_substitutions_and_filtered_edits_are_undoable() {
         let original = "foo FOO\nbar foo\nfoo café\n";
