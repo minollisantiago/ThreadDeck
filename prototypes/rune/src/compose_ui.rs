@@ -132,7 +132,9 @@ pub fn view(s: &State) -> El {
                     .child(el().px(4.0).py(2.0).radius(4.0).border(1.0,t.rule).child(text("Ctrl P · P").font(TextStyle::new(9.0,400.0).lh(13.5)).color(t.subtle))).on_press(toggle)));
     }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
-    panel = panel.child(crate::session_controls::connection(s));
+    if s.composer.expanded || crate::ui::recovery::error(s).is_none() {
+        panel = panel.child(crate::session_controls::connection(s));
+    }
     if let Some(status) = &s.controls.status { panel = panel.child(text(status.clone()).key("session-control-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     if let Some(problem) = problem {
         panel = panel.child(text(problem).key("draft-store-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap())

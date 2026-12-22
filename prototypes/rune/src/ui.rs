@@ -1,5 +1,6 @@
 use crate::{State, appearance::Theme, load_older, show_live};
 #[path="conversation_loading.rs"] pub(crate) mod loading;
+#[path="conversation_recovery.rs"] pub(crate) mod recovery;
 use rune::{Curve, Cx, Easing, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
@@ -75,7 +76,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
             .child(button(t, "cancel-find", "Clear", false, |s, _| s.navigation = Default::default())));
         if !s.navigation.status.is_empty() { header = header.child(text(s.navigation.status.clone()).key("find-status").role("status").font(font(10.0)).color(t.muted).w_full().wrap()); }
     }
-    if !s.replay_mode && s.thread.is_some() && (s.history_error.is_some() || (s.transcript_stale && !s.cursor.is_empty())) {
+    let failure = recovery::error(s);
+    if failure.is_none() && !s.replay_mode && s.thread.is_some() && (s.history_error.is_some() || (s.transcript_stale && !s.cursor.is_empty())) {
         header = header.child(row().key("history-stale-banner").w_full().gap(12.0).center_y().py(10.0)
             .child(text(s.history_error.as_deref().unwrap_or("Published history may be out of date.")).role("alert").font(font(11.0)).color(t.danger).grow(1.0).min_w(0.0).wrap())
             .child(button(t, "reconnect-history", "Reconnect", false, |s, _| { s.next_poll = 0.0; crate::request_history(s); crate::refresh(s); })));
@@ -83,12 +85,15 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     }
     let messages = s.shown_messages();
     let small=crate::responsive::small(s);
-    let loading=loading::visible(s);
+    let loading=loading::visible(s) && failure.is_none();
     let mut document = col().key("message-rows").w_full().max_w(848.0);
-    document=if loading {document.padding(24.0).items_center()} else {document.px(if small{20.0}else{24.0}).py(if small{26.0}else{32.0})};
+    document=if failure.is_some() {document.padding(24.0).grow(1.0)}
+        else if loading {document.padding(24.0).items_center()} else {document.px(if small{20.0}else{24.0}).py(if small{26.0}else{32.0})};
     if !messages.is_empty() {
         document = document.growth(GrowthSpec::default()).reveal_selected(true).virtual_selected_row(s.navigation.target.as_deref().or(s.unread.target.as_deref()))
             .virtual_rows(messages.len(), 220.0, |s: &State, i| s.shown_messages()[i].id.as_str().into(), message_row);
+    } else if let Some(detail) = failure {
+        document = document.child(recovery::view(s, detail));
     } else {
         if crate::conversation_empty::visible(s){document=document.grow(1.0).min_h(384.0).justify_center();}
         document = document.child(conversation_state(s,reduced_motion));
@@ -96,7 +101,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     // A tall placeholder starts at the top. Its scroll position must never
     // become a reading anchor or make the first real page appear scrolled up.
     let viewport = col().w_full().grow(1.0).min_h(0.0).items_center();
-    let viewport = if loading {viewport.key(format!("loading-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
+    let viewport = if failure.is_some() {viewport.key(format!("recovery-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
+        else if loading {viewport.key(format!("loading-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
         else {viewport.key(s.viewport_key()).scroll(ScrollSpec::stick_bottom())
         .on_scroll_tail_gap_if(40.0, |s: &mut State, away| {
             if away && !s.away { crate::unread::leaving_tail(s); }
@@ -169,7 +175,6 @@ fn conversation_state(s: &State,reduced:bool) -> El {
     let t = s.preferences.theme();
     if loading::visible(s) {return loading::view(s,reduced);}
     let (title, detail) = if s.thread.is_none() { ("Loading thread…", "Waiting for the session inventory.") }
-        else if s.history_error.is_some() { ("Conversation unavailable", "Reconnect to load published history. Your draft is preserved.") }
         else { ("No published messages yet", "Send a prompt below to start this conversation.") };
     col().key("conversation-empty").w_full().min_h(220.0).center().gap(12.0)
         .child(crate::shell::icon(s, "MessagesSquare", 28.0, t.subtle))

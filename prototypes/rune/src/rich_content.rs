@@ -107,7 +107,7 @@ pub fn parse(value: &Value, files: &[Attachment]) -> Content {
     let mut copy = Vec::new(); for node in &nodes { copy_node(node, &mut copy); }
     Content { nodes, markdown: copy.into_iter().filter(|s| !s.trim().is_empty()).collect::<Vec<_>>().join("\n\n"), from_published: true, operator }
 }
-fn external(s: &mut State, url: &str, tx: &mut Tx) {
+pub(crate) fn external(s: &mut State, url: &str, tx: &mut Tx) {
     if rich_text::safe_link(url).is_none() { return; }
     if let Err(error) = tx.open_url_then(url, |s: &mut State, result, _| { if let Err(error) = result { s.composer.error = Some(error.to_string()); } }) { s.composer.error = Some(error.to_string()); }
 }

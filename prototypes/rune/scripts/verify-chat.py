@@ -408,7 +408,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except (BrokenPipeError, ConnectionResetError):
                     pass  # The loading snapshot ends before the response.
                 return
-            if state['mode'] == 'history-error':
+            if state['mode'] == 'history-error' or (state['mode'] == 'history-retry' and len(state['histories']) == 1):
                 self.respond({'error': 'Synthetic history outage'}, 503)
                 return
             if state['mode'] == 'empty-history':
@@ -759,7 +759,7 @@ exit $p.ExitCode"""
             assert gpu['hardware'] and gpu['backend'] == 'Dx12', gpu
             if name in ('recording-attached', 'recording-upload-uncertain'):
                 shutil.copy2(fixture / 'screen.png', f'/tmp/opencode/rune-{name}.png')
-            if name.startswith(('conversation-empty-', 'conversation-loading-', 'html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
+            if name.startswith(('conversation-empty-', 'conversation-loading-', 'conversation-recovery-', 'html-', 'vim-search', 'vim-ex-', 'vim-block', 'vim-replace', 'vim-native-')):
                 for source in ('tree.json', 'screen.png', 'stderr.log'):
                     shutil.copy2(fixture / source, f'/tmp/opencode/{name}-{source}')
             return flatten(json.loads((fixture / 'tree.json').read_text())), state_root
@@ -899,6 +899,29 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == f'composer-{A}' and n.get('text') == draft for n in nodes)
                 assert not state['submits'] and not state['uploads']
                 print('PASS: 430/600/1080px document remains usable; modal sidebar protects the draft from Ctrl+Enter, Escape restores the pane, narrow expanded editor remains accessible; no sends/uploads.')
+                return
+            if '--conversation-recovery' in sys.argv:
+                for size, thread in [('1440x940', 'thread-0'), ('430x760', 'thread-1')]:
+                    reset('history-error')
+                    nodes, _ = capture(f'conversation-recovery-{size}', [tap(.6, thread)], 2, extra_args=('--size', size))
+                    keys = {n.get('key') for n in nodes}
+                    assert {'conversation-recovery', 'reconnect-history'} <= keys
+                    assert ('history-error-discord' in keys) == (thread == 'thread-0')
+                    assert not keys.intersection({'conversation-empty', 'conversation-loading', 'history-stale-banner'})
+                reset('history-retry')
+                edits = [tap(.6, 'thread-0'), tap(.95, f'composer-{A}'), typing(1.1, 'Keep this draft'),
+                         {'t': 1.6, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True}]
+                nodes, _ = capture('conversation-recovery-ready', edits + [tap(1.9, 'reconnect-history')], 3)
+                assert len(state['histories']) == 2 and any('Fixture message 99' in n.get('text', '') for n in nodes)
+                assert not any(n.get('key') in ('conversation-recovery', 'history-stale-banner', 'jump-latest') for n in nodes)
+                assert any(n.get('key') == f'composer-{A}' and n.get('text') == 'Keep this draft' for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                reset('stale-history')
+                nodes, _ = capture('conversation-recovery-stale', edits, 2.5)
+                assert any(n.get('key') == 'history-stale-banner' for n in nodes)
+                assert any('Fixture message 99' in n.get('text', '') for n in nodes)
+                assert not state['submits'] and not state['uploads']
+                print('PASS: recovery offers valid Discord links only; reconnect restores history and preserves drafts without resending; stale messages stay readable.')
                 return
             if '--conversation-loading' in sys.argv:
                 for size in ('1440x1100', '430x760'):
@@ -2850,7 +2873,7 @@ exit $p.ExitCode"""
 
             reset('history-error')
             nodes, _ = capture('history-error', [tap(.6, 'thread-0')], 2)
-            assert any(n.get('text') == 'Conversation unavailable' for n in nodes)
+            assert any(n.get('text') == 'Can’t connect to this conversation' for n in nodes)
             assert any(n.get('key') == 'reconnect-history' and 'rect' in n for n in nodes)
             print('PASS: failed history offers an explicit reconnect action and preserves the composer.')
 
