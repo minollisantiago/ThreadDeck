@@ -3,6 +3,7 @@
 use crate::{State,appearance};
 use rune::{El,Span,TextEdit,TextStyle,TextHighlight,ScrollSpec,col,el,row,text};
 use std::{borrow::Cow,rc::Rc};
+#[path="editor_folds.rs"] mod folds;
 
 pub struct Layout{pub wrap_width:f32,pub height:f32}
 
@@ -110,18 +111,23 @@ pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
     let digits=(prepared.lines.len().max(1).ilog10()+1)as usize;
     let gutter_width=rune::text::measure(&"8".repeat(digits.max(2)),&[],style,None).0+12.0;
     let active=edit.anchor==edit.focus;
+    let numbers=folds::numbers(edit,&prepared.numbers);
     let mut gutter=col().key("editor-line-gutter").w(gutter_width).min_w(gutter_width).py(20.0).pr(6.0).min_h(s.composer.editor_layout.height).a11y_hidden()
-        .child(text(&prepared.numbers).key("editor-line-numbers").font(style).color(t.subtle).align(rune::Align::End).w_full().unselectable());
+        .child(text(numbers.as_ref()).key("editor-line-numbers").font(style).color(t.subtle).align(rune::Align::End).w_full().unselectable());
     if active{if let Some(line)=line{gutter=gutter.child(el().key("editor-gutter-active").absolute(0.0,20.0+line.y).w_full().h(line.height).fill(t.row.alpha(0.35)).a11y_hidden());}}
     let mut spans=prepared.spans.clone();
     for span in &mut spans{if span.underline.is_some(){span.underline=Some(t.text);}}
     let field=field.px(4.0).py(20.0).grow(1.0).min_w(0.0).min_h(s.composer.editor_layout.height).reveal_caret_on_focus(true).spans(spans).strikes(prepared.strikes.clone()).caret_color(t.accent).selection_color(t.accent.alpha(0.18))
         .on_layout_tx(|s:&mut State,[_,_,w,_],tx|{let width=(w-8.0).max(1.0);if (s.composer.editor_layout.wrap_width-width).abs()>0.1{s.composer.editor_layout.wrap_width=width;tx.request_poll();}});
-    let mut content=row().key("expanded-editor-content").w_full().px(12.0).items_start().child(gutter).child(field);
+    let controls=folds::controls(s,edit,&prepared);
+    let fold_width=if controls.is_some(){18.0}else{0.0};
+    let mut content=row().key("expanded-editor-content").w_full().px(12.0).items_start().child(gutter);
+    if let Some(controls)=controls {content=content.child(controls);}
+    content=content.child(field);
     if active{if let Some(line)=line{
         // Insert behind the editable text. Source geometry shares its wrap width,
         // font and line breaker, including empty lines and soft continuations.
-        content=el().w_full().child(el().key("editor-active-line").absolute(12.0+gutter_width,20.0+line.y).w(s.composer.editor_layout.wrap_width+8.0).h(line.height).fill(t.row.alpha(0.35)).a11y_hidden()).child(content);
+        content=el().w_full().child(el().key("editor-active-line").absolute(12.0+gutter_width+fold_width,20.0+line.y).w(s.composer.editor_layout.wrap_width+8.0).h(line.height).fill(t.row.alpha(0.35)).a11y_hidden()).child(content);
     }}
     col().key("composer-grow").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default())
         .on_layout_tx(|s:&mut State,[_,_,_,h],tx|{if(s.composer.editor_layout.height-h).abs()>0.1{s.composer.editor_layout.height=h.max(0.0);tx.request_poll();}}).child(content)

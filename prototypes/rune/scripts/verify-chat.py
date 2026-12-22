@@ -918,6 +918,11 @@ exit $p.ExitCode"""
                 markdown = '# Heading café\n\n**Bold words** and *italic* with [a link](https://example.com).\n~~Old text~~ and `**literal**`.\n\n' + '**Wrapped bold text café. ' + 'A longer sentence for wrapping. ' * 10 + '**\nFinal line\n'
                 fast_type = {**typing(1, markdown), 'every': .0001}
                 rich_events = [tap(.6, f'review-open-{A}'), tap(.9, f'composer-{A}'), fast_type, tap(1.8, 'toggle-composer')]
+                folded = rich_events + [tap(2.4, 'editor-fold-1')]
+                nodes, profile = capture('editor-fold', folded, 3.4, extra_args=('--size', '1080x760'))
+                assert any(n.get('key')=='editor-line-numbers' and n.get('text','').split()==['1',str(markdown.count('\n')+1)] for n in nodes), [n.get('text') for n in nodes if n.get('key')=='editor-line-numbers']
+                assert json.loads((profile / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']['text'] == markdown
+                assert not state['submits']
                 nodes, _ = capture('editor-markdown', rich_events, 3, extra_args=('--size', '1080x760'))
                 field = next(n for n in nodes if n.get('key') == f'composer-{A}' and 'rect' in n)
                 assert field['text'] == markdown

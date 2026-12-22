@@ -116,6 +116,9 @@ impl Composer {
         file.write_all(&serde_json::to_vec(item).map_err(|e| e.to_string())?).and_then(|_| file.sync_all()).map_err(|e| e.to_string())
     }
     pub fn poll(&mut self, port: u16, now: f64, demo: bool, audio_capable: bool, tx: &mut Tx) -> bool {
+        if !self.expanded {
+            for draft in self.drafts.values_mut().filter(|d|d.text.has_replacements()) {draft.text.clear_replacements();}
+        }
         let mut changed = false;
         if let Some((thread, results)) = self.uploads.take() {
             self.uploading = false;

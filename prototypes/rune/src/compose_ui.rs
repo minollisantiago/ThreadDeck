@@ -6,6 +6,9 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if s.draft_key().is_none() || s.demo || s.replay_mode { return; }
     s.composer.editor_prefix = None;
     s.composer.expanded = !s.composer.expanded;
+    if !s.composer.expanded && let Some(key)=s.draft_key().cloned() && let Some(draft)=s.composer.drafts.get_mut(&key) {
+        draft.text.clear_replacements();
+    }
     s.composer.vim_editor = None;
     if s.composer.expanded {
         s.composer.editor_away = s.away; let generation = s.generation;
@@ -160,6 +163,9 @@ pub fn view(s: &State) -> El {
             .on_edit(move |s: &mut State| &mut s.composer.drafts.entry(draft_thread.clone()).or_default().text)
              .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx| {
                 if s.draft_key().and_then(|key| s.composer.drafts.get(key)).is_some_and(|draft| draft.text.is_composing()) { return false; }
+                // Reveal hidden model bytes before modal navigation or destructive editing.
+                if let Some(key)=s.draft_key().cloned() && let Some(d)=s.composer.drafts.get_mut(&key)
+                    && d.text.has_replacements() { d.text.clear_replacements(); }
                  if input_key(s, event, tx) { return true; }
                  if s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) {
                      tx.focus("vim-command-line", true); return true;
