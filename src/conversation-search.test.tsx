@@ -32,7 +32,7 @@ it.each(['fuzzy', 'known', 'history', 'unavailable'])('handles %s results withou
   const known: Session = { id: 'current-id', title: 'Current session', projectId: 'project', threadId: '1561737719133114458', guildId: null, updatedAt: 1, status: 'idle', agentCount: 0 }
   const snapshot: Snapshot = { projects: [{ id: 'project', name: mode === 'unavailable' ? 'Other project' : 'Project', directory: '/project', sessions: mode === 'known' || mode === 'fuzzy' ? [known] : [] }], health: 'connected', checkedAt: 1, lastSuccessAt: 1, attentionAvailable: true, inventoryLimited: false, message: null }
   render(<ChatWorkspace snapshot={snapshot}>Manager</ChatWorkspace>)
-  fireEvent.click(screen.getByRole('button', { name: /Find a thread/ }))
+  fireEvent.click(screen.getByRole('button', { name: /Find a conversation/ }))
   if (mode === 'fuzzy') {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'crs' } })
     fireEvent.click(screen.getByRole('button', { name: /Current session/ }))

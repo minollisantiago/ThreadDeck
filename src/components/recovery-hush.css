@@ -1,0 +1,5 @@
+.recovery-hush { display: block; width: min(320px, 100%); margin: 0 auto 12px; }
+.recovery-hush img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.conversation-search-results .recovery-hush, .chat-finder-results .recovery-hush { margin-top: 12px; width: min(100%, 320px, 32dvh); }
+.conversation-search-results .recovery-hush + p, .chat-finder-results .recovery-hush + p { text-align: center; }
+@media (max-height: 720px) { .recovery-hush { max-width: 160px; } }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Pause, Play } from 'lucide-react'
+import { RecoveryHush } from '../components/recovery-hush'
 import './conversation-empty.css'
 
 const suggestions = ['Explain the architecture', 'Review uncommitted changes', 'Find missing tests']
@@ -35,14 +36,19 @@ function LoomFrame({ label, children }: { label: string; children: ReactNode }) 
 }
 
 export function WorkspaceEmpty({ missing, find, create, connect }: { missing: boolean; find: () => void; create: () => void; connect: () => void }) {
-  return <LoomFrame label="Conversation actions">
+  const actions = <>
     {missing && <p role="status">Your last thread is unavailable.</p>}
     <div className="chat-empty-prompts chat-empty-actions">
       <button type="button" onClick={find} aria-keyshortcuts="Control+K Meta+K">Find a conversation <kbd aria-hidden="true">Ctrl K</kbd></button>
       <button type="button" onClick={create} aria-keyshortcuts="Control+N Meta+N">New conversation <kbd aria-hidden="true">Ctrl N</kbd></button>
       <button type="button" onClick={connect} aria-keyshortcuts="Control+J Meta+J">Connect a project <kbd aria-hidden="true">Ctrl J</kbd></button>
     </div>
-  </LoomFrame>
+  </>
+  if (missing) return <section className="chat-empty chat-missing" aria-label="Conversation actions">
+    <div className="chat-empty-copy">{actions}</div>
+    <RecoveryHush scene="lost-thread" />
+  </section>
+  return <LoomFrame label="Conversation actions">{actions}</LoomFrame>
 }
 
 export function ConversationEmpty({ projectName, disabled, hasDraft, choose }: { projectName: string; disabled: boolean; hasDraft: boolean; choose: (text: string) => void }) {

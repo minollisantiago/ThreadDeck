@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Search, X } from 'lucide-react'
 import { discordLinks } from '../../shared/model'
 import { Kbd } from './ui/kbd'
+import { RecoveryHush } from './recovery-hush'
 import { searchResponseSchema, type SearchHit, type SearchResponse } from '../../shared/search'
 
 function Highlight({ text, query }: { text: string; query: string }) {
@@ -87,7 +88,11 @@ export function ConversationSearch({ close, onSelect, titleSearch }: { close: ()
           {selected === index && hit.excerpt && <div className="conversation-search-message"><p className="conversation-search-message-label">From the conversation</p><p className="conversation-search-excerpt"><Highlight text={hit.excerpt} query={resultQuery} /></p></div>}
         </article>
       })}
-      {!loading && !error && !hits.length && <p className="conversation-search-status">{data?.indexing ? 'Building your history index. Results appear as conversations are indexed.' : 'No matching conversations. Try different words or a shorter phrase.'}</p>}
+      {!loading && !hits.length && (error || data?.error ? <RecoveryHush scene="lost-signal" /> : data?.indexing ?
+        <p className="conversation-search-status">Building your history index. Results appear as conversations are indexed.</p> : <>
+          <RecoveryHush scene="lost-thread" />
+          <p className="conversation-search-status">No matching conversations. Try different words or a shorter phrase.</p>
+        </>)}
     </div>
     <div className="conversation-search-footer chat-finder-keybindings"><span><Kbd>↑ ↓</Kbd> navigate</span><span><Kbd>Enter</Kbd> open{onSelect ? '' : ' Discord'}</span><span><Kbd>Esc</Kbd> exit</span><span className="chat-finder-scope">All history</span></div>
   </dialog>

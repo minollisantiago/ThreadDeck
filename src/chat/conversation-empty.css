@@ -7,6 +7,12 @@
 @media (min-width: 761px) { .chat-workspace .chat-manager-new { display: none; } }
 .chat-empty { position: relative; isolation: isolate; width: 100%; min-height: 320px; display: flex; align-items: center; padding: 32px 0; }
 .chat-empty-copy { position: relative; z-index: 1; width: 48%; min-width: 0; }
+.chat-missing .recovery-hush { width: min(320px, 48%); margin: auto; }
+@container (max-width: 550px) {
+  .chat-missing { flex-direction: column-reverse; gap: 16px; }
+  .chat-missing .chat-empty-copy { width: 100%; }
+  .chat-missing .recovery-hush { width: 160px; }
+}
 .chat-empty-copy > p { margin: 0 0 25px; font-size: 12px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
 .chat-empty-prompts { display: flex; flex-direction: column; gap: 10px; }
 .chat-empty-label { color: var(--subtle); font-size: 11px; margin-bottom: 3px; }

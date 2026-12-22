@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Newspaper, Plus, Search, X } from 'lucide-react'
 import { BrandLogo } from '../components/brand-logo'
+import { RecoveryHush } from '../components/recovery-hush'
 import { WorkspaceEmpty } from './conversation-empty'
 import type { Project, Session, Snapshot } from '../../shared/model'
 import { useSnapshotVerified } from '../hooks/use-snapshot-verified'
@@ -56,7 +57,10 @@ export function SessionFinder({ sessions, projects, select, create, close, histo
     <header><Search size={18} /><input ref={input} aria-label={newThread ? 'Find a project' : 'Find a session'} placeholder={newThread ? 'Find a project…' : 'Find a conversation…'} value={query} onChange={e => { setQuery(e.target.value); setIndex(0) }} onKeyDown={e => { if (e.nativeEvent.isComposing) return; if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => Math.max(0, Math.min(count - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))) } if (e.key === 'Enter') { e.preventDefault(); if (newThread) { if (projectHits[index]) create(projectHits[index].project) } else if (hits[index]) select(hits[index].session) } }} /><button aria-label="Close session finder" onClick={close}><X size={18} /></button></header>
     {newThread && currentProject && <button className="chat-new-thread" aria-keyshortcuts="Control+Shift+N Meta+Shift+N" onClick={() => create(currentProject)}><Plus size={14} /><span>New session in {currentProject.name}</span><KbdGroup><Kbd>Ctrl / ⌘</Kbd>+<Kbd>Shift</Kbd>+<Kbd>N</Kbd></KbdGroup></button>}
     {!newThread && <button className="chat-new-thread" aria-keyshortcuts="Control+K Meta+K" onClick={history}><Search size={14} /><span>Search conversation history…</span><KbdGroup><Kbd>Ctrl / ⌘</Kbd>+<Kbd>K</Kbd></KbdGroup></button>}
-    <div ref={results} className="chat-finder-results">{newThread ? projectHits.map(({ project }, i) => <button key={project.id} className={index === i ? 'selected' : ''} onMouseMove={() => setIndex(i)} onClick={() => create(project)}><strong>{project.name}</strong><small>Create an OpenCode session and Discord thread</small></button>) : hits.map(({ session }, i) => <button key={session.id} className={index === i ? 'selected' : ''} onClick={() => select(session)} onMouseMove={() => setIndex(i)}><strong>{session.title}</strong><small>{projects.find(p => p.id === session.projectId)?.name} · {session.status}</small></button>)}{!count && <p className="chat-muted">{newThread ? 'No matching projects.' : 'No matching sessions.'}</p>}</div>
+    <div ref={results} className="chat-finder-results">{newThread ? projectHits.map(({ project }, i) => <button key={project.id} className={index === i ? 'selected' : ''} onMouseMove={() => setIndex(i)} onClick={() => create(project)}><strong>{project.name}</strong><small>Create an OpenCode session and Discord thread</small></button>) : hits.map(({ session }, i) => <button key={session.id} className={index === i ? 'selected' : ''} onClick={() => select(session)} onMouseMove={() => setIndex(i)}><strong>{session.title}</strong><small>{projects.find(p => p.id === session.projectId)?.name} · {session.status}</small></button>)}
+      {!count && !newThread && <RecoveryHush scene="lost-thread" />}
+      {!count && <p className="chat-muted">{newThread ? 'No matching projects.' : 'No matching sessions.'}</p>}
+    </div>
     <footer className="chat-finder-keybindings"><span><Kbd>↑ ↓</Kbd> navigate</span><span><Kbd>Enter</Kbd> {newThread ? 'create' : 'open'}</span><span><Kbd>Esc</Kbd> exit</span></footer>
   </dialog>
 }
@@ -272,7 +276,9 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {summaryVisible && <CatchUpPane entries={catchUp.entries} open={open} connected={snapshot?.health === 'connected'} cache={summaryCache} />}
     {!documentSection && selected && <Suspense fallback={<main className="chat-pane"><div className="chat-transcript"><ConversationSkeleton /></div></main>}><ConversationPane key={selected.session?.id || `new:${selected.project.id}`} target={selected} focusRequest={focusRequest} mobileSidebar={!detached && narrow} sidebarOpen={sidebarOpen} sidebar={toggleSidebar} created={(session, project) => { if (!detached) rememberSession(session); setTarget({ session, project }); setFocusRequest(value => value + 1) }} markRead={markRead} /></Suspense>}
     </div>}
-    {!hasPane && detached && <main className="chat-pane chat-empty-workspace detached-thread-empty"><div><BrandLogo size={36} aria-hidden="true" /><h2>{missingSession ? 'This thread is unavailable' : 'Loading thread…'}</h2><p>{missingSession ? 'It isn’t in the available sessions. Choose another thread or start a new one.' : 'Waiting for the dashboard connection and session inventory.'}</p><button onClick={find}>Find a thread <kbd>Ctrl K</kbd></button></div></main>}
+    {!hasPane && detached && <main className="chat-pane chat-empty-workspace detached-thread-empty"><div>
+      {missingSession ? <RecoveryHush scene="lost-thread" /> : <BrandLogo size={36} aria-hidden="true" />}
+      <h2>{missingSession ? 'This thread is unavailable' : 'Loading thread…'}</h2><p>{missingSession ? 'It isn’t in the available sessions. Choose another thread or start a new one.' : 'Waiting for the dashboard connection and session inventory.'}</p><button onClick={find}>Find a thread <kbd>Ctrl K</kbd></button></div></main>}
     {!hasPane && !detached && <main className="chat-pane chat-workspace-start"><WorkspaceEmpty missing={missingSession} find={find} create={newSession} connect={discover} /></main>}
     {!detached && !hasPane && <button className="chat-manager-new" onClick={find}><Search size={15} />Find conversation <kbd>Ctrl K</kbd></button>}
     <ScheduleDialogs projects={projects} />

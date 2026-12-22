@@ -57,8 +57,9 @@ const server = createServer((request, response) => {
       if (!file.startsWith(path.join(root, 'dist') + path.sep)) { response.writeHead(404).end(); return }
       const content = await readFile(file)
       const type = file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : file.endsWith('.svg') ? 'image/svg+xml' : file.endsWith('.woff2') ? 'font/woff2' : file.endsWith('.txt') ? 'text/plain' : 'text/html'
-      response.setHeader('Content-Type', `${type}; charset=utf-8`)
-      response.setHeader('Cache-Control', filename === 'index.html' ? 'no-cache' : 'public, max-age=31536000, immutable')
+      const image = file.endsWith('.apng') ? 'image/apng' : file.endsWith('.png') ? 'image/png' : null
+      response.setHeader('Content-Type', image ?? `${type}; charset=utf-8`)
+      response.setHeader('Cache-Control', filename === 'index.html' || image ? 'no-cache' : 'public, max-age=31536000, immutable')
       response.end(content)
     } catch { response.writeHead(404).end('Not found') }
   })()
