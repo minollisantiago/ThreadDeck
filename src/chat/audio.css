@@ -45,8 +45,8 @@
 :root[data-appearance=light] .chat-aurora-ribbon { filter: brightness(.62); }
 .chat-composer-voice-shell { position: relative; display: flex; flex-direction: column; min-width: 0; }
 .expanded .chat-composer-voice-shell { flex: 1; min-height: 0; }
-.chat-hush-transcription { position: absolute; z-index: 3; right: 17px; top: -16px; display: flex; align-items: center; gap: 9px; height: 30px; max-width: calc(100% - 34px); padding: 0 10px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule)); border-radius: 9px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--text); font-size: 11px; white-space: nowrap; pointer-events: none; }
-.chat-hush-transcription picture { display: flex; flex-shrink: 0; }
-.chat-hush-transcription img { width: 48px; height: 26px; image-rendering: pixelated; }
-.chat-hush-transcription em { color: var(--accent-ink); font-style: normal; }
-@media (max-width: 660px) { .chat-hush-transcription { font-size: 10px; gap: 5px; } .chat-hush-transcription em { display: none; } }
+.chat-hush-status { position: absolute; z-index: 3; right: 17px; top: -16px; display: flex; align-items: center; gap: 9px; height: 30px; max-width: calc(100% - 34px); padding: 0 10px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--rule)); border-radius: 9px; background: color-mix(in srgb, var(--accent) 10%, var(--surface)); color: var(--text); font-size: 11px; white-space: nowrap; pointer-events: none; }
+.chat-hush-status picture { display: flex; flex-shrink: 0; }
+.chat-hush-status img { width: 48px; height: 26px; image-rendering: pixelated; }
+.chat-hush-status em { color: var(--accent-ink); font-style: normal; }
+@media (max-width: 660px) { .chat-hush-status { font-size: 10px; gap: 5px; } .chat-hush-status em, .chat-agent-prefix { display: none; } }
