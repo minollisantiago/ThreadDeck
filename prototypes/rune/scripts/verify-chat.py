@@ -1902,7 +1902,11 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert not state['submits']
                 for delivery in ('send', 'queue'):
                     reset('audio-prompt')
-                    nodes, _ = capture(f'audio-{delivery}', attach + [tap(2.4, f'{delivery}-message')], 5)
+                    # Idle threads have one Send button. Exercise explicit Queue
+                    # with the composer's Ctrl+Shift+Enter shortcut.
+                    submit = [tap(2.4, 'send-message')] if delivery == 'send' else [
+                        tap(2.2, f'composer-{A}'), {'t': 2.4, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True, 'shift': True}]
+                    nodes, _ = capture(f'audio-{delivery}', attach + submit, 5)
                     assert len(state['submits']) == 1 and state['submits'][0]['files'][0]['audioPrompt'] is True
                     assert state['submits'][0]['kind'] == 'prompt' and state['submits'][0]['delivery'] == delivery
                     assert state.get('audio_journal_verified')
