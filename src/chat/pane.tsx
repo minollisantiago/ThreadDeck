@@ -64,6 +64,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const [receipt, setReceipt] = useState<OperationReceipt | null>(null), [operationError, setOperationError] = useState('')
   const [aboveLatest, setAboveLatest] = useState(false)
   const transcript = useRef<HTMLDivElement>(null), following = useRef(true), initialized = useRef(false), savingPage = useRef(false)
+  const jumpOnSubmit = useRef(false)
   // Fingerprint once per transcript update, not on every scroll event.
   const checkpoint = useMemo(() => scrollCheckpoint(0, conversation.messages), [conversation.messages])
   const visibleCheckpoint = useRef(checkpoint)
@@ -205,7 +206,11 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
     try { localStorage.setItem(pendingKey, JSON.stringify(operation)) } catch { setOperationError('Cannot durably record delivery status. Enable local storage before sending.'); return }
     submissionLock.current = true; setPending(operation); setReceipt(null); setOperationError('')
     setOutgoing(previous => [...previous, { ...operation, state: 'accepted', messageIds: [] }])
-    if (!modelChange) { draft.save({ text: '', head: 0, anchor: 0, files: [], initialModel: undefined }); setExpanded(false) }
+    if (!modelChange) {
+      jumpOnSubmit.current = true
+      draft.save({ text: '', head: 0, anchor: 0, files: [], initialModel: undefined })
+      setExpanded(false)
+    }
     try {
       const nonce = await publicationNonce(id).catch(() => undefined)
       const correlated = { ...operation, nonce }
@@ -253,7 +258,13 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   useLayoutEffect(() => {
     const node = transcript.current
     if (!node || !info || bridgeError || conversation.loading || conversation.error) return
-    if (!initialized.current && conversation.messages.length) {
+    // Wait for the outgoing row and any expanded-editor restoration. Only the
+    // local submission should jump; later receipts must respect manual scrolling.
+    if (jumpOnSubmit.current) {
+      jumpOnSubmit.current = false
+      following.current = true
+      node.scrollTop = node.scrollHeight
+    } else if (!initialized.current && conversation.messages.length) {
       const saved = scrolls.get(key)
       // Discord streams both by editing a message and by appending continuations.
       // Re-enter at the whole response's start, not its newest chunk or the bottom.

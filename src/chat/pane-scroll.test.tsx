@@ -109,6 +109,24 @@ it('does not jump when new text arrives while already reading above the bottom',
   expect(app.node.scrollTop).toBe(300)
 })
 
+it.each(['Send now / interrupt', 'Queue'])('jumps on %s, follows the reply, then respects scrolling back up', async action => {
+  const app = await setup()
+  fireEvent.change(screen.getByLabelText('Write a prompt'), { target: { value: 'Follow up' } })
+  expect(app.node.scrollTop).toBe(300)
+  if (action === 'Queue') fireEvent.click(screen.getByLabelText('Expand composer'))
+  fireEvent.click(screen.getByRole('button', { name: action }))
+  const transcript = screen.getByLabelText('Conversation messages')
+  expect(transcript.scrollTop).toBe(3000)
+  expect(screen.queryByLabelText('Scroll to latest message')).toBeNull()
+
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(3600)
+  await act(async () => { state.messages = [...state.messages, message('3', 'Reply')]; app.update() })
+  expect(transcript.scrollTop).toBe(3600)
+  transcript.scrollTop = 400; fireEvent.scroll(transcript)
+  await act(async () => { state.messages = [...state.messages, message('4', 'Continuation')]; app.update() })
+  expect(transcript.scrollTop).toBe(400)
+})
+
 it('continues following live responses when already at the bottom', async () => {
   const app = await setup()
   app.node.scrollTop = 2400; fireEvent.scroll(app.node)
