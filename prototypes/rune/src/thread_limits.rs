@@ -16,7 +16,7 @@ impl Selection{
         }).collect();
         let mut all=HashSet::new();
         if s.preferences.filter==Filter::All{for project in &s.projects{
-            let mut rows:Vec<_>=project.sessions.iter().filter(|x|x.thread_id.is_some()).collect();
+            let mut rows:Vec<_>=project.sessions.iter().filter(|x|x.thread_id.is_some() && !crate::retention::hidden(s,x)).collect();
             rows.sort_by(|a,b|(pinned(b)||later(b)).cmp(&(pinned(a)||later(a))).then_with(||newest(a,b)));
             all.extend(rows.into_iter().take(ALL).filter_map(|x|x.thread_id.clone()));
         }}
@@ -26,6 +26,7 @@ impl Selection{
         x.thread_id.as_ref().is_some_and(|id|!crate::later::contains(s,id)&&(!s.chat_header.connected()||x.agent_count>0||x.status!="idle"||crate::shell::unread(s,x)||s.thread.as_ref()==Some(id)||self.active_pins.contains(id)))
     }
     pub fn visible(&self,s:&State,x:&Session)->bool{
+        if crate::retention::hidden(s,x) { return false; }
         let Some(id)=&x.thread_id else{return false;};
         match s.preferences.filter{
             Filter::All=>self.all.contains(id),Filter::Active=>self.active(s,x),

@@ -71,6 +71,7 @@ mod inline_audio;
 mod local_preview;
 mod profile_popup;
 mod dialogs;
+mod retention;
 mod attachment_preview;
 mod accent_card;
 mod interface_popup;
@@ -159,6 +160,7 @@ struct State {
     pins: pins::Pins,
     project_browser: project_browser::Browser,
     rename: rename::Rename,
+    retention: retention::Manager,
     upload_storage: upload_storage::Storage,
     schedules: schedules::Workspace,
     proposals: proposals::Workspace,
@@ -455,6 +457,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= command_picker::poll(s, now);
     changed |= project_browser::poll(s);
     changed |= rename::poll(s, tx);
+    changed |= retention::poll(s, now, tx);
     changed |= upload_storage::poll(s);
     changed |= schedules::poll(s, now, tx);
     changed |= proposals::poll(s, now, tx);
@@ -528,6 +531,7 @@ fn initial() -> State {
         pins: pins::Pins::new(demo),
         project_browser: project_browser::Browser::new(),
         rename: rename::Rename::new(),
+        retention: retention::Manager::new(),
         upload_storage: Default::default(),
         schedules: schedules::Workspace::new(port),
         proposals: proposals::Workspace::new(port),
@@ -569,6 +573,7 @@ fn application(detached: bool) -> App<State> {
         s.models.save_worker.set_waker(waker.clone());
         s.project_browser.worker.set_waker(waker.clone());
         s.rename.worker.set_waker(waker.clone());
+        s.retention.worker.set_waker(waker.clone());
         s.upload_storage.worker.set_waker(waker.clone());
         s.schedules.worker.set_waker(waker.clone());
         s.proposals.worker.set_waker(waker.clone());

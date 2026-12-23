@@ -48,6 +48,17 @@ Copy preview action. Copy preserves source text and blank lines, never the line
 number gutter; truncated previews explicitly say that only the visible prefix is
 copied. HTML files still open as inert source until isolated rendering is added.
 
+## Conversation management
+
+Choose **Threads → Manage** with the updated main-branch ThreadDeck server and
+Kimaki bridge. Browse the full inventory, select conversations to hide, keep or
+restore, and choose a project for bulk removal. **Retention settings** defaults
+to hiding after 30 days. To remove hidden OpenCode histories after 60 days of
+inactivity, select a single project, type DELETE and enable automatic deletion.
+The server shares these decisions with Electron; **Save hide only** disables
+automatic removal. Exports lists server-side transcript files and recovery actions.
+Discord messages remain, and importing a transcript may require Kimaki relinking.
+
 ## Catch Up
 
 The native Pending review workspace follows Electron's project grouping, latest

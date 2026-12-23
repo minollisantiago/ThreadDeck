@@ -27,6 +27,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(crate::attachment_preview::permission(s))
         .child(crate::keyboard_reference::view(s, viewport))
         .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el)).child(crate::pins::modal(s))
+        .child(crate::retention::modal(s,viewport))
 }
 fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if let Some(startup) = crate::startup::view(s, reduced_motion) { return startup; }

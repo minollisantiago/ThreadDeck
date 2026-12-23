@@ -60,6 +60,24 @@ pub struct Store {
     busy: Option<String>, pending_revision: Option<String>, next_probe: f64, disabled: bool,
 }
 impl Store {
+    pub fn protected_drafts() -> Result<Vec<String>, String> {
+        let root = Self::new(false).root;
+        let entries = match fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut ids = Vec::new();
+        for entry in entries {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+            if path.extension().is_some_and(|e| e == "json") && crate::identity::valid_id(id) {
+                let record = read(&path).map_err(|e| e.to_string())?;
+                if !record.data.text.is_empty() || !record.data.files.is_empty() { ids.push(id.to_owned()); }
+            }
+        }
+        Ok(ids)
+    }
     pub fn new(disabled: bool) -> Self {
         let state = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).or_else(|| std::env::var_os("XDG_STATE_HOME").map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));

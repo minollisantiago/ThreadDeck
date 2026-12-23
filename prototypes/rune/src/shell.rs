@@ -328,7 +328,8 @@ pub fn browser(s: &State) -> El {
     let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
     let has_unread = s.projects.iter().flat_map(|p| &p.sessions).any(|session| unread(s, session));
     col().key("thread-sidebar").role("navigation").label("Conversations").w(430.0).h_full().px(17.0).pt(23.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text))
+        .child(row().w_full().center_y().child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text)).child(el().grow(1.0))
+            .child(crate::dialogs::action(s,"manage-conversations","Manage",false,false,crate::retention::open).min_h(25.0).h(25.0).disabled(s.demo)))
         .child(el().h(24.0))
         .child(row().w_full().h(30.0).gap(6.0).center_y()
             .child(overview(s, working, "working", "working")).child(overview(s, attention, "attention", "input")).child(overview(s, active_projects, "active", "unread"))
