@@ -61,7 +61,9 @@ async function main() {
     assert.equal(await page.locator('#wave rect').count(), 5)
     assert.equal(await page.locator('#seek').isDisabled(), true)
     // Start muted by real keyboard interaction; never emit test audio.
-    await page.getByRole('button', { name: 'Mute', exact: true }).click()
+    await page.getByRole('button', { name: 'Adjust volume' }).click()
+    await page.getByRole('button', { name: 'Mute', exact: true }).press('Enter')
+    assert.equal(await page.locator('audio').evaluate(el => el.volume), 0)
     await page.getByRole('button', { name: 'Play recording', exact: true }).focus(); await page.keyboard.press('Enter')
     await page.waitForFunction(() => document.querySelector('audio').currentTime > .2)
     assert.equal(await page.locator('#seek').isDisabled(), false)
@@ -69,9 +71,10 @@ async function main() {
     await page.getByRole('button', { name: 'Pause recording', exact: true }).click()
     const paused = await page.evaluate(() => document.querySelector('audio').currentTime); await delay(300)
     assert.equal(await page.evaluate(() => document.querySelector('audio').currentTime), paused)
-    for (const speed of ['1.5', '1.75', '2', '1']) { await page.getByLabel('Speed').selectOption(speed); assert.equal(await page.evaluate(() => document.querySelector('audio').playbackRate), Number(speed)) }
+    for (const speed of [1.5, 1.75, 2, 1]) { await page.getByRole('button', { name: /Playback speed/ }).click(); assert.equal(await page.evaluate(() => document.querySelector('audio').playbackRate), speed) }
     await page.getByRole('slider', { name: 'Seek recording' }).focus(); await page.keyboard.press('End'); await page.keyboard.press('ArrowLeft')
     await page.waitForFunction(() => document.querySelector('audio').currentTime > 10)
+    await page.getByRole('button', { name: 'Adjust volume' }).click()
     await page.getByRole('slider', { name: 'Volume', exact: true }).fill('0.35')
     await page.getByRole('button', { name: 'Mute', exact: true }).click(); assert.equal(await page.evaluate(() => document.querySelector('audio').volume), 0)
     await page.getByRole('button', { name: 'Unmute', exact: true }).click(); assert.ok(Math.abs(await page.evaluate(() => document.querySelector('audio').volume) - .35) < .001)
@@ -89,7 +92,8 @@ async function main() {
   })
   console.log('PASS: actual native WAV decoder, lazy explicit keyboard play, pause, seek, all speeds, volume/mute restore, waveform and dark/light controls; EOF shuts down playback.')
   await host(webm, { mime: 'audio/webm', light: false, waveform: null }, async page => {
-    await page.getByRole('button', { name: 'Mute', exact: true }).click()
+    await page.getByRole('button', { name: 'Adjust volume' }).click()
+    await page.getByRole('button', { name: 'Mute', exact: true }).press('Enter')
     await page.getByRole('button', { name: 'Play recording', exact: true }).click()
     await page.waitForFunction(() => document.querySelector('audio').currentTime > .1)
   })
@@ -132,6 +136,11 @@ async function main() {
     })
   } finally { await new Promise(resolve => sink.close(resolve)) }
   await host(wav(), { mime: 'audio/wav', light: false, waveform: null }, async (page, child, exited) => {
+    const volume = page.getByRole('button', { name: 'Adjust volume' })
+    await volume.click()
+    await page.keyboard.press('Escape')
+    assert.equal(await volume.getAttribute('aria-expanded'), 'false')
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'volume-button')
     // Escape can destroy the target before CDP acknowledges the key. The exact
     // owned process must still exit successfully below; no other error is ignored.
     await page.keyboard.press('Escape').catch(error => { if (!/has been closed/.test(error.message)) throw error })

@@ -77,11 +77,16 @@ fn run() -> Result<(), String> {
             if !inline && matches!(event, wry::PageLoadEvent::Finished) && url == URL && !announced.swap(true, Ordering::SeqCst) {
                 use std::io::Write; let _ = std::io::stdout().write_all(b"ready\n");
             }
-        })
-        .with_ipc_handler(move |request| {
-            if !inline || request.uri().to_string()!=URL || request.body().len()>4096{return;}
+        });
+    // Registering even a no-op handler exposes window.ipc to the page.
+    // Only the embedded player needs a telemetry channel back to Rune.
+    let webview = if inline {
+        webview.with_ipc_handler(move |request| {
+            if request.uri().to_string()!=URL || request.body().len()>4096{return;}
             if let Ok(snapshot)=serde_json::from_str::<audio_bridge::Snapshot>(request.body()){let _=audio_bridge::write_snapshot(&snapshot);}
         })
+    } else { webview };
+    let webview = webview
         .with_custom_protocol("threaddeck-audio".into(), move |_, request| {
             let audio = request.method() == "GET" && request.uri().path() == "/audio";
             let page = request.method() == "GET" && request.uri().path() == "/player";
