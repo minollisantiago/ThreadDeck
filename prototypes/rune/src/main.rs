@@ -557,6 +557,7 @@ fn application(detached: bool) -> App<State> {
         s.catch_up.worker.set_waker(waker.clone()); s.catch_up.persist.set_waker(waker.clone());
         s.controls.info_worker.set_waker(waker.clone()); s.controls.abort_worker.set_waker(waker.clone());
         s.models.worker.set_waker(waker.clone());
+        s.models.save_worker.set_waker(waker.clone());
         s.project_browser.worker.set_waker(waker.clone());
         s.rename.worker.set_waker(waker.clone());
         s.upload_storage.worker.set_waker(waker.clone());

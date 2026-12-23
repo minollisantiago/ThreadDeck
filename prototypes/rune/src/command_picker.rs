@@ -37,7 +37,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     if let Some((generation, result)) = s.commands.worker.take() { if generation == s.generation {
         s.commands.loading = false; s.commands.next = now + 30.0; changed = true;
         match result { Ok(mut entries) => {
-            if s.thread.is_some() && s.controls.supports("model-controls") { for name in ["models", "model", "thinking", "variants", "effort", "model-variant"] {
+            if crate::model_picker::supported(s) { for name in ["models", "model", "thinking", "variants", "effort", "model-variant"] {
                 if !entries.iter().any(|entry| entry.kind == "control" && entry.name == name) { entries.push(Entry { kind: "control".into(), name: name.into(), description: Some("Switch the session model or thinking effort".into()) }); }
             } }
             s.commands.entries = entries; s.commands.loaded = true; s.commands.error = None;
@@ -80,9 +80,9 @@ pub fn inline_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 }
 pub fn active_option(s: &State) -> String { matches(s).get(s.commands.selected).map_or(String::new(), |i| format!("command-option-{i}")) }
 pub(crate) fn available(s: &State, entry: &Entry) -> bool {
-    entry.kind != "control" || s.thread.is_some() && if entry.name == "rename" {
-        crate::rename::available(s)
-    } else { s.controls.supports("model-controls") }
+    entry.kind != "control" || if entry.name == "rename" {
+        s.thread.is_some() && crate::rename::available(s)
+    } else { crate::model_picker::supported(s) }
 }
 fn matches(s: &State) -> Vec<usize> {
     let needle = s.commands.query.text.trim_start_matches('/').to_lowercase();

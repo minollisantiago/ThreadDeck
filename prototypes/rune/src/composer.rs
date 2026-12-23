@@ -25,7 +25,7 @@ fn uploaded_audio_intent(file: &mut File, existing: &[File], capable: bool) {
     file.audio_prompt |= capable && crate::audio_prompt::supported(&file.name) && !existing.iter().any(|file| file.audio_prompt);
 }
 #[derive(Default)]
-pub struct Draft { pub text: TextEdit, pub files: Vec<File> }
+pub struct Draft { pub text: TextEdit, pub files: Vec<File>, pub starting: crate::model_picker::Starting }
 enum Upload { Path(PathBuf), Image(rune::ClipboardImage), PublishedAudio { path: String, name: String } }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Outgoing {
@@ -197,7 +197,7 @@ pub fn send(s: &mut State, delivery: &str) {
         s.composer.error = Some(s.commands.error.clone().unwrap_or_else(|| "Wait for the command catalog before invoking a command or skill.".into())); return;
     }
     if let Some((entry, arguments)) = &invocation {
-        if thread.starts_with("project:") && entry.kind == "control" { s.composer.error = Some("Session controls require an existing conversation.".into()); return; }
+        if thread.starts_with("project:") && entry.kind == "control" && !crate::command_picker::model_control(&entry.name) { s.composer.error = Some("Session controls require an existing conversation.".into()); return; }
         if entry.kind == "control" && entry.name == "rename" {
             if delivery == "queue" || !draft.files.is_empty() { s.composer.error = Some("Rename requires Send now and no attachments.".into()); return; }
             crate::rename::open_invocation(s, arguments); return;
@@ -207,6 +207,10 @@ pub fn send(s: &mut State, delivery: &str) {
             if delivery == "queue" || !draft.files.is_empty() { s.composer.error = Some("Model controls require Send now and no attachments.".into()); return; }
             crate::model_picker::open_invocation(s, &entry.name, arguments); return;
         }
+    }
+    let starting = draft.starting.clone();
+    if thread.starts_with("project:") && !matches!(starting, crate::model_picker::Starting::Inherit) && !s.controls.supports("initial-model") {
+        s.composer.error = Some("Update the bridge to use the starting model saved in this draft.".into()); return;
     }
     let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: draft.text.text.clone(),
         files: draft.files.clone(), delivery: delivery.into(), state: "pending".into(), error: None, message_ids: vec![], created_thread: None, created_session: None };
@@ -221,6 +225,7 @@ pub fn send(s: &mut State, delivery: &str) {
     let mut body = json!({ "requestId": item.id, "kind": "prompt", "text": item.text,
         "delivery": delivery, "files": item.files.iter().map(File::submission).collect::<Vec<_>>() });
     set_target(&mut body, &thread);
+    if thread.starts_with("project:") { starting.submit(&mut body); }
     if let Some((entry, arguments)) = invocation { body["kind"] = json!(entry.kind); body["name"] = json!(entry.name); body["text"] = json!(arguments); }
     s.composer.drafts.insert(thread, Draft::default());
     s.composer.error = None;

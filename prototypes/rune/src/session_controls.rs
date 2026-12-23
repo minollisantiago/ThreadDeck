@@ -4,7 +4,7 @@ use rune::{El, Latest, TextStyle, Tx, el, row, text};
 use serde::Deserialize;
 use std::time::Duration;
 
-#[derive(Deserialize)] pub struct Info { protocol: u32, actor: String, pub capabilities: Vec<String> }
+#[derive(Deserialize)] pub struct Info { protocol: u32, actor: String, pub capabilities: Vec<String>, #[serde(rename="defaultModel")] pub default_model: Option<crate::model_picker::Current> }
 pub struct Controls {
     pub info_worker: Latest<Result<Info, String>>, pub abort_worker: Latest<(String, Result<bool, String>)>,
     pub info: Option<Info>, pub error: Option<String>, pub status: Option<String>,

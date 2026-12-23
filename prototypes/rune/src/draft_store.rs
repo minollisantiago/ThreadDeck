@@ -6,12 +6,12 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, io::{Read, Write}, path::{Path, PathBuf}, time::Duration};
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Data { pub text: String, pub anchor: usize, pub head: usize, pub files: Vec<File> }
+pub struct Data { pub text: String, pub anchor: usize, pub head: usize, pub files: Vec<File>, #[serde(default)] pub starting: crate::model_picker::Starting }
 impl Data {
-    fn capture(draft: &Draft) -> Self { Self { text: draft.text.text.clone(), anchor: draft.text.anchor, head: draft.text.focus, files: draft.files.clone() } }
+    fn capture(draft: &Draft) -> Self { Self { text: draft.text.text.clone(), anchor: draft.text.anchor, head: draft.text.focus, files: draft.files.clone(), starting: draft.starting.clone() } }
     fn draft(mut self, restored: bool) -> Draft {
         if restored { for file in &mut self.files { file.available = false; } }
-        let mut text = TextEdit::new(self.text); text.set_selection(self.anchor, self.head); Draft { text, files: self.files }
+        let mut text = TextEdit::new(self.text); text.set_selection(self.anchor, self.head); Draft { text, files: self.files, starting: self.starting }
     }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -159,7 +159,7 @@ pub fn flush(s: &mut State) -> bool {
         let base = std::env::temp_dir().join(format!("rune-project-draft-{}", uuid::Uuid::new_v4())); let root = base.join("drafts"); let id = "1580548865910898688"; let key = format!("project:{id}");
         let original = Data { text: "Existing conversation draft".into(), ..Default::default() };
         write(&root, id, "", &original, false, None, None).unwrap();
-        let data = Data { text: "Project draft Café".into(), anchor: 3, head: 5, files: vec![] };
+        let data = Data { text: "Project draft Café".into(), anchor: 3, head: 5, files: vec![], starting: crate::model_picker::Starting::Automatic };
         let saved = write(&root, &key, "", &data, false, None, None).unwrap();
         assert_eq!(read_key(&root, &key).unwrap().data.text, data.text);
         assert!(matches!(write(&root, &key, "", &Data::default(), false, None, None), Err(Error::Conflict)));
@@ -170,7 +170,7 @@ pub fn flush(s: &mut State) -> bool {
     }
     #[test] fn atomic_drafts_persist_unicode_selection_and_reject_other_window_revisions() {
         let root = std::env::temp_dir().join(format!("rune-draft-{}", uuid::Uuid::new_v4())); let thread = "1580548865910898688";
-        let a = Data { text: "Café draft".into(), anchor: 2, head: 5, files: vec![] };
+        let a = Data { text: "Café draft".into(), anchor: 2, head: 5, files: vec![], ..Default::default() };
         let saved = write(&root, thread, "", &a, false, None, None).unwrap(); assert_eq!(read(&root.join(format!("{thread}.json"))).unwrap().data.text, a.text);
         assert!(matches!(write(&root, thread, "", &Data::default(), false, None, None), Err(Error::Conflict)));
         assert_eq!(read(&root.join(format!("{thread}.json"))).unwrap().revision, saved.revision);

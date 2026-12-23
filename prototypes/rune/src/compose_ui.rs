@@ -238,7 +238,7 @@ pub fn view(s: &State) -> El {
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(if small{5.0}else{9.0}).center_y().flex_wrap()
         .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
-    if s.thread.is_some()&&s.controls.supports("model-controls"){tools=tools.child(crate::model_picker::toolbar(s));}
+    if crate::model_picker::supported(s){tools=tools.child(crate::model_picker::toolbar(s));}
     // In Electron expanded controls trail the spacer; model controls stay left.
     tools=tools.child(el().grow(1.0).min_w(0.0));
     if s.composer.expanded {
@@ -317,7 +317,7 @@ pub fn outgoing(s: &State) -> El {
         state.composer = composer::Composer::new(true); state.composer.expanded = true;
         state.preferences.vim = Some(true); state.thread = Some("1580548865910898688".into());
         let thread = state.thread.clone().unwrap();
-        state.composer.drafts.insert(thread.clone(), composer::Draft { text: TextEdit::new("one café tail"), files: vec![] });
+        state.composer.drafts.insert(thread.clone(), composer::Draft { text: TextEdit::new("one café tail"), ..Default::default() });
         let key = |key| rune::KeyEvent { key, mods: Default::default() };
         assert!(vim_key(&mut state, &key(rune::Key::Text("i".into()))));
         state.composer.drafts.get_mut(&thread).unwrap().text.set_selection(4, 9);
@@ -335,7 +335,7 @@ pub fn outgoing(s: &State) -> El {
             state.composer = composer::Composer::new(true); state.composer.expanded = true;
             state.preferences.vim = Some(true); state.thread = Some("1580548865910898688".into());
             let thread = state.thread.clone().unwrap();
-            state.composer.drafts.insert(thread.clone(), composer::Draft { text: TextEdit::new("café\n尾 tail"), files: vec![] });
+            state.composer.drafts.insert(thread.clone(), composer::Draft { text: TextEdit::new("café\n尾 tail"), ..Default::default() });
             let key = |key| rune::KeyEvent { key, mods: Default::default() };
             assert!(vim_key(&mut state, &key(rune::Key::Text(mode.into()))));
             state.composer.drafts.get_mut(&thread).unwrap().text.set_selection(9, 0);
@@ -365,7 +365,7 @@ pub fn outgoing(s: &State) -> El {
             editor.command.as_mut().unwrap().text.insert("caf.");
             editor.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE).into(), &mut edit);
             let carets = edit.carets();
-            state.composer.drafts.insert(thread.clone(), composer::Draft { text: edit, files: vec![] });
+            state.composer.drafts.insert(thread.clone(), composer::Draft { text: edit, ..Default::default() });
             state.composer.vim_editor = Some((thread.clone(), editor));
             let mut rt = Runtime::new(state, |s, _| col().w_full().h_full().child(view(s)), (1000.0, 800.0), Env::new(dark, 1.0));
             rt.set_system_reduced_motion(true); rt.frame(0.0);
@@ -378,7 +378,7 @@ pub fn outgoing(s: &State) -> El {
     fn height(prompt: &str) -> f32 {
         let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
         state.composer = composer::Composer::new(true); state.thread = Some("1580548865910898688".into());
-        state.composer.drafts.insert(state.thread.clone().unwrap(), composer::Draft { text: TextEdit::new(prompt), files: vec![] });
+        state.composer.drafts.insert(state.thread.clone().unwrap(), composer::Draft { text: TextEdit::new(prompt), ..Default::default() });
         let mut rt = Runtime::new(state, |s, _| col().w_full().h_full().child(view(s)), (1000.0, 800.0), Env::new(true, 1.0));
         rt.set_system_reduced_motion(true); rt.frame(0.0);
         rt.presented("composer-grow").unwrap().0[3]
@@ -392,7 +392,7 @@ pub fn outgoing(s: &State) -> El {
         let mut state=crate::initial();state.demo=false;state.replay_mode=false;state.composer=composer::Composer::new(true);state.preferences.vim=Some(true);
         let id="1580548865910898688";state.thread=Some(id.into());state.composer.expanded=true;
         let mut edit=TextEdit::new("café\nRetain this selection");edit.set_selection(0,5);let carets=edit.carets();
-        state.composer.drafts.insert(id.into(),composer::Draft{text:edit,files:vec![]});
+        state.composer.drafts.insert(id.into(),composer::Draft{text:edit,..Default::default()});
         let mut rt=Runtime::new(state,|s,_|col().w_full().h_full().child(view(s)),(1000.0,800.0),Env::new(true,1.0));rt.frame(0.0);
         let header=rt.presented("expanded-editor-heading").unwrap().0;let back=rt.presented("restore-compact-composer").unwrap().0;
         assert!(header[3]>=62.0&&header[3]<65.0,"{header:?}");assert!(back[0]>500.0,"Back to chat is right-aligned");

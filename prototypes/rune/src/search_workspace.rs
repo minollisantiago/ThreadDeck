@@ -134,7 +134,7 @@ mod tests {
         let mut s = crate::initial(); s.demo = false; s.port = 0; s.replay_mode = false; s.detached = detached;
         s.composer = crate::composer::Composer::new(true); s.draft_store = crate::draft_store::Store::new(true);
         s.preferences.sidebar_hidden = hidden; s.thread = Some(A.into()); s.title = "Original conversation".into();
-        s.composer.drafts.insert(A.into(), crate::composer::Draft { text: TextEdit::new("Keep my unsent café draft"), files: vec![] });
+        s.composer.drafts.insert(A.into(), crate::composer::Draft { text: TextEdit::new("Keep my unsent café draft"), ..Default::default() });
         s.projects = vec![crate::client::Project { id: "100000000000000010".into(), name: "Fixture".into(), sessions: [A, B].into_iter().enumerate().map(|(i, id)| crate::client::Session {
             id: format!("session-{i}"), title: if i == 0 { "Original conversation" } else { "Second conversation" }.into(), thread_id: Some(id.into()), guild_id: None,
             status: "idle".into(), updated_at: i as u64, response_at: None, agent_count: 0,

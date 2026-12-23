@@ -86,7 +86,7 @@ pub fn permission(s:&State)->El{
         s.composer=crate::composer::Composer::new(true);s.draft_store=crate::draft_store::Store::new(true);
         s.preview.opener=format!("composer-{THREAD}");s.preview.text=Some("first\n<script>not_executed()</script>\nthird".into());s.preview.lines=s.preview.text.as_ref().unwrap().split('\n').map(str::to_owned).collect();
         if html{s.preview.html=s.preview.text.clone();}
-        s.composer.drafts.insert(THREAD.into(),crate::composer::Draft{text:rune::TextEdit::new("Keep my unsent draft"),files:vec![]});
+        s.composer.drafts.insert(THREAD.into(),crate::composer::Draft{text:rune::TextEdit::new("Keep my unsent draft"),..Default::default()});
         let mut rt=rune::Runtime::new(s,crate::ui::view,(1440.0,940.0),rune::Env::new(true,1.0));rt.on_key=Some(crate::shell::input_key);rt.frame(0.0);rt
     }
     #[test]fn text_preview_uses_document_width_and_keeps_composer_mounted_inert(){

@@ -62,15 +62,19 @@ export function attachThreadDeckBridge(bot) {
     const directory = result(await sessionDirectory(bot, bot.store.getState().roots[threadId]))
     return directoryCatalog(directory, true)
   }
+  async function enabledModels(directory) {
+    result(await readCatalog(bot, directory))
+    const available = await oc(bot, 'model.list', client => client.model.list({ location: { directory } }))
+    return result(available).data.filter(model => model.enabled).map(model => ({ providerID: model.providerID, id: model.id, name: model.name, variants: model.variants.map(variant => variant.id) }))
+  }
   async function models(threadId) {
     const sessionId = bot.store.getState().roots[threadId]
     const directory = result(await sessionDirectory(bot, sessionId))
-    result(await readCatalog(bot, directory))
     const [available, session] = await Promise.all([
-      oc(bot, 'model.list', client => client.model.list({ location: { directory } })),
+      enabledModels(directory),
       oc(bot, 'session.get', client => client.session.get({ sessionID: sessionId })),
     ])
-    return { current: result(session).model || null, models: result(available).data.filter(model => model.enabled).map(model => ({ providerID: model.providerID, id: model.id, name: model.name, variants: model.variants.map(variant => variant.id) })) }
+    return { current: result(session).model || null, models: available }
   }
   async function modelRoute(input, threadId) {
     if (!threadId || input.files.length || input.delivery === 'queue') throw new ChatError('invalid', 'Model controls require an existing conversation, Send now, and no attachments')
@@ -200,6 +204,10 @@ export function attachThreadDeckBridge(bot) {
     },
     catalog,
     projectCatalog: async projectId => directoryCatalog(await projectDirectory(projectId)),
+    initialModels: {
+      list: async projectId => enabledModels(await projectDirectory(projectId)),
+      async apply(sessionId, model) { result(await switchModel(bot, { sessionId, model })) },
+    },
     models,
     async abort(threadId) { result(await abort(bot, { threadId })) },
     async file(input) {

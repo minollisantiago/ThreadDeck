@@ -5,27 +5,59 @@ use serde::Deserialize;
 #[derive(Clone, Deserialize)]
 pub struct Model { #[serde(rename="providerID")] pub provider: String, pub id: String, pub name: String, #[serde(default)] pub variants: Vec<String> }
 impl Model { fn key(&self) -> String { format!("{}/{}", self.provider, self.id) } }
-#[derive(Clone, Deserialize)]
-pub struct Current { #[serde(rename="providerID")] pub provider: String, pub id: String, pub variant: Option<String> }
+#[derive(Clone, PartialEq, Deserialize, serde::Serialize)]
+pub struct Current { #[serde(rename="providerID")] pub provider: String, pub id: String, #[serde(skip_serializing_if="Option::is_none")] pub variant: Option<String> }
+#[derive(Clone, Default, PartialEq, Deserialize, serde::Serialize)]
+pub enum Starting { #[default] Inherit, Automatic, Model(Current) }
+impl Starting {
+    fn resolve<'a>(&'a self, default: Option<&'a Current>) -> Option<&'a Current> {
+        match self { Self::Inherit => default, Self::Automatic => None, Self::Model(model) => Some(model) }
+    }
+    pub fn submit(&self, body: &mut serde_json::Value) {
+        if !matches!(self, Self::Inherit) { body["initialModel"] = serde_json::json!(self.resolve(None)); }
+    }
+}
+const AUTOMATIC: &str = "Automatic";
 #[derive(Deserialize)] pub struct Catalog { pub current: Option<Current>, pub models: Vec<Model> }
 pub struct Picker {
     pub worker: Latest<(u64, Result<Catalog, String>)>, pub open: bool, variants_only: bool,
     catalog: Option<Catalog>, thread: Option<String>, loading: bool, error: Option<String>,
     query: TextEdit, selected: String, variant: String, pending: Option<String>, requested: Option<String>, consume: Option<String>,
     cursor: usize, observed_query: String,
+    saving: bool, pub save_worker: Latest<(u64, Option<Current>, Result<serde_json::Value, String>)>,
 }
-impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), open: false, variants_only: false, catalog: None, thread: None, loading: false, error: None, query: TextEdit::new(""), selected: String::new(), variant: "default".into(), pending: None, requested: None, consume: None, cursor:0, observed_query:String::new() } } }
+impl Picker { pub fn new() -> Self { Self { worker: Latest::default(), open: false, variants_only: false, catalog: None, thread: None, loading: false, error: None, query: TextEdit::new(""), selected: String::new(), variant: "default".into(), pending: None, requested: None, consume: None, cursor:0, observed_query:String::new(), saving:false, save_worker:Latest::default() } } }
+pub fn supported(s: &State) -> bool {
+    if s.project_draft.is_some() { s.controls.supports("initial-model") }
+    else { s.thread.is_some() && s.controls.supports("model-controls") }
+}
+fn starting<'a>(s: &'a State, default: Option<&'a Current>) -> Option<&'a Current> {
+    match s.project_draft.as_ref().and_then(|key| s.composer.drafts.get(key)) {
+        Some(draft) => draft.starting.resolve(default), None => default,
+    }
+}
 fn refresh(s: &mut State) {
-    let Some(thread) = s.thread.clone() else { return; };
-    if !s.controls.supports("model-controls") || s.models.loading { return; }
-    s.models.thread = Some(thread.clone()); s.models.loading = true; s.models.error = None;
-    s.models.worker.request((s.port, thread, s.generation), |(port, thread, generation)| (generation,
-        client::get(port, &format!("/api/chat/threads/{thread}/models")).and_then(|value| serde_json::from_value(value).map_err(|e| e.to_string()))));
+    let Some(key) = s.draft_key().cloned() else { return; };
+    if !supported(s) || s.models.loading { return; }
+    let path = if let Some(project) = key.strip_prefix("project:") { format!("/api/chat/projects/{project}/models") } else { format!("/api/chat/threads/{key}/models") };
+    s.models.thread = Some(key); s.models.loading = true; s.models.error = None;
+    s.models.worker.request((s.port, path, s.generation), |(port, path, generation)| (generation,
+        client::get(port, &path).and_then(|value| serde_json::from_value(value).map_err(|e| e.to_string()))));
 }
 pub fn poll(s: &mut State) -> bool {
     let mut changed = false;
     if s.models.query.text!=s.models.observed_query{s.models.observed_query=s.models.query.text.clone();s.models.cursor=0;changed=true;}
-    if s.models.thread != s.thread { s.models.thread = s.thread.clone(); s.models.catalog = None; s.models.loading = false; s.models.open = false; s.models.error = None; changed = true; if s.thread.is_some() { refresh(s); } }
+    if s.models.thread.as_ref() != s.draft_key() { s.models.thread = s.draft_key().cloned(); s.models.catalog = None; s.models.loading = false; s.models.open = false; s.models.error = None; s.models.requested = None; changed = true; }
+    if let Some((generation, model, result)) = s.models.save_worker.take() {
+        changed = true; s.models.saving = false;
+        match result {
+            Ok(_) => {
+                if let Some(info) = &mut s.controls.info { info.default_model = model; }
+                if generation == s.generation { use_starting(s, Starting::Inherit); }
+            }
+            Err(error) => s.models.error = Some(error),
+        }
+    }
     if s.thread.is_some() && s.controls.supports("model-controls") && s.models.catalog.is_none() && s.models.error.is_none() && !s.models.loading { refresh(s); }
     if let Some((generation, result)) = s.models.worker.take() {
         if generation == s.generation {
@@ -33,6 +65,12 @@ pub fn poll(s: &mut State) -> bool {
             match result {
                 Ok(mut catalog) => {
                     catalog.models.retain(|m| !m.provider.is_empty() && !m.id.is_empty() && !m.key().contains(char::is_whitespace));
+                    if s.project_draft.is_some() {
+                        if let Some(info) = &mut s.controls.info { info.default_model = catalog.current.clone(); }
+                        catalog.current = starting(s, catalog.current.as_ref()).cloned();
+                    }
+                    s.models.selected = if s.project_draft.is_some() { AUTOMATIC.into() } else { String::new() };
+                    s.models.variant = "default".into();
                     if let Some(current) = &catalog.current { s.models.selected = format!("{}/{}", current.provider, current.id); s.models.variant = current.variant.clone().unwrap_or_else(|| "default".into()); }
                     if let Some(arguments) = s.models.requested.take() {
                         let mut args = arguments.split_whitespace(); let name = args.next();
@@ -41,6 +79,10 @@ pub fn poll(s: &mut State) -> bool {
                         s.models.variant = wanted.filter(|variant| catalog.models.iter().find(|m| m.key() == s.models.selected).is_some_and(|m| m.variants.contains(variant))).unwrap_or_else(|| "default".into());
                     }
                     s.models.catalog = Some(catalog);
+                    if s.project_draft.is_some() {
+                        let selected = if s.models.variants_only { &s.models.variant } else { &s.models.selected };
+                        s.models.cursor = matches(s).iter().position(|option| &option.value == selected).unwrap_or(0);
+                    }
                 },
                 Err(error) => s.models.error = Some(error),
             }
@@ -54,33 +96,57 @@ pub fn poll(s: &mut State) -> bool {
     changed
 }
 pub fn open(s: &mut State, variant: bool, tx: &mut Tx) {
-    if !s.controls.supports("model-controls") || s.thread.is_none() { return; }
+    if !supported(s) || s.models.saving { return; }
     s.models.open = true; s.models.variants_only = variant; s.models.query = TextEdit::new("");s.models.cursor=0;s.models.observed_query.clear();
     s.models.requested = None; s.models.consume = None;
     s.commands.open=false;s.commands.inline=false;
     refresh(s); tx.focus("model-query", true);
 }
 pub fn open_invocation(s: &mut State, name: &str, arguments: &str) {
-    if !s.controls.supports("model-controls") { s.composer.error = Some("This bridge does not support model controls.".into()); return; }
+    if !supported(s) || s.models.saving { s.composer.error = Some("Model controls are unavailable.".into()); return; }
     s.models.open = true; s.models.variants_only = !["model", "models"].contains(&name); s.models.query = TextEdit::new(""); s.models.requested = Some(arguments.into());s.models.cursor=0;s.models.observed_query.clear();
-    s.models.consume = s.thread.as_ref().and_then(|thread| s.composer.drafts.get(thread)).map(|draft| draft.text.text.clone()); refresh(s);
+    s.models.consume = s.draft_key().and_then(|thread| s.composer.drafts.get(thread)).map(|draft| draft.text.text.clone()); refresh(s);
 }
 fn choice(s: &State) -> Option<String> {
+    if s.project_draft.is_some() && !s.models.variants_only && s.models.selected == AUTOMATIC { return Some(AUTOMATIC.into()); }
     let model = s.models.catalog.as_ref()?.models.iter().find(|model| model.key() == s.models.selected)?;
     if s.models.variant == "default" { Some(model.key()) }
     else if model.variants.contains(&s.models.variant) && !s.models.variant.contains(char::is_whitespace) { Some(format!("{} {}", model.key(), s.models.variant)) } else { None }
 }
-fn apply(s: &mut State) {
+fn use_starting(s: &mut State, starting: Starting) {
+    let Some(key) = s.project_draft.clone() else { return; };
+    let draft = s.composer.drafts.entry(key).or_default();
+    draft.starting = starting;
+    if s.models.consume.as_ref() == Some(&draft.text.text) { draft.text = TextEdit::new(""); }
+    s.models.open = false;
+}
+fn apply(s: &mut State, save: bool) {
+    if s.models.saving || s.models.loading || s.models.error.is_some() { return; }
     let Some(arguments) = choice(s) else { return; };
+    if let Some(project) = s.project_draft.as_deref().and_then(|key| key.strip_prefix("project:")) {
+        if !supported(s) || s.demo || s.replay_mode || s.composer_stale() { return; }
+        let model = s.models.catalog.as_ref().and_then(|c| c.models.iter().find(|m| m.key() == s.models.selected)).map(|m| Current {
+            provider: m.provider.clone(), id: m.id.clone(), variant: (s.models.variant != "default").then(|| s.models.variant.clone()),
+        });
+        if !save { use_starting(s, model.map_or(Starting::Automatic, Starting::Model)); return; }
+        let path = format!("/api/chat/projects/{project}/default-model");
+        s.models.saving = true;
+        s.models.save_worker.request((s.port, path, s.generation, model), |(port, path, generation, model)| {
+            let result = client::post(port, &path, &serde_json::json!({"defaultModel": model}));
+            (generation, model, result)
+        });
+        return;
+    }
     let consume = s.models.consume.clone();
     if let Some(id) = crate::composer::control(s, "models", &arguments, consume.as_deref()) { s.models.pending = Some(id); s.models.open = false; }
 }
 pub fn toolbar(s: &State) -> El {
-    if s.thread.is_none() || !s.controls.supports("model-controls") { return el(); }
+    if !supported(s) { return el(); }
     let t = s.preferences.theme();
-    let current = s.models.catalog.as_ref().and_then(|c| c.current.as_ref());
+    let current = if s.project_draft.is_some() { starting(s, s.controls.info.as_ref().and_then(|info| info.default_model.as_ref())) }
+        else { s.models.catalog.as_ref().and_then(|c| c.current.as_ref()) };
     let label = current.map_or("Select model…", |c| c.id.as_str());
-    let blocked = s.thread.as_ref().is_none_or(|id| s.composer.blocked(id) || s.draft_store.problem(id).is_some()) || s.transcript_stale;
+    let blocked = s.draft_key().is_none_or(|id| s.composer.blocked(id) || s.draft_store.problem(id).is_some()) || s.composer_stale() || s.models.saving;
     let make = |key: &str, label: &str, name: &str, variant: bool| {
         let help=if variant{format!("{label} — Change variant / thinking effort for this session")}else{format!("{}Change model for this session",current.map_or(String::new(),|c|format!("{}/{} — ",c.provider,c.id)))};
         let mut button=row().key(key).role("button").label(name).expanded(s.models.open&&s.models.variants_only==variant).controls("session-model-dialog").help(help).help_side(rune::Side::Top).help_delay(0.35).focusable(true).min_w(0.0).shrink().h(33.05).min_h(33.05).px(8.0).gap(6.0).center_y().radius(6.0).hover_fill(t.hover).hover_motion(rune::Anim::INSTANT,rune::Anim::INSTANT).focus_ring(2.0,3.0,t.accent).frame_motion(rune::Anim::INSTANT);
@@ -106,12 +172,16 @@ fn matches(s:&State)->Vec<MenuChoice> {
                 title.to_lowercase().contains(&query).then(||MenuChoice{key:format!("model-variant-{i}"),title,detail:String::new(),value:value.into()})
             }).collect()
     }else{
-        catalog.models.iter().enumerate().filter(|(_,model)|format!("{} {}",model.name,model.key()).to_lowercase().contains(&query))
-            .map(|(i,model)|MenuChoice{key:format!("model-option-{i}"),title:model.name.clone(),detail:model.key(),value:model.key()}).collect()
+        let mut options: Vec<_> = catalog.models.iter().enumerate().filter(|(_,model)|format!("{} {}",model.name,model.key()).to_lowercase().contains(&query))
+            .map(|(i,model)|MenuChoice{key:format!("model-option-{i}"),title:model.name.clone(),detail:model.key(),value:model.key()}).collect();
+        if s.project_draft.is_some() && "automatic".contains(&query) {
+            options.insert(0, MenuChoice { key:"model-auto".into(), title:AUTOMATIC.into(), detail:"Let Kimaki choose".into(), value:AUTOMATIC.into() });
+        }
+        options
     }
 }
 fn choose(s:&mut State,option:&MenuChoice,tx:&mut Tx){
-    if s.models.loading||s.models.error.is_some(){return;}
+    if s.models.saving||s.models.loading||s.models.error.is_some(){return;}
     if s.models.variants_only{s.models.variant=option.value.clone();}
     else if s.models.selected!=option.value{s.models.selected=option.value.clone();s.models.variant="default".into();}
     // Pointer selection stays local; Enter also applies the highlighted choice.
@@ -124,7 +194,7 @@ fn menu_key(s:&mut State,event:&rune::KeyEvent,tx:&mut Tx)->bool{
     match event.key{
         rune::Key::Down=>s.models.cursor=(s.models.cursor+1)%count,
         rune::Key::Up=>s.models.cursor=(s.models.cursor+count-1)%count,
-        rune::Key::Enter if !event.mods.shift=>{choose(s,&options[s.models.cursor.min(count-1)],tx);apply(s);return true;},
+        rune::Key::Enter if !event.mods.shift=>{choose(s,&options[s.models.cursor.min(count-1)],tx);apply(s,false);return true;},
         _=>return false,
     }
     tx.scroll_into_view(&options[s.models.cursor].key);true
@@ -161,7 +231,8 @@ pub fn modal(s: &State) -> El {
             body=body.child(item.on_hover(move|s:&mut State|s.models.cursor=position).on_press(move|s:&mut State,tx:&mut Tx|choose(s,&option,tx)));
         }
     }
-    let blocked=choice(s).is_none()||s.models.loading||s.models.error.is_some()||s.transcript_stale||s.thread.as_ref().is_none_or(|id|s.composer.blocked(id)||s.draft_store.problem(id).is_some());
+    let project = s.project_draft.is_some();
+    let blocked=choice(s).is_none()||s.models.loading||s.models.saving||s.models.error.is_some()||s.composer_stale()||s.draft_key().is_none_or(|id|s.composer.blocked(id)||s.draft_store.problem(id).is_some());
     let summary=choice(s).unwrap_or_else(||"Choose a model".into());
     // Anchor in the workspace overlay, never in the composer's measured flow:
     // opening a selector must not shrink the transcript or shift its reading position.
@@ -169,10 +240,10 @@ pub fn modal(s: &State) -> El {
         .anchored_fit("composer-box",Side::Top,Align::Start,8.0)
         .transition(Transition::offset(0.0,10.0).combined(Transition::opacity()))
         .transition_motion(Curve::tween(0.18,Easing::cubic(0.22,1.0,0.36,1.0)),Curve::tween(0.12,Easing::EASE_OUT))
-        .focus_return(if variants{"select-thinking-effort"}else{"select-session-model"}).modal_tx(true,|s:&mut State,_|s.models.open=false)
+        .focus_return(if variants{"select-thinking-effort"}else{"select-session-model"}).modal_tx(true,|s:&mut State,_|if !s.models.saving{s.models.open=false})
         .on_mount(|_:&mut State,tx:&mut Tx|tx.focus("model-query",true))
         .child(row().w_full().h(28.0).px(8.0).gap(8.0).center_y()
-            .child(text(if variants{"Variants & thinking effort"}else{"Session models"}).font(TextStyle::new(11.0,500.0).lh(17.05)).color(t.muted).grow(1.0).min_w(0.0))
+            .child(text(if variants{"Variants & thinking effort"}else if project{"Starting model"}else{"Session models"}).font(TextStyle::new(11.0,500.0).lh(17.05)).color(t.muted).grow(1.0).min_w(0.0))
             .child(text("↑ ↓ · Enter apply · Esc close").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)))
         .child(text_input(&s.models.query,TextStyle::new(12.0,400.0).lh(18.6)).key("model-query").label(if variants{"Find a variant or thinking effort"}else{"Find a model"})
             .placeholder(if variants{"Search variants and thinking effort…"}else{"Search models and providers…"},t.subtle).color(t.text).w_full().h(34.0).padding(8.0).mb(6.0).radius(6.0).fill(t.row).border(1.0,t.rule).focus_ring(1.0,0.0,crate::appearance::mix(t.accent,t.rule,0.28)).single_line()
@@ -180,9 +251,10 @@ pub fn modal(s: &State) -> El {
         .child(text(summary).key("model-selection-summary").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).w_full().mb(8.0).truncate())
         .child(body)
         .child(row().w_full().mt(8.0).pt(8.0).gap(8.0).center_y().border_sides([1.0,0.0,0.0,0.0],t.rule)
-            .child(text("Session only · next step · no prompt sent").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).grow(1.0).min_w(0.0).wrap())
-            .child(menu_action(s,"model-cancel","Cancel",false,false,|s,_|s.models.open=false))
-            .child(menu_action(s,"model-apply","Apply to session",true,blocked,|s,_|apply(s))))
+            .child(if project { menu_action(s,"model-default",if s.models.saving{"Saving…"}else{"Default for all new threads"},false,blocked,|s,_|apply(s,true)) }
+                else { text("Session only · next step · no prompt sent").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).grow(1.0).min_w(0.0).wrap() })
+            .child(menu_action(s,"model-cancel","Cancel",false,s.models.saving,|s,_|s.models.open=false))
+            .child(menu_action(s,"model-apply",if project{"Use once"}else{"Apply to session"},true,blocked,|s,_|apply(s,false))))
 }
 
 #[cfg(test)] mod tests {
@@ -206,13 +278,36 @@ pub fn modal(s: &State) -> El {
         for item in &s.composer.outgoing{std::fs::remove_file(journal.join(format!("{}.json",item.id))).unwrap();}
         if journal.exists(){std::fs::remove_dir(journal).unwrap();}
     }
+    #[test] fn starting_choice_preserves_prompt_and_distinguishes_automatic_from_inheritance() {
+        let mut s = keyboard_fixture();
+        let key = "project:1580548865910898688".to_string();
+        s.thread = None; s.project_draft = Some(key.clone());
+        s.controls.info.as_mut().unwrap().capabilities.push("initial-model".into());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        s.chat_header.accept_snapshot(&serde_json::from_value(serde_json::json!({"projects":[],"health":"connected","lastSuccessAt":now})).unwrap(), 0.0);
+        s.composer.drafts.entry(key.clone()).or_default().text = TextEdit::new("First prompt");
+        apply(&mut s, false);
+        let mut body = serde_json::json!({});
+        s.composer.drafts[&key].starting.submit(&mut body);
+        assert_eq!(body["initialModel"], serde_json::json!({"providerID":"fixture","id":"balanced","variant":"high"}));
+        assert_eq!(s.composer.drafts[&key].text.text, "First prompt");
+        assert!(s.composer.outgoing.is_empty());
+        s.models.selected = AUTOMATIC.into();
+        apply(&mut s, false);
+        s.composer.drafts[&key].starting.submit(&mut body);
+        assert_eq!(body.get("initialModel"), Some(&serde_json::Value::Null));
+        let mut inherited = serde_json::json!({});
+        Starting::Inherit.submit(&mut inherited);
+        assert!(inherited.get("initialModel").is_none());
+        clean_journal(&mut s);
+    }
     #[test] fn opening_model_and_variant_popups_does_not_move_the_chat_or_composer(){
         for size in [(1440.0,940.0),(430.0,800.0),(900.0,420.0)]{
             for (variants,expanded) in [(false,false),(true,false),(false,true),(true,true)]{
                 let mut s=keyboard_fixture();s.models.open=false;s.models.variants_only=variants;
                 s.composer.expanded=expanded;
                 s.models.catalog.as_mut().unwrap().current=Some(Current{provider:"fixture".into(),id:"balanced".into(),variant:Some("high".into())});
-                s.composer.drafts.insert(s.thread.clone().unwrap(),crate::composer::Draft{text:TextEdit::new("Keep my draft"),files:vec![]});
+                s.composer.drafts.insert(s.thread.clone().unwrap(),crate::composer::Draft{text:TextEdit::new("Keep my draft"),..Default::default()});
                 let mut rt=rune::Runtime::new(s,crate::ui::view,size,rune::Env::new(true,1.0));
                 rt.set_system_reduced_motion(true);for _ in 0..3{rt.frame(0.0);}
                 let transcript=rt.presented("transcript-host").map(|value|value.0);

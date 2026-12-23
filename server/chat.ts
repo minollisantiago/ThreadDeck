@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { UploadStore } from './upload-store.ts'
 import { z } from 'zod'
-import { ChatError, submitSchema, threadIdSchema } from '../shared/chat.ts'
+import { ChatError, defaultModelSchema, submitSchema, threadIdSchema } from '../shared/chat.ts'
 import { trustedRequest } from './http.ts'
 import { inlineImageType } from '../shared/image.ts'
 import { inlineAudioType } from '../shared/audio.ts'
@@ -49,7 +49,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
     void (async () => {
       const url = new URL(request.url!, 'http://localhost'), route = url.pathname.slice('/api/chat/'.length)
       const thread = /^threads\/(\d{17,20})\/(messages|changes|catalog|models|abort)$/.exec(route)
-      const projectCatalog = /^projects\/(\d{17,20})\/catalog$/.exec(route)
+      const project = /^projects\/(\d{17,20})\/(catalog|models|default-model)$/.exec(route)
       const attachment = /^threads\/(\d{17,20})\/messages\/(\d{17,20})\/attachments\/(\d{17,20})$/.exec(route)
       const operation = /^operations\/([a-f0-9-]{36})$/.exec(route)
       if (request.method === 'GET') {
@@ -60,7 +60,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
           return json(200, profileResponseSchema.parse(await bridge.call('profile', input, controller.signal)))
         }
         if (route === 'info' || route === 'threads') return json(200, await bridge.call(route, {}, controller.signal))
-        if (projectCatalog) return json(200, await bridge.call('project-catalog', { projectId: projectCatalog[1] }, controller.signal))
+        if (project && project[2] !== 'default-model') return json(200, await bridge.call(`project-${project[2]}`, { projectId: project[1] }, controller.signal))
         if (operation) return json(200, await bridge.call('operation', { id: z.uuid().parse(operation[1]) }, controller.signal))
         if (thread && thread[2] !== 'abort') {
           const input: Record<string, unknown> = { threadId: thread[1] }
@@ -102,6 +102,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
         }
         if (request.headers['content-type']?.split(';')[0] !== 'application/json') throw new ChatError('invalid', 'JSON content type required')
         const input: unknown = JSON.parse((await body(request, 256 * 1024)).toString('utf8'))
+        if (project?.[2] === 'default-model') return json(200, await bridge.call('set-default-model', { projectId: project[1], ...defaultModelSchema.parse(input) }, controller.signal))
         if (route === 'storage/clean') return json(200, uploads.clean())
         if (route === 'files/drafts') {
           const draft = z.object({ owner: z.string().min(1).max(300), ids: z.array(z.uuid()).max(10) }).parse(input)
@@ -117,7 +118,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
       json(404, { error: 'Unknown chat endpoint' })
     })().catch(error => {
       const code = error instanceof ChatError ? error.code : 'invalid'
-      const status = code === 'too_large' ? 413 : code === 'invalid' ? 400 : code === 'unlinked' ? 404 : 503
+      const status = code === 'too_large' ? 413 : code === 'invalid' || code === 'model_unavailable' ? 400 : code === 'unlinked' ? 404 : 503
       json(status, { code, error: error instanceof ChatError ? error.message : 'Invalid chat request' })
     })
     return true
