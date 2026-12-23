@@ -1,18 +1,17 @@
 //! Electron-derived Markdown styling and acknowledged clipboard actions.
 use crate::{State, appearance::{Mode, Theme}, client::Message, shell, transcript};
-use rune::{El, TextStyle, Tx, col, el, text};
+use rune::{El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Markdown, MarkdownStyle, markdown::StreamSourceKey};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
 pub enum Phase { #[default] Idle, Pending, Copied, Failed }
 #[derive(Default)]
-pub struct Feedback { pub key: String, pub phase: Phase, pub error: Option<String>, deadline: Option<f64> }
+pub struct Feedback { pub key: String, pub phase: Phase, deadline: Option<f64> }
 impl Feedback {
     fn finish(&mut self, requested: u64, current: u64, key: &str, result: Result<(), String>) {
         if requested != current || self.key != key { return; }
         self.phase = if result.is_ok() { Phase::Copied } else { Phase::Failed };
-        self.error = result.err().map(|e| format!("Could not copy: {e}. Try again."));
     }
     pub fn poll(&mut self, now: f64, tx: &mut Tx) -> bool {
         if self.phase != Phase::Copied { return false; }
@@ -53,12 +52,25 @@ fn code_icons(key: &str, copied: bool, copy: El, checks: El, reduced: bool) -> E
         .child(layer(copy, "idle", !copied, 0.65))
         .child(layer(checks, "success", copied, 0.75))
 }
-pub fn response_copy(s: &State, message: &Message, source: String) -> El {
+fn copy_warning(t: Theme, label: &str) -> El {
+    const WARNING: rune::Icon = rune::Icon { name: "copy-warning", view: 24.0,
+        body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3ZM12 9v4m0 4h.01"/></g>"# };
+    row().role("status").label(label).min_w(0.0).gap(6.0).px(2.0)
+        .child(rune::icon(&WARNING,14.0).color(t.warning).mt(2.0).a11y_hidden())
+        .child(text(label).font(TextStyle::new(11.0,400.0).lh(17.6)).color(t.warning).grow(1.0).min_w(0.0).wrap_anywhere())
+}
+pub fn response_copy(s: &State, group: &[Message]) -> El {
+    let Some(message) = group.last() else { return el(); };
+    let chunks = group.iter().map(transcript::body).filter(|body| !body.trim().is_empty());
+    if chunks.clone().next().is_none() { return el(); }
+    // Preserve the measured row while checking restored history for freshness.
+    if !s.replay_mode && s.transcript_stale { return el().h(40.0).a11y_hidden(); }
+    let source = chunks.collect::<Vec<_>>().join("\n\n");
     let key = format!("copy-{}", message.id); let p = phase(s, &key); let t = s.preferences.theme();
-    let mut out = col().w_full().pt(10.0).child(control(t, key, p, source,
+    let mut out = row().w_full().pt(10.0).center_y().gap(8.0).child(control(t, key, p, source,
         shell::icon(s, if p == Phase::Copied { "Check" } else { "Copy" }, 15.0, if p == Phase::Copied { t.ink } else { t.subtle })));
     if p == Phase::Copied { out = out.child(el().role("status").label("Markdown copied").absolute(0.0, 0.0).size(1.0, 1.0)); }
-    if p == Phase::Failed { out = out.child(text(s.clipboard.error.clone().unwrap_or_default()).role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).w_full().wrap()); }
+    if p == Phase::Failed { out = out.child(copy_warning(t, "Couldn’t copy Markdown. Try again.").grow(1.0)); }
     out
 }
 pub fn style(s: &State) -> MarkdownStyle {
@@ -105,7 +117,7 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
         let button = control(t, key, p, code, icons).size(36.0,36.0).label(name).help(name)
             .pin(None, Some(10.0), Some(10.0), None);
         let mut frame = el().w_full().child(card.key(format!("code-card-{id}-{kind}{block}")).pt(52.0).pb(26.0)).child(button);
-        if p == Phase::Failed { frame = col().w_full().child(frame).child(text("Could not copy code. Try again.").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger)); }
+        if p == Phase::Failed { frame = col().w_full().child(frame).child(copy_warning(t, "Couldn’t copy code. Try again.").w_full().mt(8.0)); }
         frame
     };
     let diff_frame = code_frame.clone();
@@ -142,6 +154,30 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn group_copy_skips_empty_chunks_and_retries_with_latest_edit() {
+        let mut s = crate::initial();
+        s.transcript_stale = false;
+        s.messages = crate::replay::stress_messages().into_iter().take(3).collect();
+        s.messages[0].body = "## Answer".into();
+        s.messages[1].body.clear();
+        s.messages[2].body = "```ts\nconst x = 1\n```".into();
+        let mut rt = rune::Runtime::new(s, |s,_| response_copy(s, &s.messages), (400.0, 100.0), rune::Env::new(true,1.0));
+        let key = "copy-stress-0002";
+        rt.frame(0.0);
+        rt.click(key);
+        assert_eq!(rt.take_copy_request().as_deref(), Some("## Answer\n\n```ts\nconst x = 1\n```"));
+        rt.update(|s,_| {
+            s.clipboard.finish(s.generation, s.generation, key, Err("denied".into()));
+            s.messages[0].body = "**Updated**".into();
+        });
+        rt.frame(0.016);
+        assert!(rt.elements().iter().any(|e| e.text.as_deref() == Some("Couldn’t copy Markdown. Try again.")));
+        rt.click(key);
+        assert_eq!(rt.take_copy_request().as_deref(), Some("**Updated**\n\n```ts\nconst x = 1\n```"));
+        rt.update(|s,_| for message in &mut s.messages { message.body.clear(); });
+        rt.frame(0.016);
+        assert!(rt.find(key).is_none());
+    }
     #[test] fn cross_block_selection_and_code_clipboard_keep_text_boundaries() {
         let mut rt = rune::Runtime::new(crate::initial(), |s, _| col().w_full().child(fragment(s,"sample",
             "## Heading\n\nCafé **東京**\n\n> Quoted\n\n```rust\nlet x = 42;\n  run();\n```\n\nAfter",false)),

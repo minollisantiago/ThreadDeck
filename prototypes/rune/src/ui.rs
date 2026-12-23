@@ -217,11 +217,7 @@ fn message_row(s: &State, index: usize) -> El {
         content = content.child(text("edited").key(format!("message-edited-{}", message.id)).help(crate::transcript::timestamp(edited).1).font(font(10.0)).color(t.subtle).my(6.0));
     }
     if index == end && assistant && !working {
-        // Keep the copy row's 10px inset + 30px control in the measured
-        // height while restored history waits for its freshness check.
-        content = content.child(if !s.replay_mode && s.transcript_stale { el().h(40.0).a11y_hidden() }
-            else { crate::rich_text::response_copy(s, message,
-                messages[start..=index].iter().map(crate::transcript::body).collect::<Vec<_>>().join("\n\n")) });
+        content = content.child(crate::rich_text::response_copy(s, &messages[start..=index]));
     }
     if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
     let small=crate::responsive::small(s);
