@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Monitor, groupSessions, projectFor } from './monitor.ts'
 import type { Connection, RawSession, Registration, Source, SourceEvent } from './source.ts'
+import { rawSessionSchema } from './source.ts'
 import { discordLinks } from '../shared/model.ts'
 
 const project: Registration = { directory: '/projects/deck', channelId: '1561737628280164432', guildId: '1526236793048141935' }
@@ -11,6 +12,24 @@ const raw = (overrides: Partial<RawSession> = {}): RawSession => ({
 })
 
 describe('conversation grouping', () => {
+  it('uses latest family work/idle time, including separately linked descendants, but never viewed time', () => {
+    const root = rawSessionSchema.parse({ ...raw(), time: { updated: 100, idle: 150, viewed: 999 } })
+    const child = raw({ id: 'child', parentID: root.id, time: { updated: 200, idle: 250 }, metadata: { kimaki: { threadId: '1561737719133114459' } } })
+    const work = new Map([root, child].map(row => [row.id, { pending: false, checkedAt: 300 }]))
+    const grouped = groupSessions([project], [child, root], new Set(), new Set(), new Set(), work)
+    expect(grouped[0].sessions.find(row => row.id === root.id)).toMatchObject({ updatedAt: 100, activityAt: 250, cleanupProtected: false, cleanupCheckedAt: 300 })
+    work.set(child.id, { pending: true, checkedAt: 300 })
+    expect(groupSessions([project], [root, child], new Set(), new Set(), new Set(), work)[0].sessions.every(row => row.cleanupProtected)).toBe(true)
+    work.set(child.id, { pending: false, checkedAt: 300 })
+    expect(groupSessions([project], [root, child], new Set([child.id]), new Set(), new Set(), work)[0].sessions.every(row => row.cleanupProtected)).toBe(true)
+  })
+  it('fails closed on unknown inbox, missing ancestry, ambiguous owners and invalid activity', () => {
+    expect(groupSessions([project], [raw()], new Set(), new Set(), new Set())[0].sessions[0].cleanupProtected).toBe(true)
+    const work = new Map([['ses_root', { pending: false, checkedAt: 300 }]])
+    expect(groupSessions([project], [raw({ parentID: 'missing' })], new Set(), new Set(), new Set(), work)[0].sessions[0].cleanupProtected).toBe(true)
+    expect(groupSessions([project], [raw({ time: { updated: NaN } })], new Set(), new Set(), new Set(), work)[0].sessions[0].activityAt).toBeNull()
+    expect(groupSessions([project], [raw(), raw({ id: 'other' })], new Set(), new Set(), new Set(), work)[0].sessions[0].cleanupProtected).toBe(true)
+  })
   it('exposes the root session model without substituting a delegated agent model', () => {
     const model = { id: 'fixture-model', providerID: 'provider', variant: 'high' }
     const child = raw({ id: 'ses_child', parentID: 'ses_root', metadata: undefined, model: { id: 'child-model', providerID: 'provider' } })
@@ -63,6 +82,46 @@ function fixture() {
 }
 
 describe('monitor refresh', () => {
+  it('bounds cleanup inbox requests and gradually verifies unknown conversations', async () => {
+    const { monitor, source, connection, advance } = fixture()
+    advance(100 * 86_400_000)
+    const rows = Array.from({ length: 70 }, (_, index) => raw({ id: `ses_${index}`, metadata: { kimaki: { threadId: String(1561737719133114400n + BigInt(index)) } } }))
+    vi.mocked(connection.active).mockResolvedValue([])
+    vi.mocked(connection.recent).mockResolvedValue({ sessions: rows, limited: false })
+    source.pendingThreads = vi.fn(async () => [])
+    connection.pending = vi.fn(async () => false)
+    const first = await monitor.refresh()
+    expect(connection.pending).toHaveBeenCalledTimes(32)
+    expect(first.projects[0].sessions.filter(row => !row.cleanupProtected)).toHaveLength(32)
+    advance(30_000)
+    const second = await monitor.refresh()
+    expect(connection.pending).toHaveBeenCalledTimes(64)
+    expect(second.projects[0].sessions.filter(row => !row.cleanupProtected)).toHaveLength(64)
+  })
+  it('checks durable inbox and bridge submissions before allowing cleanup, including failures', async () => {
+    const { monitor, source, connection, advance } = fixture()
+    advance(100 * 86_400_000)
+    vi.mocked(connection.active).mockResolvedValue([])
+    source.pendingThreads = vi.fn(async () => [])
+    connection.pending = vi.fn(async () => false)
+    expect((await monitor.refresh()).projects[0].sessions[0].cleanupProtected).toBe(false)
+    vi.mocked(source.pendingThreads).mockResolvedValue(['1561737719133114458'])
+    advance(30_000)
+    expect((await monitor.refresh()).projects[0].sessions[0].cleanupProtected).toBe(true)
+    vi.mocked(source.pendingThreads).mockResolvedValue([])
+    vi.mocked(connection.pending).mockResolvedValue(true)
+    advance(30_000)
+    expect((await monitor.refresh()).projects[0].sessions[0].cleanupProtected).toBe(true)
+    vi.mocked(connection.pending).mockRejectedValue(new Error('Inbox unavailable'))
+    advance(30_000)
+    expect((await monitor.refresh()).projects[0].sessions[0].cleanupProtected).toBe(true)
+    vi.mocked(connection.pending).mockResolvedValue(false)
+    vi.mocked(source.pendingThreads).mockRejectedValue(new Error('Old bridge'))
+    advance(30_000)
+    const unavailable = await monitor.refresh()
+    expect(unavailable.cleanupAvailable).toBe(false)
+    expect(unavailable.projects[0].sessions[0].cleanupProtected).toBe(true)
+  })
   it('uses authoritative Kimaki links for legacy sessions without OpenCode metadata, including after hydration', async () => {
     const { monitor, source, connection, advance } = fixture()
     const legacy = raw({ metadata: undefined })

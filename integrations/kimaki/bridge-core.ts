@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { z, ZodError } from 'zod'
-import { ChatError, defaultModelSchema, submitSchema, publishedMessageSchema, threadIdSchema, type ChatSubmission, type PublishedMessage, type MessageChange, type OperationReceipt, type ModelCatalog, type ModelChoice } from '../../shared/chat.ts'
+import { ChatError, defaultModelSchema, submitSchema, receiptSchema, publishedMessageSchema, threadIdSchema, type ChatSubmission, type PublishedMessage, type MessageChange, type OperationReceipt, type ModelCatalog, type ModelChoice } from '../../shared/chat.ts'
 import { discordUserIdSchema, profileResponseSchema } from '../../shared/profile.ts'
 import { createScheduleOperations, type ScheduleAdapter } from './schedules-core.ts'
 import { schedulesCapability, scheduleNamesCapability } from '../../shared/schedules.ts'
@@ -12,6 +12,7 @@ export { ChatError }
 export { invocation, modelControls, parseInvocation } from '../../shared/slash.ts'
 
 export interface BridgeAdapter {
+  pendingThreads?(): Promise<string[]>
   action?(threadId: string, input: ChatAction): Promise<unknown>
   schedules?: ScheduleAdapter
   profile?(userId?: string): Promise<unknown>
@@ -200,6 +201,17 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
         case 'schedule-operation': {
           if (!schedules) throw new ChatError('unsupported', 'Schedules require an updated local Kimaki bridge. Prepare the fork and activate it when you choose to restart Kimaki.')
           value = route === 'schedules' ? await schedules.list() : route === 'schedule-submit' ? schedules.submit(input) : schedules.operation(z.uuid().parse(input.id))
+          break
+        }
+        case 'pending-work': {
+          // Unknown delivery remains protected after restart; never expire receipts.
+          const receipts = db.prepare("SELECT receipt FROM operations WHERE json_extract(receipt, '$.state') NOT IN ('submitted', 'failed')").all()
+          const scheduled = schedules ? (await schedules.list()).schedules.flatMap(schedule => schedule.threadId ? [schedule.threadId] : []) : []
+          const attention = adapter.pendingThreads ? await adapter.pendingThreads() : []
+          value = { threadIds: [...new Set(receipts.flatMap(row => {
+            const receipt = receiptSchema.parse(JSON.parse(String(row.receipt)))
+            return receipt.threadId ? [receipt.threadId] : []
+          }).concat(scheduled, attention))] }
           break
         }
         case 'threads': value = await adapter.threads(); break

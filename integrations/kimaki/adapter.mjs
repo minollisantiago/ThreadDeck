@@ -138,6 +138,10 @@ export function attachThreadDeckBridge(bot) {
     },
     ready: () => bot.discord.isReady() && bot.opencode.connected,
     linked,
+    async pendingThreads() {
+      const state = bot.store.getState()
+      return Object.entries(state.threads).filter(([threadId, thread]) => thread.agentUi?.some(prompt => prompt.sessionId === state.roots[threadId])).map(([threadId]) => threadId)
+    },
     async threads() { return { threads: Object.entries(bot.store.getState().roots).map(([threadId, sessionId]) => ({ threadId, sessionId })) } },
     async history(threadId, before) {
       await thread(threadId)

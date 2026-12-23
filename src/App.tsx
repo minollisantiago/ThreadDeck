@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown, CircleAlert, FolderPlus, Hash, Newspaper, Plus, SearchCode } from 'lucide-react'
+import { Archive, ChevronDown, CircleAlert, FolderPlus, Hash, Newspaper, Plus, SearchCode } from 'lucide-react'
 import { BrandLogo } from './components/brand-logo'
 import { TooltipHint } from './components/ui/tooltip'
 import { Kbd, KbdGroup } from './components/ui/kbd'
@@ -29,7 +29,7 @@ import { DesktopTitlebar } from './components/desktop-titlebar'
 import { ConversationSearch } from './components/conversation-search'
 import { isActive, isAttention, type Project, type Session, type Snapshot } from '../shared/model'
 import { snapshotStaleAfterMs } from '../shared/update-timing'
-import { SelectedSession, WorkspaceControls } from './chat/navigation'
+import { SelectedSession, SessionNavigation, WorkspaceControls } from './chat/navigation'
 import { ChatWorkspace } from './chat/workspace'
 import { WorkspaceRail } from './chat/workspace-rail'
 import { ScheduleSidebar } from './schedules/sidebar'
@@ -38,6 +38,8 @@ import { ProposalSidebar } from './proposals/sidebar'
 import { isGrouping, projectOrder, sessionOrder, stateGroups, visibleProjects, workingCount, type Filter, type Grouping } from './lib/view'
 import { allThreadWindow } from './lib/thread-window'
 import { PinLimitDialog } from './components/pin-limit-dialog'
+import { SessionManagement } from './components/session-management'
+import { useSessionCleanup } from './hooks/use-session-cleanup'
 
 const emptyProjects: Project[] = []
 
@@ -88,6 +90,8 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const openFinder = () => workspace ? workspace.find() : setHistoryOpen(true)
   const [query, setQuery] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [managementOpen, setManagementOpen] = useState(false)
+  const openSession = useContext(SessionNavigation)
   const [filter, setFilter] = useState<Filter>('active')
   const [grouping, setGrouping] = useState<Grouping>(() => saved('threaddeck:grouping', 'project', isGrouping))
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => saved('threaddeck:collapsed', {},
@@ -128,6 +132,8 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const { unread, markRead, markUnread, markAllRead, markProjectRead } = useUnread(projects)
   const pins = usePinned(projects)
   const later = useLater(projects)
+  const cleanup = useSessionCleanup(snapshot, now, pins.pinned, later.later, selectedSession, transportError)
+  const listedProjects = useMemo(() => projects.map(project => ({ ...project, sessions: project.sessions.filter(session => !cleanup.hidden.has(session.id)) })), [projects, cleanup.hidden])
   const selectedProject = useMemo(() => selectedSession ? projects.find(project => project.sessions.some(session => session.id === selectedSession))?.id : undefined, [projects, selectedSession])
   useEffect(() => {
     if (!selectedProject) return
@@ -150,7 +156,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const activeProjects = useMemo(() => verified ? visibleProjects(projects, '', 'active', 0, verified, unread, pins.pinned, selectedSession, later.later).length : 0, [verified, projects, unread, pins.pinned, selectedSession, later.later])
   // Only Recent depends on the clock; other tabs should not re-sort on each tick.
   const recentNow = filter === 'recent' ? now : 0
-  const shown = useMemo(() => projectOrder(visibleProjects(projects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later), verified, unread), [projects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later])
+  const shown = useMemo(() => projectOrder(visibleProjects(listedProjects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later), verified, unread), [listedProjects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later])
   const windows = useMemo(() => new Map(shown.map(project => [project.id, filter === 'all' ? allThreadWindow(project.sessions, pins.pinned, later.later) : project.sessions])), [shown, filter, pins.pinned, later.later])
   const groups = useMemo(() => grouping === 'state' ? stateGroups(shown.map(project => ({ ...project, sessions: windows.get(project.id)! })), verified, unread, pins.pinned) : [], [grouping, shown, windows, verified, unread, pins.pinned])
   const listOrder = useMemo(() => grouping === 'state' ? groups.flatMap(group => [group.id, ...group.threads.map(({ session }) => session.id)]).join(',') : shown.flatMap(project => [project.id, ...(collapsed[project.id] ? [] : sessionOrder(windows.get(project.id)!, verified, unread, pins.pinned).map(session => session.id))]).join(','), [grouping, groups, shown, windows, collapsed, verified, unread, pins.pinned])
@@ -196,12 +202,14 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       <div className="toolbar">
         <SidebarSearch inputRef={search} query={query} setQuery={setQuery} placeholder="Search projects or sessions…" label="Search projects or sessions" hint="Filter projects or sessions" />
         {!workspace && searchAction}
+        <TooltipHint label="Manage conversations and automatic cleanup"><Button variant="ghost" size="icon" aria-label="Manage conversations and automatic cleanup" aria-haspopup="dialog" onClick={() => setManagementOpen(true)}><Archive aria-hidden="true" /></Button></TooltipHint>
         <div className="filter-toolbar">
         <FilterTabs filter={filter} setFilter={setFilter} />
         </div>
       </div>
 
       <ConnectionNotice visible={!verified && !loading} hasSnapshot={Boolean(snapshot?.lastSuccessAt)} />
+      {cleanup.hidden.size > 0 && <button className="cleanup-summary" onClick={() => setManagementOpen(true)}>{cleanup.hidden.size} older {cleanup.hidden.size === 1 ? 'conversation hidden' : 'conversations hidden'} · Manage / Restore</button>}
       <div className="section-caption"><span>{grouping === 'project' ? 'PROJECTS' : 'STATES'} <span className="caption-count">{(grouping === 'project' ? shown.length : groups.length).toString().padStart(2, '0')}</span></span><ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} allProjectsCollapsed={allProjectsCollapsed} toggleProjects={toggleProjects} projectControls={shown.length ? 'thread-projects' : ''} /></div>
       <div className="project-list" id="thread-projects" ref={results}>
         {grouping === 'state' && <StatePanels groups={groups} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} graphical={false} />}
@@ -213,7 +221,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
     </main></>}
     {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
-  </div>{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
+  </div>{managementOpen && <SessionManagement projects={projects} hidden={cleanup.hidden} settings={cleanup.settings} setSettings={cleanup.setSettings} restore={cleanup.restore} open={openSession ?? undefined} error={cleanup.error || (snapshot?.cleanupAvailable === false ? 'Automatic hiding is paused: pending-work checks are unavailable. Update the local Kimaki bridge to enable them.' : '')} close={() => setManagementOpen(false)} />}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }
 
 function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Snapshot | null; sessionId: string; transportError: boolean }) {

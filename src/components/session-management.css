@@ -1,0 +1,32 @@
+.session-management {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 48px);
+  padding: 24px;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  overflow: auto;
+}
+.session-management::backdrop { background: #0008; }
+.session-management header, .session-management nav, .cleanup-days, .managed-conversations li { display: flex; align-items: center; gap: 12px; }
+.session-management header { justify-content: space-between; margin-bottom: 20px; }
+.session-management h2 { font-size: 20px; font-weight: 600; }
+.session-management h3 { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+.session-management form { border-bottom: 1px solid var(--border); margin-bottom: 20px; padding-bottom: 12px; }
+.session-management p, .managed-conversations small { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 10px 0; }
+.session-management label { display: block; font-size: 13px; margin: 10px 0; }
+.session-management .cleanup-enabled { display: flex; gap: 8px; align-items: center; }
+.session-management input:not([type=checkbox]), .session-management select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; min-width: 0; }
+.cleanup-days input { width: 110px; }
+.management-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.management-filters input { flex: 1 1 200px; }
+.managed-conversations { list-style: none; padding: 0; }
+.managed-conversations li { padding: 12px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.managed-conversations li > div { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.managed-conversations strong { font-size: 14px; font-weight: 500; }
+.managed-conversations small { display: block; margin: 2px 0; }
+.session-management nav { justify-content: space-between; margin-top: 16px; font-size: 13px; }
+.cleanup-summary { display: block; margin: 8px 0 12px; color: var(--muted); font-size: 12px; text-align: left; }
+.cleanup-summary:hover { color: var(--text); text-decoration: underline; }

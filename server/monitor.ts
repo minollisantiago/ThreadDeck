@@ -5,7 +5,7 @@ import type { Connection, RawSession, Registration, Source, SourceEvent } from '
 
 function relevantEvent(type: string) {
   return type.startsWith('form.') || type.startsWith('permission.')
-    || /^session\.(created|deleted|forked|moved|renamed|archived|unarchived|metadata\.updated|model\.selected|agent\.selected|status|idle|execution\.(started|succeeded|failed|interrupted))$/.test(type)
+    || /^session\.(created|deleted|forked|moved|renamed|archived|unarchived|metadata\.updated|model\.selected|agent\.selected|status|idle|inbox\..+|execution\.(started|succeeded|failed|interrupted))$/.test(type)
 }
 
 // Limit simultaneous requests without dropping active sessions from the result.
@@ -40,6 +40,7 @@ export function projectFor(session: RawSession, projects: Registration[]) { retu
 export function groupSessions(
   registrations: Registration[], sessions: RawSession[], active: Set<string>,
   inputs: Set<string>, permissions: Set<string>,
+  work?: Map<string, { pending: boolean; checkedAt: number }>,
 ): Project[] {
   const groups = registrations.map(p => ({
     id: p.channelId, name: path.basename(p.directory), directory: p.directory, sessions: [] as Session[],
@@ -47,7 +48,7 @@ export function groupSessions(
   const resolveProject = projectResolver(registrations)
   const groupsById = new Map(groups.map(group => [group.id, group]))
   const byId = new Map(sessions.map(s => [s.id, s]))
-  const threads = new Map<string, { session: RawSession; agents: Set<string>; input: boolean; permission: boolean }>()
+  const threads = new Map<string, { session: RawSession; agents: Set<string>; input: boolean; permission: boolean; activity: number | null; protected: boolean; checkedAt: number }>()
   function owner(raw: RawSession) {
     let current = raw
     const seen = new Set<string>()
@@ -64,13 +65,34 @@ export function groupSessions(
   for (const raw of sessions) {
     const root = owner(raw), thread = root.metadata?.kimaki?.threadId
     if (!thread || !/^\d{17,20}$/.test(thread)) continue
-    if (!threads.has(thread)) threads.set(thread, { session: root, agents: new Set(), input: false, permission: false })
+    if (!threads.has(thread)) threads.set(thread, { session: root, agents: new Set(), input: false, permission: false, activity: 0, protected: false, checkedAt: Infinity })
     const entry = threads.get(thread)!
+    const evidence = work?.get(raw.id)
+    entry.activity = entry.activity !== null && Number.isFinite(raw.time.updated) && raw.time.updated > 0 ? Math.max(entry.activity, raw.time.updated, raw.time.idle ?? 0) : null
+    entry.protected ||= entry.session.id !== root.id || !evidence || evidence.pending || raw.outcome === 'failed' || Boolean(raw.parentID && !byId.has(raw.parentID))
+    entry.checkedAt = Math.min(entry.checkedAt, evidence?.checkedAt ?? 0)
     if (active.has(raw.id)) entry.agents.add(raw.id)
     entry.input ||= inputs.has(raw.id)
     entry.permission ||= permissions.has(raw.id)
   }
-  for (const { session: raw, agents, input, permission } of threads.values()) {
+  // Separately linked descendants keep their own row, but their work still
+  // protects an ancestor conversation. Fold independently of inventory order.
+  const byRoot = new Map([...threads.values()].map(entry => [entry.session.id, entry]))
+  for (const raw of sessions) {
+    let current: RawSession | undefined = raw
+    const seen = new Set<string>()
+    while (current?.parentID && !seen.has(current.id)) {
+      seen.add(current.id)
+      current = byId.get(current.parentID)
+      if (!current) break
+      const entry = byRoot.get(current.id), evidence = work?.get(raw.id)
+      if (!entry) continue
+      entry.activity = entry.activity !== null && Number.isFinite(raw.time.updated) && raw.time.updated > 0 ? Math.max(entry.activity, raw.time.updated, raw.time.idle ?? 0) : null
+      entry.protected ||= !evidence || evidence.pending || active.has(raw.id) || inputs.has(raw.id) || permissions.has(raw.id) || raw.outcome === 'failed' || seen.has(current.id)
+      entry.checkedAt = Math.min(entry.checkedAt, evidence?.checkedAt ?? 0)
+    }
+  }
+  for (const { session: raw, agents, input, permission, activity, protected: protectedWork, checkedAt } of threads.values()) {
     if (raw.time.archived && !agents.size) continue
     const project = resolveProject(raw)
     const group = project && groupsById.get(project.channelId)
@@ -79,6 +101,8 @@ export function groupSessions(
       id: raw.id, projectId: group.id, title: raw.title || 'Untitled session',
       threadId: raw.metadata!.kimaki!.threadId!, guildId: project.guildId,
       updatedAt: raw.time.updated, agentCount: agents.size,
+      activityAt: activity, cleanupProtected: protectedWork || agents.size > 0 || input || permission,
+      cleanupCheckedAt: Number.isFinite(checkedAt) ? checkedAt : 0,
       ...(raw.model && { model: raw.model }),
       status: permission ? 'permission' : input ? 'input'
         : agents.size ? 'working' : raw.outcome === 'failed' ? 'error' : 'idle',
@@ -105,6 +129,7 @@ export class Monitor {
   private guilds = new Map<string, { guildId: string | null; checkedAt: number }>()
   private endpoint: Connection | undefined
   private responses = new Map<string, { updatedAt: number; responseAt: number | null }>()
+  private work = new Map<string, { pending: boolean; checkedAt: number }>()
   private pending: Promise<Snapshot> | undefined
   private fullRequested = false
   private snapshot: Snapshot = {
@@ -300,7 +325,48 @@ export class Monitor {
         this.guilds.set(project.channelId, { guildId, checkedAt: now })
         return { ...project, guildId }
       })
-      const projects = groupSessions(registrations, [...sessions.values()], new Set(activeIds), inputs, permissions)
+      // Cache idle inbox checks between reconciliations. Inbox events invalidate
+      // them immediately; lack of a supported bridge or inbox API fails closed.
+      let pendingThreads: Set<string> | null = null
+      try { if (this.source.pendingThreads) pendingThreads = new Set(await this.source.pendingThreads()) } catch { /* older bridges cannot authorize cleanup */ }
+      const participates = (row: RawSession) => {
+        let current: RawSession | undefined = row
+        const seen = new Set<string>()
+        while (current && !seen.has(current.id)) {
+          seen.add(current.id)
+          if (current.metadata?.kimaki?.threadId && resolveProject(current)) return true
+          current = current.parentID ? sessions.get(current.parentID) : undefined
+        }
+        return false
+      }
+      const candidates: RawSession[] = []
+      for (const row of [...sessions.values()].filter(participates)) {
+        if (!pendingThreads || !this.endpoint.pending) { this.work.delete(row.id); continue }
+        if (activeIds.includes(row.id) || inputs.has(row.id) || permissions.has(row.id) || pendingThreads.has(row.metadata?.kimaki?.threadId ?? '')) {
+          this.work.set(row.id, { pending: true, checkedAt: now }); continue
+        }
+        // Recent work cannot qualify even for the minimum one-day setting.
+        if (row.time.updated >= now - 86_400_000) {
+          this.work.delete(row.id); continue
+        }
+        if (changed.has(row.id)) this.work.delete(row.id)
+        const cached = this.work.get(row.id)
+        if (!cached || now - cached.checkedAt >= reconciliationIntervalMs) candidates.push(row)
+      }
+      // Gradual, bounded verification: large inventories must not turn cleanup
+      // into thousands of HTTP calls on every live-status reconciliation. Unknown
+      // families stay visible; inbox events invalidate evidence immediately.
+      candidates.sort((a, b) => (this.work.get(a.id)?.checkedAt ?? -Infinity) - (this.work.get(b.id)?.checkedAt ?? -Infinity))
+      await mapLimit(candidates.slice(0, 32), async row => {
+        try {
+          this.work.set(row.id, { pending: await this.endpoint!.pending!(row.id), checkedAt: now })
+        } catch { this.work.delete(row.id) }
+      })
+      for (const id of this.work.keys()) if (!sessions.has(id)) this.work.delete(id)
+      const projects = groupSessions(registrations, [...sessions.values()], new Set(activeIds), inputs, permissions, this.work)
+      for (const session of projects.flatMap(project => project.sessions)) {
+        session.cleanupProtected ||= !pendingThreads || pendingThreads.has(session.threadId) || this.limited || !attention.every(Boolean)
+      }
       await mapLimit(projects.flatMap(project => project.sessions), async session => {
         if (session.agentCount > 0) return
         const cached = this.responses.get(session.id)
@@ -310,12 +376,16 @@ export class Monitor {
           this.responses.set(session.id, { updatedAt: session.updatedAt, responseAt: session.responseAt })
         } catch { session.responseAt = cached?.responseAt ?? null }
       })
+      for (const session of projects.flatMap(project => project.sessions)) {
+        if (session.activityAt !== null && session.activityAt !== undefined && session.responseAt) session.activityAt = Math.max(session.activityAt, session.responseAt)
+      }
       const visibleIds = new Set(projects.flatMap(p => p.sessions.map(s => s.id)))
       for (const id of this.responses.keys()) if (!visibleIds.has(id)) this.responses.delete(id)
       this.snapshot = {
         projects,
         health: 'connected', checkedAt: this.clock(), lastSuccessAt: this.clock(),
         attentionAvailable: attention.every(Boolean), inventoryLimited: this.limited, message: null,
+        cleanupAvailable: pendingThreads !== null && Boolean(this.endpoint.pending),
       }
       this.inventory = sessions
       this.registrations = registrations

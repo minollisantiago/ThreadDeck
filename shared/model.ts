@@ -8,6 +8,10 @@ export const sessionSchema = z.object({
   guildId: z.string().nullable(), status: statusSchema, updatedAt: z.number(),
   agentCount: z.number(),
   responseAt: z.number().nullable().optional(),
+  // Work recency across the conversation family, not a read/view watermark.
+  activityAt: z.number().nullable().optional(),
+  cleanupProtected: z.boolean().optional(),
+  cleanupCheckedAt: z.number().optional(),
   model: sessionModelSchema.optional(),
 })
 export type Session = z.infer<typeof sessionSchema>
@@ -20,6 +24,7 @@ export const snapshotSchema = z.object({
   health: z.enum(['connected', 'stale', 'disconnected']),
   lastSuccessAt: z.number().nullable(), checkedAt: z.number(),
   attentionAvailable: z.boolean(), inventoryLimited: z.boolean(),
+  cleanupAvailable: z.boolean().optional(),
   message: z.string().nullable(),
 })
 export type Snapshot = z.infer<typeof snapshotSchema>

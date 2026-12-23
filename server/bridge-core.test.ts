@@ -24,6 +24,35 @@ it('returns the published payload including Components V2, never a harness trans
   expect(result).toMatchObject({ data: { ok: true, value: { messages: [{ content: message.content, components: message.components }] } } })
   expect(await call('snapshot', { threadId: '100000000000000099' })).toMatchObject({ data: { ok: false, error: { code: 'unlinked' } } })
 })
+it('reports pending and uncertain submissions without changing or expiring receipts', async () => {
+  const { call, filename, restart } = await setup()
+  const db = new DatabaseSync(filename)
+  const insert = db.prepare('INSERT INTO operations VALUES (?, ?, ?)')
+  for (const [index, state] of ['accepted', 'dispatching', 'unknown', 'submitted', 'failed'].entries()) {
+    const receipt = { id: crypto.randomUUID(), state, threadId: `10000000000000000${index}`, updatedAt: 1, messageIds: [] }
+    insert.run(receipt.id, 'fixture', JSON.stringify(receipt))
+  }
+  db.close()
+  const expected = ['100000000000000000', '100000000000000001', '100000000000000002']
+  expect(await call('pending-work')).toMatchObject({ data: { ok: true, value: { threadIds: expected } } })
+  await restart()
+  expect(await call('pending-work')).toMatchObject({ data: { ok: true, value: { threadIds: expected } } })
+})
+it('protects existing threads targeted by planned, running or failed scheduled work', async () => {
+  const schedule = { id: 1, projectId: id, status: 'planned', kind: 'at', expression: '2027-01-01T00:00:00Z', timezone: 'UTC', nextRunAt: '2027-01-01T00:00:00Z', prompt: 'Follow up', preview: 'Follow up', threadId: mid, notifyOnly: false, agent: null, model: null, preRun: null, allowConcurrency: false, lastError: null, revision: 'a'.repeat(64), editable: true }
+  const list = vi.fn(async () => ({ schedules: [schedule], checkedAt: 1 }))
+  const { call } = await setup({ schedules: { list, mutate: async () => ({}) } })
+  expect(await call('pending-work')).toMatchObject({ data: { ok: true, value: { threadIds: [mid] } } })
+  list.mockRejectedValue(new Error('Scheduler unavailable'))
+  expect(await call('pending-work')).toMatchObject({ data: { ok: false } })
+})
+it('includes pending Kimaki agent choices and fails closed when their state is unavailable', async () => {
+  const pendingThreads = vi.fn(async () => [id])
+  const { call } = await setup({ pendingThreads })
+  expect(await call('pending-work')).toMatchObject({ data: { ok: true, value: { threadIds: [id] } } })
+  pendingThreads.mockRejectedValue(new Error('State unavailable'))
+  expect(await call('pending-work')).toMatchObject({ data: { ok: false } })
+})
 it('keeps profiles optional for old adapters and validates chosen user IDs', async () => {
   const disabled = await setup()
   expect(await disabled.call('profile')).toMatchObject({ data: { ok: false, error: { code: 'unsupported' } } })
