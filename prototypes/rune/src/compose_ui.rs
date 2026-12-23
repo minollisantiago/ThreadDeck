@@ -3,6 +3,20 @@ use crate::{State, appearance, client::Message, composer, shell};
 use rune::{El, ScrollSpec, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 #[path="editor_completion.rs"] mod completion;
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.8) }
+pub fn jump_latest(s: &mut State, tx: &mut Tx) {
+    s.navigation.target = None;
+    s.navigation.active = false;
+    s.away = false;
+    s.changed_while_away = false;
+    if s.composer.expanded {
+        // Restore the transcript at the new prompt, not the saved reading anchor.
+        s.composer.editor_away = false;
+        s.composer.editor_anchor = None;
+        toggle(s, tx);
+    } else {
+        tx.scroll_to_bottom(s.viewport_key());
+    }
+}
 pub fn toggle(s: &mut State, tx: &mut Tx) {
     if s.draft_key().is_none() || s.demo || s.replay_mode { return; }
     s.composer.editor_prefix = None;
@@ -186,7 +200,7 @@ pub fn view(s: &State) -> El {
                  if s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) {
                      tx.focus("vim-command-line", true); return true;
                  }
-                if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, if event.mods.shift { "queue" } else { "send" }); return true; }
+                if event.key == rune::Key::Enter && event.mods.cmd { composer::send(s, tx, if event.mods.shift { "queue" } else { "send" }); return true; }
                 let vim = s.composer.expanded && s.preferences.vim_enabled();
                 let insert = s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.mode() == modalkit::env::vim::VimMode::Insert);
                 if (!vim || insert && event.key != rune::Key::Escape) && crate::command_picker::inline_key(s, event, tx) { return true; }
@@ -266,7 +280,7 @@ pub fn view(s: &State) -> El {
     if s.controls.supports("audio-prompt")&&!s.composer.recording.pending()&&!draft.is_some_and(|d|d.files.iter().any(|file|file.audio_prompt)){
         tools=tools.child(crate::composer_chrome::tool(s,"record-audio","Record audio prompt",!crate::audio_recording::can_start(s),crate::audio_recording::start));
     }
-    tools=tools.child(crate::composer_chrome::tool(s,"send-message",if pending{"Pending…"}else if queued{"Queue"}else{"Send"},blocked||empty||too_long||queued&&!s.controls.supports("queue"),move|s,_|composer::send(s,if queued{"queue"}else{"send"})));
+    tools=tools.child(crate::composer_chrome::tool(s,"send-message",if pending{"Pending…"}else if queued{"Queue"}else{"Send"},blocked||empty||too_long||queued&&!s.controls.supports("queue"),move|s,tx|composer::send(s,tx,if queued{"queue"}else{"send"})));
     editor = editor.child(tools);
     if s.composer.dragging {
         editor = editor.child(col().key("file-drop-hint").absolute(0.0, 0.0).w_full().h_full().center().gap(8.0).radius(15.0).fill(t.surface).border(1.0, t.accent).a11y_hidden()
