@@ -5,9 +5,10 @@
 .chat-audio-track { position: relative; flex: 1; min-width: 40px; height: 24px; }
 .chat-audio-track input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .chat-audio-track:focus-within { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: 2px; }
-.chat-audio-waveform { display: block; width: 100%; height: 24px; pointer-events: none; fill: var(--muted); }
-.chat-audio-waveform .played { fill: var(--accent-ink); }
-.chat-audio-track[data-waveform=unavailable] .chat-audio-waveform { opacity: .6; }
+.chat-audio .chat-audio-track, .chat-audio-waveform { height: 32px; }
+.chat-audio-waveform { display: block; width: 100%; pointer-events: none; fill: #84818f; }
+.chat-audio-waveform g { filter: drop-shadow(0 0 3px #ff7fad); }
+:root[data-appearance=light] .chat-audio-waveform { filter: brightness(.62); fill: #bbb6c9; }
 .chat-audio-time { min-width: 30px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 11px; color: var(--muted); }
 .chat-audio .chat-audio-speed { flex-shrink: 0; min-width: 34px; padding: 2px 4px; border-radius: 4px; background: color-mix(in srgb, var(--muted) 10%, transparent); color: var(--muted); font: 10px/1.3 var(--font); font-variant-numeric: tabular-nums; }
 .chat-audio-speed:hover { background: var(--hover); color: var(--text); }

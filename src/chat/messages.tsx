@@ -52,7 +52,7 @@ const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuat
   }
   function fileView(message: PublishedMessage, file: PublishedMessage['attachments'][number]): ReactNode {
     const url = attachmentUrl(threadId, message.id, file.id)
-    if (!(file.width && file.height) && inlineAudioType(file.filename, file.content_type)) return <AudioMessage key={file.id} src={url} name={file.filename} duration={typeof file.duration_secs === 'number' ? file.duration_secs : undefined} waveform={typeof file.waveform === 'string' ? file.waveform : undefined} forward={forwardAudio ? () => forwardAudio(file.filename, url) : undefined} />
+    if (!(file.width && file.height) && inlineAudioType(file.filename, file.content_type)) return <AudioMessage key={file.id} src={url} name={file.filename} size={file.size} duration={typeof file.duration_secs === 'number' ? file.duration_secs : undefined} waveform={typeof file.waveform === 'string' ? file.waveform : undefined} forward={forwardAudio ? () => forwardAudio(file.filename, url) : undefined} />
     const html = /\.html?$/i.test(file.filename) || file.content_type?.split(';')[0].trim().toLowerCase() === 'text/html'
     return inlineImageType(file.filename, file.content_type) ? imageView(url, file.filename, file.id, file.width, file.height) : <AttachmentRow key={file.id} name={file.filename} size={file.size} url={url} preview={html ? () => preview(file.filename, url) : undefined} />
   }
