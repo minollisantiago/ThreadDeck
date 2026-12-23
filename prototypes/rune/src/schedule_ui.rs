@@ -154,7 +154,7 @@ fn config(s: &State, label: &str, value: El) -> El {
         .child(text(label).font(font(10.0)).color(s.preferences.theme().subtle).w(170.0))
         .child(value.grow(1.0).min_w(150.0))
 }
-fn action(s: &State, key: &str, label: &str, icon: Option<&str>, style: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+pub(crate) fn action(s: &State, key: &str, label: &str, icon: Option<&str>, style: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme(); let danger = style == "danger";
     let mut body = row().key(key).role("button").label(label).focusable(true).h(36.0).px(12.0).gap(8.0).center().radius(8.0)
         .fill(if danger { appearance::mix(t.danger, t.surface, 0.12) } else if style == "primary" { t.row } else { t.surface })

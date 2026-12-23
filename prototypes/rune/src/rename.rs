@@ -72,6 +72,7 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
                         }
                     }
                 }
+                s.retention.inventory_changed();
                 s.finder.reindex(&s.projects); s.rename.open = false; s.controls.status = Some("Conversation renamed".into());
                 crate::refresh(s);
                 if let Some(thread) = &s.thread { tx.focus(format!("composer-{thread}"), true); }

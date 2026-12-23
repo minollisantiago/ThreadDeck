@@ -26,6 +26,7 @@ pub fn open(s: &mut State, id: &str, tx: &mut Tx) {
     s.responsive.drawer=false;
     s.choosing_project = false;
     s.schedules.visible = false;
+    crate::retention::close(s, tx);
     s.proposals.visible = false;
     s.plugins.visible = false;
     crate::route_history::checkpoint(s); crate::reading::leave(s, tx);

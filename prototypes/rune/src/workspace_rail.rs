@@ -103,6 +103,7 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
         .child(button(s, "rail-threads", "MessagesSquare", "Threads", s.conversation_visible(), false, |s, tx| {
             s.moonlight = None;
             s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = false;
+            crate::retention::close(s, tx);
             crate::catch_up::leave(s, tx); s.finder.clear();
             if !crate::responsive::narrow(s) { s.preferences.sidebar_hidden = false; s.save_preferences(); }
             crate::responsive::reveal(s,tx);

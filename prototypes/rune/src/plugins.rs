@@ -56,6 +56,7 @@ pub fn refresh(s: &mut State) {
     let j = s.plugins.journal.clone(); s.plugins.worker.request((s.port, j), |(port, j)| read(port, &j, true));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    crate::retention::close(s, tx);
     s.plugins.calendar_view.visible = false;
     crate::reading::leave(s, tx); s.schedules.visible = false; s.proposals.visible = false; s.plugins.visible = true;
     refresh(s); tx.focus("plugins-refresh", true);

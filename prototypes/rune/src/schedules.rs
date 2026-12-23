@@ -66,6 +66,7 @@ pub fn refresh(s: &mut State) {
     s.schedules.worker.request(s.port, |port| client::get(port, "/api/schedules").and_then(decode));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    crate::retention::close(s, tx);
     s.proposals.visible = false;
     s.plugins.visible = false;
     crate::reading::leave(s, tx); s.schedules.visible = true;

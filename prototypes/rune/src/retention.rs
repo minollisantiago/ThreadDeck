@@ -7,7 +7,9 @@ use crate::{
 };
 use rune::{El, Latest, TextEdit, Tx, col, el, row, text, text_input};
 use serde_json::{Value, json};
-use std::{collections::HashSet, time::Duration};
+use std::{cell::OnceCell, collections::HashSet, time::Duration};
+
+type Position = (usize, usize);
 
 pub struct Manager {
     pub worker: Latest<(String, Result<Value, String>)>,
@@ -16,11 +18,16 @@ pub struct Manager {
     next: f64,
     view: Value,
     hidden: HashSet<String>,
+    protected: HashSet<String>,
+    kept: HashSet<String>,
+    index: OnceCell<Vec<(Position, String)>>,
+    matches: OnceCell<Vec<Position>>,
     query: TextEdit,
     confirm: TextEdit,
     days: TextEdit,
     delete_days: TextEdit,
     project: Option<String>,
+    choosing_project: bool,
     only_hidden: bool,
     page: usize,
     settings: bool,
@@ -38,11 +45,16 @@ impl Manager {
             next: 0.,
             view: Value::Null,
             hidden: HashSet::new(),
+            protected: HashSet::new(),
+            kept: HashSet::new(),
+            index: OnceCell::new(),
+            matches: OnceCell::new(),
             query: TextEdit::new(""),
             confirm: TextEdit::new(""),
             days: TextEdit::new("30"),
             delete_days: TextEdit::new("60"),
             project: None,
+            choosing_project: false,
             only_hidden: false,
             page: 0,
             settings: false,
@@ -52,7 +64,71 @@ impl Manager {
             message: String::new(),
         }
     }
+    pub fn inventory_changed(&mut self) {
+        self.index.take();
+        self.matches.take();
+    }
+
+    fn update_view(&mut self, value: &Value) {
+        let ids = |key: &str| -> HashSet<String> {
+            value[key].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect()
+        };
+        let hidden = ids("hidden");
+        if self.only_hidden && self.hidden != hidden { self.matches.take(); }
+        self.hidden = hidden;
+        self.protected = ids("protected");
+        self.kept = ids("kept");
+        self.view = value.clone();
+    }
 }
+
+// Build only when browsing. Store positions so the page reads the current
+// sessions directly, without cloning every conversation on each Rune frame.
+fn matches(s: &State) -> &[Position] {
+    let m = &s.retention;
+    m.matches.get_or_init(|| {
+        let index = m.index.get_or_init(|| {
+            let mut rows = Vec::new();
+            for (i, p) in s.projects.iter().enumerate() {
+                for (j, x) in p.sessions.iter().enumerate() {
+                    rows.push(((i, j), format!("{} {}", p.name, x.title).to_lowercase()));
+                }
+            }
+            rows.sort_by_key(|&((i,j), _)| s.projects[i].sessions[j].updated_at);
+            rows
+        });
+        let query = m.query.text.to_lowercase();
+        index.iter().filter_map(|&((i,j), ref label)| {
+            let p = &s.projects[i];
+            (m.project.as_ref().is_none_or(|id| id == &p.id)
+                && (!m.only_hidden || m.hidden.contains(&p.sessions[j].id))
+                && label.contains(&query)).then_some((i,j))
+        }).collect()
+    })
+}
+
+fn select_eligible(s: &mut State, _: &mut Tx) {
+    s.retention.selected = matches(s).iter().filter_map(|&(i,j)| {
+        let id = &s.projects[i].sessions[j].id;
+        (!s.retention.protected.contains(id)).then(|| id.clone())
+    }).collect();
+}
+
+fn review_selection(s: &mut State, _: &mut Tx) {
+    let m = &s.retention;
+    let jobs: Vec<_> = matches(s).iter().filter_map(|&(i,j)| {
+        let p = &s.projects[i];
+        let id = &p.sessions[j].id;
+        (m.selected.contains(id) && m.hidden.contains(id) && !m.protected.contains(id))
+            .then(|| json!({"action":"preview","id":id,"projectId":p.id}))
+    }).collect();
+    if jobs.len() == m.selected.len() && (jobs.len() == 1 || m.project.is_some()) {
+        request(s, jobs);
+    } else {
+        s.retention.message = "Selection changed. Check the selected conversations and try again.".into();
+    }
+}
+
 pub fn hidden(s: &State, x: &Session) -> bool {
     s.retention.hidden.contains(&x.id)
         && x.status == "idle"
@@ -141,13 +217,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             Ok(list) => {
                 let value = &list[0];
                 if value["policy"].is_object() {
-                    m.hidden = value["hidden"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect();
-                    m.view = value.clone();
+                    m.update_view(value);
                     if action != "sync" {
                         m.message = "Changes saved".into();
                         m.selected.clear();
@@ -156,8 +226,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     }
                 } else {
                     match action.as_str() {
-                        "backups" => m.copies = value.as_array().cloned(),
-                        "preview" => {
+                        "backups" if m.open => m.copies = value.as_array().cloned(),
+                        "preview" if m.open => {
                             m.plans = list.as_array().cloned().unwrap_or_default();
                             m.confirm = TextEdit::new("");
                             tx.focus("retention-confirm", true);
@@ -205,41 +275,47 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     if s.demo {
         return;
     }
+    if s.retention.open { close(s,tx); return; }
+    crate::reading::leave(s,tx);
+    crate::catch_up::leave(s,tx);
+    s.finder.clear();
+    s.responsive.drawer = false;
     s.retention.open = true;
     s.retention.next = 0.;
     tx.focus("retention-query", true);
     tx.request_poll();
 }
-fn close(s: &mut State, _: &mut Tx) {
+pub fn close(s: &mut State, tx: &mut Tx) {
     let m = &mut s.retention;
+    if !m.open {return;}
     m.open = false;
+    m.inventory_changed();
+    m.choosing_project = false;
     m.plans.clear();
     m.copies = None;
     m.settings = false;
     m.selected.clear();
     m.confirm = TextEdit::new("");
+    crate::reading::restore(s,tx);
 }
 fn input(s: &State, edit: &TextEdit, key: &str, label: &str) -> El {
     let t = s.preferences.theme();
-    text_input(edit, dialogs::font(14.))
+    text_input(edit, dialogs::font(12.))
         .key(key)
         .label(label)
         .placeholder(label, t.subtle)
         .single_line()
-        .h(36.)
+        .h(40.)
         .w_full()
         .px(10.)
         .color(t.text)
-        .fill(t.surface)
+        .fill(t.ground)
         .border(1., t.rule)
         .radius(6.)
         .focus_ring(2., 1., t.ink)
 }
 fn action(s: &State, key: &str, label: &str, cb: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    dialogs::action(s, key, label, false, false, cb).disabled(s.retention.busy)
-}
-fn contains(data: &Value, id: &str) -> bool {
-    data.as_array().is_some_and(|v| v.iter().any(|k| k == id))
+    crate::schedule_ui::action(s, key, label, None, "outline", cb).disabled(s.retention.busy)
 }
 fn policy(s: &mut State, enabled: bool, delete: bool) {
     let m = &s.retention;
@@ -253,7 +329,7 @@ fn policy(s: &mut State, enabled: bool, delete: bool) {
         json!({"action":"policy","revision":m.view["revision"],"confirmation":m.confirm.text,"policy":{"enabled":enabled,"days":m.days.text.parse::<u32>().ok(),"deleteDays":m.delete_days.text.parse::<u32>().ok(),"projectId":project}}),
     );
 }
-pub fn modal(s: &State, viewport: (f32, f32)) -> El {
+pub fn view(s: &State) -> El {
     let m = &s.retention;
     if !m.open {
         return el();
@@ -261,23 +337,16 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
     let t = s.preferences.theme();
     let note = |label: String| {
         text(label)
-            .font(dialogs::font(13.))
+            .font(dialogs::font(11.).lh(20.9))
             .color(t.muted)
             .w_full()
             .wrap()
     };
-    let mut body = col().w_full().gap(10.).padding(18.).child(
-        row()
-            .w_full()
-            .center_y()
-            .child(
-                text("Manage conversations")
-                    .font(dialogs::font(19.))
-                    .color(t.text)
-                    .grow(1.),
-            )
-            .child(dialogs::close_button(s, "retention-close", "Close", close)),
-    );
+    let mut body = col().key("retention-page").w_full().max_w(800.).gap(10.)
+        .child(row().center_y().gap(9.).child(text("THREADS").font(dialogs::font(9.).tracking(1.5)).color(t.ink))
+            .child(text(format!("{} {}",s.projects.len(),if s.projects.len()==1 {"project"}else{"projects"})).font(dialogs::font(9.)).color(t.subtle)))
+        .child(text("Manage conversations").font(rune::TextStyle::new(if crate::responsive::small(s){22.}else{26.},500.).tracking(-1.)).color(t.text).w_full().wrap())
+        .child(note(format!("{} hidden · {} kept · {} past deletion age",m.hidden.len(),m.view["kept"].as_array().map_or(0,Vec::len),m.view["due"].as_array().map_or(0,Vec::len))).mb(16.));
     if !m.message.is_empty() {
         body = body.child(note(m.message.clone()).role("status"));
     }
@@ -297,7 +366,7 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
                 p["count"]
             )));
         }
-        body=body.child(confirm()).child(row().flex_wrap().child(action(s,"cancel-removal","Cancel",|s,_|s.retention.plans.clear())).child(dialogs::action(s,"confirm-removal","Delete permanently",false,true,|s,_|{
+        body=body.child(confirm()).child(row().gap(10.).flex_wrap().child(action(s,"cancel-removal","Cancel",|s,_|s.retention.plans.clear())).child(crate::schedule_ui::action(s,"confirm-removal","Delete permanently",None,"danger",|s,_|{
             if s.retention.confirm.text=="DELETE" {request(s,s.retention.plans.iter().map(|p|json!({"action":"delete","confirmation":"DELETE","token":p["token"]})).collect())}
         }).disabled(m.busy||m.confirm.text!="DELETE")));
     } else if let Some(copies) = &m.copies {
@@ -326,25 +395,15 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
             .as_ref()
             .and_then(|id| s.projects.iter().find(|p| p.id == *id));
         body = body.child(
-            row()
+            row().gap(10.)
                 .flex_wrap()
-                .child(action(
+                .child(crate::schedule_ui::action(
                     s,
                     "retention-project",
                     project.map_or("All projects", |p| p.name.as_str()),
-                    |s, _| {
-                        let next = s
-                            .retention
-                            .project
-                            .as_ref()
-                            .and_then(|id| s.projects.iter().position(|p| p.id == *id))
-                            .map_or(0, |i| i + 1);
-                        s.retention.project = s.projects.get(next).map(|p| p.id.clone());
-                        s.retention.page = 0;
-                        s.retention.selected.clear();
-                        s.retention.confirm = TextEdit::new("");
-                    },
-                ))
+                    Some("ChevronDown"), "outline",
+                    |s, _| s.retention.choosing_project = !s.retention.choosing_project,
+                ).expanded(m.choosing_project).disabled(m.busy))
                 .child(action(
                     s,
                     "retention-settings",
@@ -361,51 +420,56 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
                         m.delete_days = TextEdit::new(m.view["policy"]["deleteDays"].to_string());
                     },
                 ))
-                .child(action(s, "retention-exports", "Exports", |s, _| {
+                .child(action(s, "retention-exports", "Exports & recovery", |s, _| {
                     send(s, json!({"action":"backups"}))
                 })),
         );
+        if m.choosing_project {
+            let mut choices = col().key("retention-projects").w_full().gap(6.).max_h(220.).scroll(rune::ScrollSpec::default());
+            for (key, item) in std::iter::once(None).chain(s.projects.iter().map(Some)).enumerate() {
+                let id = item.map(|p| p.id.clone());
+                let label = item.map_or("All projects", |p| p.name.as_str());
+                let selected = id == m.project;
+                choices = choices.child(crate::schedule_ui::action(s, &format!("retention-choice-{key}"), label, None, if selected {"primary"} else {"outline"}, move |s, tx| {
+                    let m = &mut s.retention;
+                    m.project = id.clone();
+                    m.matches.take();
+                    m.choosing_project = false;
+                    m.page = 0;
+                    m.selected.clear();
+                    m.confirm = TextEdit::new("");
+                    tx.focus("retention-project", true);
+                }).disabled(m.busy));
+            }
+            body = body.child(choices);
+        }
         if m.settings {
             let p = &m.view["policy"];
             body=body.child(note(format!("Hiding enabled: {} · Automatic deletion project: {}. Both ages count from last work. Restore resets the interval. At least one day hidden before auto-removal.",p["enabled"],p["projectId"].as_str().unwrap_or("Off"))))
                 .child(note("Hide after (days)".into())).child(input(s,&m.days,"hide-days","Hide days").on_edit(|s:&mut State|&mut s.retention.days))
                 .child(note("Delete after (days)".into())).child(input(s,&m.delete_days,"delete-days","Delete days").on_edit(|s:&mut State|&mut s.retention.delete_days))
-                .child(row().flex_wrap().child(action(s,"hide-only","Save hide only",|s,_|policy(s,true,false))).child(action(s,"disable-policy","Disable both",|s,_|policy(s,false,false))))
+                .child(row().gap(10.).flex_wrap().child(action(s,"hide-only","Save hide only",|s,_|policy(s,true,false))).child(action(s,"disable-policy","Disable both",|s,_|policy(s,false,false))))
                 .child(note("Choose one project above and type DELETE to remove hidden OpenCode sessions and children. Discord stays. Transcript exports provide limited recovery.".into())).child(confirm())
                 .child(action(s,"enable-removal","Enable automatic deletion",|s,_|policy(s,true,true)).disabled(m.busy||project.is_none()||m.confirm.text!="DELETE"));
         } else {
-            let query = m.query.text.to_lowercase();
-            let mut matches: Vec<_> = s
-                .projects
-                .iter()
-                .filter(|p| m.project.as_ref().is_none_or(|id| id == &p.id))
-                .flat_map(|p| p.sessions.iter().map(move |x| (p, x)))
-                .filter(|(p, x)| {
-                    (!m.only_hidden || m.hidden.contains(&x.id))
-                        && format!("{} {}", p.name, x.title)
-                            .to_lowercase()
-                            .contains(&query)
-                })
-                .collect();
-            matches.sort_by_key(|(_, x)| x.updated_at);
+            let matches = matches(s);
             let page = m.page.min(matches.len().saturating_sub(1) / 25);
             body = body
+                .child(row().w_full().center_y().mt(22.)
+                    .child(text("Conversations").font(rune::TextStyle::new(12.,500.)).color(t.text).grow(1.))
+                    .child(text(format!("{} matches · Oldest first",matches.len())).font(dialogs::font(10.)).color(t.subtle)))
                 .child(
                     input(s, &m.query, "retention-query", "Search title or project").on_edit(
                         |s: &mut State| {
+                            s.retention.matches.take();
                             s.retention.page = 0;
                             s.retention.selected.clear();
                             &mut s.retention.query
                         },
                     ),
                 )
-                .child(note(format!(
-                    "{} matches · {} hidden · Oldest first",
-                    matches.len(),
-                    m.hidden.len()
-                )))
                 .child(
-                    row()
+                    row().gap(10.)
                         .flex_wrap()
                         .child(action(
                             s,
@@ -417,6 +481,7 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
                             },
                             |s, _| {
                                 s.retention.only_hidden = !s.retention.only_hidden;
+                                s.retention.matches.take();
                                 s.retention.selected.clear();
                                 s.retention.page = 0;
                             },
@@ -435,21 +500,16 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
                         ),
                 );
             if project.is_some() {
-                let ids: HashSet<_> = matches
-                    .iter()
-                    .filter(|(_, x)| !contains(&m.view["protected"], &x.id))
-                    .map(|(_, x)| x.id.clone())
-                    .collect();
                 body = body.child(action(
                     s,
                     "retention-select",
                     "Select all eligible matches",
-                    move |s, _| s.retention.selected = ids.clone(),
+                    select_eligible,
                 ));
             }
             if !m.selected.is_empty() {
                 let mut actions =
-                    row()
+                    row().gap(10.)
                         .flex_wrap()
                         .child(action(s, "clear-selection", "Clear", |s, _| {
                             s.retention.selected.clear()
@@ -464,39 +524,39 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
                         send(s, json!({"action":key,"ids":s.retention.selected}))
                     }));
                 }
-                let jobs: Vec<_> = matches
-                    .iter()
-                    .filter(|(_, x)| m.selected.contains(&x.id) && m.hidden.contains(&x.id))
-                    .map(|(p, x)| json!({"action":"preview","id":x.id,"projectId":p.id}))
-                    .collect();
-                if jobs.len() == m.selected.len() && (jobs.len() == 1 || project.is_some()) {
+                if (m.selected.len() == 1 || project.is_some()) && m.selected.is_subset(&m.hidden) && m.selected.is_disjoint(&m.protected) {
                     actions = actions.child(action(
                         s,
                         "review-removal",
                         "Review deletion…",
-                        move |s, _| request(s, jobs.clone()),
+                        review_selection,
                     ));
                 }
                 body=body.child(note(format!("{} selected. Hide before deleting. Bulk deletion requires a single project.",m.selected.len()))).child(actions);
             }
-            for (p, x) in matches.into_iter().skip(page * 25).take(25) {
+            for &(i, j) in matches.iter().skip(page * 25).take(25) {
+                let p = &s.projects[i];
+                let x = &p.sessions[j];
                 let id = x.id.clone();
                 let session = x.clone();
                 let job = json!({"action":"export","id":id,"projectId":p.id});
-                let status = if contains(&m.view["kept"], &id) {
+                let status = if m.kept.contains(&id) {
                     "Kept"
-                } else if contains(&m.view["protected"], &id) {
+                } else if m.protected.contains(&id) {
                     "Protected"
                 } else if m.hidden.contains(&id) {
                     "Hidden"
                 } else {
                     &x.status
                 };
-                body = body
-                    .child(note(format!("{} · {} · {status}", p.name, x.title)))
-                    .child(
-                        row()
-                            .flex_wrap()
+                let date=chrono::DateTime::from_timestamp_millis(x.updated_at as i64).map(|d|d.format("%b %d, %Y").to_string()).unwrap_or_default();
+                let info=col().grow(1.).min_w(0.).gap(5.)
+                    .child(text(&x.title).font(rune::TextStyle::new(12.,500.).lh(20.)).color(t.text).w_full().wrap())
+                    .child(text(format!("#{} · {status} · {date}",p.name)).font(dialogs::font(10.)).color(t.subtle).w_full().wrap());
+                let item=if crate::responsive::small(s){col()}else{row().center_y()};
+                body = body.child(item.w_full().gap(12.).py(12.).border_sides([1.,0.,0.,0.],t.rule)
+                    .child(info).child(
+                        row().gap(6.).flex_wrap()
                             .child(action(
                                 s,
                                 &format!("select-{id}"),
@@ -525,28 +585,50 @@ pub fn modal(s: &State, viewport: (f32, f32)) -> El {
                                     if s.retention.hidden.contains(&session.id) {
                                         send(s, json!({"action":"restore","ids":[session.id]}))
                                     }
-                                    close(s, tx);
                                     crate::open_thread(s, session.clone(), tx)
                                 },
                             )),
-                    );
+                    ));
             }
         }
     }
-    dialogs::overlay(
-        "retention-modal",
-        "Manage conversations",
-        "manage-conversations",
-        close,
-    )
-    .child(
-        dialogs::frame(s, "retention-panel", 710.)
-            .child(dialogs::scroll_body(body, viewport.1 - 48.)),
-    )
+    let small=crate::responsive::small(s);
+    col().key("retention-workspace").grow(1.).min_w(0.).h_full().padding(1.).fill(t.surface).radius(14.).clip_rounded(14.).border(1.,t.rule)
+        .child(row().key("retention-header").w_full().h(90.).px(if small{12.}else{24.}).gap(12.).center_y().border_sides([0.,0.,1.,0.],t.rule)
+            .child(col().grow(1.).min_w(0.).gap(6.)
+                .child(row().center_y().gap(7.).child(el().size(24.,24.).radius(7.).fill(crate::appearance::mix(t.accent,t.surface,0.09)).center().child(text("#").font(dialogs::font(14.)).color(t.ink)))
+                    .child(text("Threads").font(dialogs::font(11.)).color(t.subtle)))
+                .child(text("Conversation manager").font(rune::TextStyle::new(14.,500.).lh(21.7)).color(t.text).w_full().truncate()))
+            .child(crate::schedule_ui::action(s,"retention-close","Back to threads",None,"outline",close)))
+        .child(col().key("retention-document").w_full().grow(1.).min_h(0.).px(if small{20.}else{48.}).py(32.).items_center().scroll(rune::ScrollSpec::default()).child(body))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn indexed_pages_track_protection_changes_and_inventory_replacement() {
+        let mut s = crate::initial();
+        let mut project: crate::client::Project = serde_json::from_value(serde_json::json!({
+            "id":"p", "name":"Project", "sessions":[{"id":"old", "title":"Old", "status":"idle"}]
+        })).unwrap();
+        let template = project.sessions[0].clone();
+        project.sessions = (0..5000).rev().map(|i| crate::client::Session {
+            id: format!("s{i}"), updated_at: i, ..template.clone()
+        }).collect();
+        s.projects = vec![project];
+        s.retention.project = Some("p".into());
+        s.retention.only_hidden = true;
+        s.retention.update_view(&serde_json::json!({"hidden":["s42", "s150"]}));
+        assert_eq!(super::matches(&s), &[(0,4957),(0,4849)]);
+        s.retention.update_view(&serde_json::json!({"hidden":["s50", "s51"], "protected":["s51"]}));
+        let mut rt = rune::Runtime::new(s, crate::ui::view, (1280.,900.), rune::Env::new(true, 1.));
+        rt.update(super::select_eligible);
+        assert_eq!(rt.state.retention.selected, std::collections::HashSet::from(["s50".to_string()]));
+        rt.state.projects[0].sessions.clear();
+        rt.state.retention.inventory_changed();
+        assert!(super::matches(&rt.state).is_empty());
+    }
+
     #[test]
     fn demo_never_starts_retention_work() {
         let mut s = crate::initial();
@@ -555,7 +637,7 @@ mod tests {
         assert!(!s.retention.busy);
     }
     #[test]
-    fn manager_renders_over_sidebar() {
+    fn manager_uses_document_host_and_returns_to_threads() {
         let mut s = crate::initial();
         s.demo = true;
         s.retention.open = true;
@@ -563,5 +645,10 @@ mod tests {
             rune::Runtime::new(s, crate::ui::view, (1280., 900.), rune::Env::new(true, 1.));
         rt.frame(0.);
         assert!(rt.presented("retention-query").is_some());
+        assert!(rt.presented("retention-document").is_some());
+        assert!(!rt.state.conversation_visible());
+        rt.update(super::close);
+        rt.frame(0.);
+        assert!(!rt.state.retention.open);
     }
 }

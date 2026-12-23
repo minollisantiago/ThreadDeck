@@ -9,7 +9,7 @@ pub struct Layout{pub width:f32,pub height:f32,pub drawer:bool}
 impl Default for Layout{fn default()->Self{Self{width:1440.0,height:940.0,drawer:false}}}
 pub fn narrow(s:&State)->bool{!s.detached&&s.responsive.width<DRAWER_BELOW}
 pub fn small(s:&State)->bool{s.responsive.width<=600.0}
-pub fn has_document(s:&State)->bool{s.thread.is_some()||s.project_draft.is_some()||s.finder.active||s.schedules.visible||s.proposals.visible||s.plugins.visible||s.moonlight.is_some()||s.catch_up.tab_open}
+pub fn has_document(s:&State)->bool{s.thread.is_some()||s.project_draft.is_some()||s.finder.active||s.retention.open||s.schedules.visible||s.proposals.visible||s.plugins.visible||s.moonlight.is_some()||s.catch_up.tab_open}
 // Only mobile uses the session browser itself as the initial document. On
 // narrow desktops the modal drawer would cover the workspace actions.
 pub fn is_open(s:&State)->bool{narrow(s)&&(s.responsive.drawer||(mobile(s)&&!has_document(s)))}

@@ -88,6 +88,7 @@ fn update_batch(s: &mut State) {
     s.catch_up.entries.sort_by(|a, b| groups[&a.project_id].cmp(&groups[&b.project_id]).then_with(|| attention(&b.session.status).cmp(&attention(&a.session.status))).then_with(|| b.session.updated_at.cmp(&a.session.updated_at)));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    crate::retention::close(s, tx);
     s.moonlight = None;
     s.finder.clear();
     s.schedules.visible = false;

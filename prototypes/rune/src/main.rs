@@ -184,7 +184,7 @@ struct State {
 
 impl State {
     fn conversation_visible(&self) -> bool {
-        self.moonlight.is_none() && !self.catch_up.visible && !self.plugins.visible && !self.proposals.visible && !self.schedules.visible
+        self.moonlight.is_none() && !self.catch_up.visible && !self.plugins.visible && !self.proposals.visible && !self.schedules.visible && !self.retention.open
     }
     fn draft_key(&self) -> Option<&String> { self.project_draft.as_ref().or(self.thread.as_ref()) }
     fn composer_stale(&self) -> bool { if self.project_draft.is_some() { !self.chat_header.connected() } else { self.transcript_stale } }
@@ -228,6 +228,7 @@ fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
     if !s.detached && !s.demo { s.startup_navigation.remember(&session.id); }
     let from_drawer=responsive::is_open(s);s.responsive.drawer=false;
+    retention::close(s, tx);
     s.moonlight = None;
     s.schedules.visible = false;
     s.proposals.visible = false;
@@ -352,6 +353,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                     }
                 }
                 s.projects = snapshot.projects;
+                s.retention.inventory_changed();
                 s.startup_navigation.inventory_updated();
                 s.finder.reindex(&s.projects);
                 if s.finder.active && !s.finder.hits.is_empty() { tx.scroll_into_view("finder-hit-0"); }
@@ -359,7 +361,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                 s.status = format!("Existing backend · 127.0.0.1:{}", s.port);
             }
             Err(error) => {
-                if s.projects.is_empty() && let Some(snapshot) = s.inventory.cached() { s.projects = snapshot.projects; s.finder.reindex(&s.projects); }
+                if s.projects.is_empty() && let Some(snapshot) = s.inventory.cached() { s.projects = snapshot.projects; s.retention.inventory_changed(); s.finder.reindex(&s.projects); }
                 desktop::disconnected(s); s.chat_header.invalidate(); s.status = error;
             }
         }

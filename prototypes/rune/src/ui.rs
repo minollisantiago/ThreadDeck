@@ -27,7 +27,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(crate::attachment_preview::permission(s))
         .child(crate::keyboard_reference::view(s, viewport))
         .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el)).child(crate::pins::modal(s))
-        .child(crate::retention::modal(s,viewport))
 }
 fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if let Some(startup) = crate::startup::view(s, reduced_motion) { return startup; }
@@ -155,7 +154,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if mobile {
         workspace = col().w_full().h_full().padding(7.0).gap(7.0).fill(t.ground).child(crate::workspace_rail::header(s));
     } else if !s.detached { workspace = workspace.child(crate::shell::rail(s, window_size)).child(el().w(12.0)).child(sidebar); }
-    let pane = if s.plugins.visible { crate::plugins::view_with_motion(s, reduced_motion) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.catch_up.tab_open {
+    let pane = if s.plugins.visible { crate::plugins::view_with_motion(s, reduced_motion) } else if s.proposals.visible { crate::proposals::view(s) } else if s.schedules.visible { crate::schedules::view(s) } else if s.retention.open { crate::retention::view(s) } else if s.catch_up.tab_open {
         col().key("review-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
             .child(crate::catch_up::tabs(s,(window_size.0-if mobile{14.0}else if s.detached{24.0}else{100.0+if hidden{0.0}else{sidebar_width+12.0}}).max(0.0))).child(if s.catch_up.visible { crate::catch_up::view(s,window_size.0) } else { conversation.border(0.0, t.rule).radius(0.0).clip_rounded(0.0) })
     } else { conversation };

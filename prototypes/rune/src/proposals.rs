@@ -98,6 +98,7 @@ pub fn refresh(s: &mut State) {
     s.proposals.busy = true; s.proposals.worker.request(s.port, |port| client::get(port, "/api/proposals").and_then(decode));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    crate::retention::close(s, tx);
     crate::reading::leave(s, tx); s.schedules.visible = false; s.proposals.visible = true;
     s.plugins.visible = false;
     refresh(s); tx.focus(if s.preferences.sidebar_hidden { "proposals-refresh" } else { "proposal-search" }, true);
