@@ -11,13 +11,47 @@ fn icon(name:&str,size:f32,color:Color)->El{
     const BOTTOM:Icon=Icon{name:"preview-layer-bottom",view:40.0,body:r#"<path transform="translate(4 0)" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="m4 28 12 6 12-6"/>"#};
     rune::icon(match name{"Search"=>&SEARCH,"Arrow"=>&ARROW,"Orbit"=>&ORBIT,"Top"=>&TOP,"Mid"=>&MID,"Bottom"=>&BOTTOM,_=>&BRAND},size).color(color).a11y_hidden()
 }
-fn button(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut State,&mut Tx)+'static)->El{
+fn button(s:&State,key:&str,label:&str,disabled:bool,callback:fn(&mut State,&mut Tx))->El{
     let t=s.preferences.theme();let motion=rune::Curve::tween(0.15,rune::Easing::cubic(0.4,0.0,0.2,1.0));
     el().key(key).role("button").label(label).focusable(true).h(36.0).px(12.0).center().radius(8.0).fill(t.row).hover_fill(t.hover).hover_motion(motion,motion).focus_ring(2.0,3.0,t.accent).disabled(disabled).opacity(if disabled{0.5}else{1.0})
-        .child(text(label).font(TextStyle::new(12.0,500.0).lh(16.0)).color(t.text)).on_press(callback)
+        .child(text(label).font(TextStyle::new(12.0,500.0).lh(16.0)).color(t.text))
+        .on_press(callback)
+        .on_key(move|s:&mut State,event:&KeyEvent,tx:&mut Tx|{
+            if !disabled && event.key==Key::Enter && event.mods==Default::default(){if !tx.key_repeat(){callback(s,tx);}true}else{false}
+        })
+}
+pub(super) fn address(s:&mut State,tx:&mut Tx){
+    s.input.set_selection(0,s.input.text.len());
+    s.history_query.clear();s.selected=None;s.history_open=!s.history.entries.is_empty();
+    tx.focus("preview-url",true);
+}
+fn shortcut(s:&mut State,event:&KeyEvent,tx:&mut Tx)->bool{
+    if s.input.is_composing() || event.mods.alt {return false;}
+    let plain=event.mods==Default::default();
+    if event.is_command('l') && !event.mods.shift {
+        if !tx.key_repeat(){address(s,tx);}return true;
+    }
+    if (event.key==Key::Function(12)&&plain) || (event.is_command('i')&&event.mods.shift) {
+        if s.connected && !tx.key_repeat(){devtools(s,tx);}return true;
+    }
+    if (event.key==Key::Function(5)&&plain) || (event.is_command('r')&&!event.mods.shift) {
+        if s.url.is_some() && !tx.key_repeat(){reload(s,tx);}return true;
+    }
+    #[cfg(windows)]
+    if s.connected && let Some(browser)=&s.browser {
+        let boundary=event.key==Key::Tab && !event.mods.cmd && !event.mods.ctrl &&
+            matches!((tx.focused(),event.mods.shift),(Some("preview-phone"),false)|(Some("preview-url"),true));
+        if boundary || (plain && event.key==Key::Function(6)) {
+            if !tx.key_repeat() && browser.focus_page(event.mods.shift).is_ok(){tx.blur();s.history_open=false;s.selected=None;}
+            return true;
+        }
+    }
+    false
 }
 fn input_key(s:&mut State,event:&KeyEvent,tx:&mut Tx)->bool{
-    if s.input.is_composing()||tx.key_repeat(){return false;}
+    if s.input.is_composing(){return false;}
+    // Holding Enter after filling a suggestion must not submit the address.
+    if tx.key_repeat() && event.key==Key::Enter{return true;}
     match event.key{
         Key::Down|Key::Up if !event.mods.cmd&&!event.mods.alt&&!event.mods.shift=>{
             if s.history.entries.is_empty(){return false;}
@@ -52,7 +86,12 @@ fn history(s:&State,height:f32)->El{
             .child(el().key("preview-forget").role("button").label("Forget all recent connections").focusable(true).padding(3.0).focus_ring(2.0,3.0,t.accent).hover_group()
                 .child(text("Forget all").font(font(9.0,400.0)).color(t.muted).group_color(t.text))
                 .on_press(|s:&mut State,tx:&mut Tx|{s.history.clear();s.history_open=false;s.selected=None;tx.focus("preview-url",true);})
-                .on_key(|_:&mut State,event,tx|{if event.key==Key::Tab&&event.mods.shift{tx.focus("preview-url",true);true}else{false}})))
+                .on_key(|s:&mut State,event,tx|{match event.key{
+                    Key::Tab if event.mods.shift=>{tx.focus("preview-url",true);true},
+                    Key::Tab=>{s.history_open=false;s.selected=None;tx.focus("preview-connect",true);true},
+                    Key::Enter if event.mods==Default::default()=>{if !tx.key_repeat(){s.history.clear();s.history_open=false;s.selected=None;tx.focus("preview-url",true);}true},
+                    _=>false,
+                }})))
 }
 const SIGNAL:&[Beat]=&[Beat::new(0.0).opacity(0.12),Beat::new(0.192).opacity(0.12).easing(rune::Easing::LINEAR),Beat::new(0.48).opacity(1.0).easing(rune::Easing::LINEAR),Beat::new(0.672).opacity(1.0).easing(rune::Easing::LINEAR),Beat::new(1.04).opacity(0.12).easing(rune::Easing::LINEAR),Beat::new(1.6).opacity(0.12).easing(rune::Easing::LINEAR)];
 const ORBIT:&[Beat]=&[Beat::new(0.0),Beat::new(3.0).rotate(std::f32::consts::TAU).easing(rune::Easing::LINEAR)];
@@ -125,13 +164,32 @@ pub fn view(s:&State,cx:&mut Cx<State>)->El{
         };
         body=body.child(el().absolute(0.0,0.0).w_full().h_full().px(24.0).py(32.0).center().scroll(ScrollSpec::default()).child(empty));
     }
-    col().key("local-app-preview").w_full().h_full().fill(t.ground).child(titlebar).child(toolbar).child(body)
+    col().key("local-app-preview").on_key_preview(shortcut).w_full().h_full().fill(t.ground).child(titlebar).child(toolbar).child(body)
 }
 
 #[cfg(test)]mod tests{
     use super::*;
     fn runtime()->rune::Runtime<State>{let mut rt=rune::Runtime::new(State::new(model::Configuration{dashboard_port:4444,theme:Default::default(),scene:Default::default()},None),view,(1100.0,850.0),rune::Env::new(true,1.0));rt.frame(0.0);rt}
     fn click(rt:&mut rune::Runtime<State>,key:&str){let(x,y)=rt.find(key).unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);}
+    #[test]
+    fn address_shortcut_and_keyboard_history_require_explicit_connect(){
+        let mut rt=runtime();
+        rt.state.history.remember("3001","Other app");
+        rt.state.input.replace_text("unfinished address");
+        click(&mut rt,"preview-phone");
+        rt.key(KeyEvent{key:Key::Command('l'),mods:rune::Mods{cmd:true,..Default::default()}});
+        rt.frame(0.0);
+        assert!(rt.state.history_open);
+        assert_eq!(rt.state.input.text,"unfinished address");
+        rt.key(Key::Down.into());rt.frame(0.0);
+        rt.key(Key::Enter.into());rt.frame(0.0);
+        assert_eq!(rt.state.input.text,"http://127.0.0.1:3001/");
+        assert!(!rt.state.history_open && rt.state.url.is_none());
+        rt.key(Key::Tab.into());rt.frame(0.0);
+        rt.key(Key::Enter.into());rt.frame(0.0);
+        assert!(rt.state.loading && rt.state.pending);
+        assert_eq!(rt.state.generation,1);
+    }
     #[test]fn initial_toolbar_matches_source_geometry_without_connecting(){let rt=runtime();assert_eq!(rt.presented("preview-titlebar").unwrap().0[3],38.0);assert_eq!(rt.presented("preview-toolbar").unwrap().0[3],73.0);assert_eq!(rt.presented("preview-body").unwrap().0,[0.0,111.0,1100.0,739.0]);assert!(rt.state.url.is_none());assert!(!rt.state.pending);assert_eq!(&rt.presented("preview-hush").unwrap().0[2..],&[480.0,288.0]);}
     #[test]fn recent_selection_only_fills_and_explicit_connect_owns_loading(){let mut rt=runtime();rt.state.history.remember("3000","Fixture app");rt.state.history_open=true;rt.frame(0.0);click(&mut rt,"preview-history-0");assert_eq!(rt.state.input.text,"http://127.0.0.1:3000/");assert!(rt.state.url.is_none());assert!(!rt.state.pending);click(&mut rt,"preview-connect");assert!(rt.state.loading&&rt.state.pending);assert!(rt.state.history.entries.len()==1);}
     #[test]fn phone_viewport_is_exactly_390_and_errors_never_remember_failures(){let mut rt=runtime();click(&mut rt,"preview-phone");assert!(rt.state.phone,"phone {:?}, body {:?}",rt.presented("preview-phone"),rt.presented("preview-body"));assert_eq!(rt.presented("preview-browser").unwrap().0[2],390.0);rt.state.input.replace_text("4444");click(&mut rt,"preview-connect");assert!(!rt.state.loading);assert!(rt.state.history.entries.is_empty());}

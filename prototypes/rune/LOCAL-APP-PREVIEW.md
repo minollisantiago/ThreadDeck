@@ -26,7 +26,10 @@ never through app-page JavaScript.
   Forget all. Only successful connections enter the bounded 20-item native history.
   Query strings/fragments are removed; control characters and long titles are
   sanitized. Atomic history writes never touch Electron's saved connections.
-- Source empty state, 100px brand tile/54px glyph, eyebrow and explanatory copy.
+- Ctrl+L selects the address; F6 moves between the native toolbar and page.
+  Tab and Shift+Tab cross the page boundaries. F12 or Ctrl+Shift+I opens
+  detached DevTools. F5 or Ctrl+R in the toolbar uses the last connected target.
+- Responsive Hush artwork, eyebrow and explanatory copy in the empty state.
 - Connecting relay with native renderer-owned orbit, layer, arrow and dot tracks,
   matching source periods and delays; Reduced Motion uses calm static poses.
 - Connected, invalid-target, blocked-navigation, missing-runtime, timeout and

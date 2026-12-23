@@ -4,7 +4,9 @@ mod ui;
 use crate::appearance::Preferences;
 use rune::{NativeView,TextEdit,Tx};
 use std::{sync::{Arc,mpsc},time::{Duration,Instant}};
-pub enum Event { Complete(u64,bool,String,String), Title(u64,String), Blocked(u64) }
+pub enum Event { Complete(u64,bool,String,String), Title(u64,String), Blocked(u64),
+    #[cfg(windows)] Key(u64, threaddeck_html_windows::app_preview::Shortcut),
+}
 
 // Load only this window's artwork. Rune advances APNGs while they are drawn;
 // the still is the same opening frame for the reduced-motion preference.
@@ -49,9 +51,10 @@ impl State {
     }
     pub fn matches(&self)->Vec<model::Entry>{self.history.matches(&self.history_query)}
     fn begin(&mut self,value:&str){
+        self.history_open=false;self.selected=None;
         match model::preview_url(value,self.port){
             Ok(url)=>{
-                self.generation+=1;self.url=Some(url.clone());self.input.replace_text(url.as_str());self.current_url.clear();self.title.clear();self.connected=false;self.loading=true;self.status="Connecting…".into();self.history_open=false;self.selected=None;self.pending=true;self.started=Some(Instant::now());
+                self.generation+=1;self.url=Some(url.clone());self.input.replace_text(url.as_str());self.current_url.clear();self.title.clear();self.connected=false;self.loading=true;self.status="Connecting…".into();self.pending=true;self.started=Some(Instant::now());
                 #[cfg(windows)]{self.browser=None;}
             }
             Err(error)=>self.status=format!("Could not connect: {error} Check the server and retry Connect."),
@@ -82,7 +85,26 @@ pub fn devtools(s:&mut State,_:&mut Tx){#[cfg(windows)]if s.connected{if let Som
 pub fn select_history(s:&mut State,index:usize,tx:&mut Tx){if let Some(entry)=s.matches().get(index){s.input.replace_text(&entry.url);s.history_open=false;s.selected=None;tx.focus("preview-url",true);}}
 fn poll(s:&mut State,_now:f64,tx:&mut Tx)->bool{
     let mut changed=false;
-    for _ in 0..64{let Ok(event)=s.events.try_recv()else{break;};s.apply(event);changed=true;}
+    for _ in 0..64{
+        let Ok(event)=s.events.try_recv()else{break;};
+        #[cfg(windows)]
+        if let Event::Key(generation,key)=event {
+            use threaddeck_html_windows::app_preview::Shortcut;
+            if generation!=s.generation || !s.connected {continue;}
+            if matches!(key,Shortcut::DevTools) {devtools(s,tx);continue;}
+            if let Some(browser)=&s.browser && browser.focus_toolbar().is_ok() {
+                match key {
+                    Shortcut::Address => ui::address(s,tx),
+                    Shortcut::Next => tx.focus("preview-url",true),
+                    Shortcut::Previous => tx.focus("preview-phone",true),
+                    Shortcut::DevTools => unreachable!(),
+                }
+                changed=true;
+            }
+            continue;
+        }
+        s.apply(event);changed=true;
+    }
     if let Some(commands)=&s.commands{for _ in 0..8{match commands.try_recv(){
         Ok(None)=>{tx.close_window();changed=true;},
         Ok(Some(model::Command::Focus))=>{if let Some(window)=&s.window{window.show();window.focus();}},
