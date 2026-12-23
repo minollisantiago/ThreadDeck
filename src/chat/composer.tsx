@@ -16,8 +16,9 @@ import { AttachmentRow } from './attachment-row'
 import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
 import { UploadStorage } from './upload-storage'
+import { HushTranscription } from './hush-transcription'
 
-export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
+export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, transcribing = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
   draftOwner?: string
   draft: Draft; change: (patch: Partial<Draft>) => void; expanded: boolean; toggle: () => void
   enabled: boolean; busy: boolean; pending: boolean; catalog: ChatCatalog; submit: (delivery: 'send' | 'queue') => void; stop: () => void
@@ -25,6 +26,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   selectModel?: (mode: 'model' | 'variant') => void
   selectionMenu?: ReactNode
   audioEnabled?: boolean
+  transcribing?: boolean
   onBusyChange?: (busy: boolean) => void
   catalogLoading?: boolean; catalogError?: string; retryCatalog?: () => void
 }) {
@@ -121,6 +123,8 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   }} onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (enabled && !uploadLock.current) setDragging(true) } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = enabled && !uploadLock.current ? 'copy' : 'none' } }} onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false) } }} onDropCapture={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setDragging(false); void uploadFiles([...event.dataTransfer.files]) }}>
     {expanded && <div className="chat-editor-heading"><button onClick={toggle}>Back to chat <kbd>Ctrl P · P</kbd></button></div>}
     {selectionMenu || picker.popup}
+    <div className="chat-composer-voice-shell">
+      {transcribing && <HushTranscription />}
     <div className="chat-composer-box" inert={Boolean(selectionMenu)}>
       {busy && <div className="chat-composer-status" role="status" aria-label="Agent activity"><span className="chat-agent-activity"><span className="chat-activity-dots" aria-hidden="true"><i /><i /><i /></span><span>Agent is working…</span></span></div>}
       {dragging && <div className="chat-drop-hint" aria-hidden="true"><Paperclip size={22} /><strong>Drop files to attach</strong><span>Up to 10 files · 10 MiB each</span></div>}
@@ -136,7 +140,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       </div> : model && <TooltipHint label={`${model.providerID}/${model.id}${model.variant ? ` · ${model.variant}` : ''}`}><span className="chat-model" role="status" aria-label="Session model"><Cpu size={13} aria-hidden="true" /><span className="chat-model-name">{model.id}{model.variant ? ` · ${model.variant}` : ''}</span></span></TooltipHint>}{uploading && <span role="status">Uploading…</span>}<div className="chat-tool-spacer" />{expanded && <>{vimEnabled && <span className="chat-vim-mode" role="status" aria-label="Vim mode">{mode}</span>}<button className="chat-vim" onClick={() => { localStorage.setItem('threaddeck:vim', String(!vimEnabled)); setVim(value => !value) }}>Vim {vimEnabled ? 'on' : 'off'}</button></>}
       <TooltipHint label={<>{expanded ? 'Restore compact composer' : 'Expand composer'} <kbd>Ctrl P · P</kbd></>}><button aria-label={expanded ? 'Restore compact composer' : 'Expand composer'} onClick={toggle}><Expand size={16} /></button></TooltipHint>
       {busy && <button onClick={stop}><Square size={12} />Stop</button>}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
-    </div>
+    </div></div>
     {(!expanded || busy || draft.text.length > 50_000) && <div className="chat-composer-foot">{!expanded && <span><kbd>Ctrl P · P</kbd> expand editor</span>}{busy && <button disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button>}{draft.text.length > 50_000 && <span className="chat-composer-feedback" role="status">Over the 50,000 character prompt limit</span>}</div>}
     {uploadError && <p className="chat-error" role="alert">{uploadError}</p>}
     <UploadStorage />

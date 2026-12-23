@@ -4,7 +4,7 @@ import { ArrowUp, Mic, Pause, Trash2 } from 'lucide-react'
 import { audioTime } from '../../shared/audio'
 import { TooltipHint } from '../components/ui/tooltip'
 import { AudioMessage } from './audio-message'
-import { AudioWaveform } from './audio-waveform'
+import { AuroraRibbon } from './aurora-ribbon'
 import './audio.css'
 
 const limit = 10 * 1024 * 1024, maxSeconds = 300
@@ -133,7 +133,7 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
     {(state === 'starting' || state === 'recording' || state === 'paused') && <div className="chat-capture" role="group" aria-label="Audio recording" data-state={state}>
       <TooltipHint label="Discard recording"><button className="chat-capture-discard" type="button" aria-label="Discard recording" onClick={cancel}><Trash2 size={17} aria-hidden="true" /></button></TooltipHint>
       {state === 'starting' ? <span className="chat-capture-permission" role="status">Waiting for microphone permission…</span> : <>
-        <div className="chat-audio-track" aria-label="Live recording waveform"><AudioWaveform peaks={Array<number>(Math.max(0, 64 - peaks.length)).fill(0).concat(peaks)} /></div>
+        <div className="chat-audio-track" aria-label="Live recording waveform"><AuroraRibbon peaks={peaks} paused={state === 'paused'} /></div>
         <span className="chat-capture-time" role="timer" aria-label="Recording duration" aria-live="off">{audioTime(seconds)}</span><span className="sr-only" role="status">{state === 'paused' ? 'Recording paused' : 'Recording'}</span>
         <TooltipHint label={state === 'paused' ? 'Resume recording' : 'Pause recording'}><button className="chat-capture-pause" type="button" aria-label={state === 'paused' ? 'Resume recording' : 'Pause recording'} onClick={togglePause}>{state === 'paused' ? <Mic size={17} aria-hidden="true" /> : <Pause size={17} aria-hidden="true" />}</button></TooltipHint>
         <TooltipHint label={submitLabel}><button className="chat-capture-submit" type="button" aria-label="Submit recording" disabled={!enabled} onClick={() => { if (recorder.current && recorder.current.state !== 'inactive') { submitOnStop.current = true; recorder.current.stop() } }}><ArrowUp size={17} aria-hidden="true" /></button></TooltipHint>

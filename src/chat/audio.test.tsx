@@ -108,6 +108,7 @@ class Recorder {
   stop() { this.state = 'inactive'; queueMicrotask(() => { this.ondataavailable?.({ data: new Blob(['recorded audio']) }); this.onstop?.() }) }
 }
 function microphone() {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   const stop = vi.fn(), stream = { getTracks: () => [{ stop }], getAudioTracks: () => [{ stop, onended: null }] }
   const getUserMedia = vi.fn().mockResolvedValue(stream)
   vi.stubGlobal('MediaRecorder', Recorder)
@@ -185,6 +186,10 @@ it('hides recording for an older bridge and uses only the capture row submit but
 })
 it('freezes live waveform and active duration while paused, resumes the same recording and submits once', async () => {
   media(); microphone(); vi.useFakeTimers()
+  const stroke = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform: vi.fn(), clearRect: vi.fn(), createLinearGradient: () => ({ addColorStop: vi.fn() }), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke } as unknown as CanvasRenderingContext2D)
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   const disconnect = vi.fn(), close = vi.fn().mockResolvedValue(undefined)
   vi.stubGlobal('AudioContext', class {
     state = 'running'; close = close; resume = async () => {}
@@ -198,11 +203,12 @@ it('freezes live waveform and active duration while paused, resumes the same rec
   expect(screen.getByRole('timer', { name: 'Recording duration' }).textContent).toBe('0:01')
   fireEvent.click(screen.getByRole('button', { name: 'Pause recording' }))
   expect(Recorder.latest.state).toBe('paused')
-  const waveform = container.querySelector('.chat-audio-waveform')!.innerHTML
+  const strokes = stroke.mock.calls.length
+  expect(container.querySelector('.chat-aurora-ribbon')).toBeTruthy()
   expect(container.querySelector('.chat-capture')?.getAttribute('data-state')).toBe('paused')
   act(() => vi.advanceTimersByTime(10_000))
   expect(screen.getByRole('timer').textContent).toBe('0:01')
-  expect(container.querySelector('.chat-audio-waveform')!.innerHTML).toBe(waveform)
+  expect(stroke).toHaveBeenCalledTimes(strokes)
   fireEvent.click(screen.getByRole('button', { name: 'Resume recording' }))
   expect(Recorder.latest.state).toBe('recording')
   act(() => vi.advanceTimersByTime(1000))

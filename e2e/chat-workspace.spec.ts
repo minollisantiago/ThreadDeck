@@ -3,6 +3,33 @@ import { chromium, test, expect, type Page } from '@playwright/test'
 import type { Snapshot } from '../shared/model'
 
 const threadId = '100000000000000001', projectId = '100000000000000010'
+for (const width of [430, 1440]) for (const expanded of [false, true]) test(`voice pairing preserves ${expanded ? 'expanded' : 'compact'} composer geometry at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await fixture(page)
+  let state = 'transcribing'
+  await page.route('**/api/chat/operations/*', route => route.fulfill({ json: { id: route.request().url().split('/').at(-1), state, messageIds: [], updatedAt: Date.now() } }))
+  if (expanded) await page.getByRole('button', { name: 'Expand composer', exact: true }).click()
+  const box = page.locator('.chat-composer-box'), tools = page.locator('.chat-composer-tools')
+  const before = await Promise.all([box.boundingBox(), tools.boundingBox()])
+  if (expanded) await page.locator('.cm-content').fill('Synthetic voice receipt')
+  else await page.getByRole('textbox', { name: 'Write a prompt' }).fill('Synthetic voice receipt')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  // Submission intentionally restores compact mode; preserve that behavior and
+  // reopen the expanded editor to compare the same presentation state.
+  if (expanded) await page.getByRole('button', { name: 'Expand composer', exact: true }).click()
+  const status = page.getByRole('status', { name: 'Hush is transcribing your audio' })
+  await expect(status).toBeVisible()
+  expect(await Promise.all([box.boundingBox(), tools.boundingBox()])).toEqual(before)
+  const border = (await box.boundingBox())!, badge = (await status.boundingBox())!
+  expect(badge.y).toBeLessThan(border.y)
+  expect(badge.y + badge.height).toBeGreaterThan(border.y)
+  expect(badge.x + badge.width).toBeLessThan(border.x + border.width)
+  expect(await status.locator('img').evaluate(img => img instanceof HTMLImageElement && img.currentSrc)).toContain('data:image/png')
+  await page.screenshot({ path: `artifacts/voice-pairing-${width}-${expanded ? 'expanded' : 'compact'}.png` })
+  state = 'submitted'
+  await expect(status).toHaveCount(0)
+})
 async function openMobileBrowser(page: Page) {
   await page.getByRole('button', { name: 'Open workspace navigation', exact: true }).click()
   await page.getByRole('button', { name: 'Thread browser', exact: true }).click()
@@ -215,7 +242,9 @@ test('records native browser audio, stages the true container and sends an expli
   await expect(page.getByRole('button', { name: 'Pause recording' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0)
   await page.waitForFunction(() => (window as unknown as { recordingContext: AudioContext }).recordingContext.currentTime > 1.2)
-  await expect(page.locator('.chat-capture .chat-audio-waveform rect')).toHaveCount(64)
+  const ribbon = page.locator('.chat-capture canvas.chat-aurora-ribbon')
+  await expect(ribbon).toBeVisible()
+  expect(await ribbon.evaluate(node => node instanceof HTMLCanvasElement && node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data.some(value => value > 0))).toBe(true)
   const capture = page.locator('.chat-capture'), discard = page.getByRole('button', { name: 'Discard recording' }), pause = page.getByRole('button', { name: 'Pause recording' }), submit = page.getByRole('button', { name: 'Submit recording' })
   const boxes = await Promise.all([discard, page.getByLabel('Live recording waveform'), page.getByRole('timer'), pause, submit].map(locator => locator.boundingBox()))
   for (let index = 1; index < boxes.length; index++) { expect(boxes[index]!.x).toBeGreaterThan(boxes[index - 1]!.x); expect(boxes[index]!.y + boxes[index]!.height / 2).toBeCloseTo(boxes[0]!.y + boxes[0]!.height / 2, 0) }
@@ -224,10 +253,10 @@ test('records native browser audio, stages the true container and sends an expli
   await capture.screenshot({ path: 'artifacts/audio-capture-recording.png' })
   await pause.click()
   await expect(page.getByRole('button', { name: 'Resume recording' })).toBeVisible()
-  const pausedTime = await page.getByRole('timer').textContent(), pausedWaveform = await capture.locator('svg.chat-audio-waveform').innerHTML()
+  const pausedTime = await page.getByRole('timer').textContent(), pausedWaveform = await ribbon.evaluate(node => node instanceof HTMLCanvasElement && node.toDataURL())
   await page.waitForTimeout(400) // More than three meter ticks must leave paused content unchanged.
   await expect(page.getByRole('timer')).toHaveText(pausedTime!)
-  expect(await capture.locator('svg.chat-audio-waveform').innerHTML()).toBe(pausedWaveform)
+  expect(await ribbon.evaluate(node => node instanceof HTMLCanvasElement && node.toDataURL())).toBe(pausedWaveform)
   await capture.screenshot({ path: 'artifacts/audio-capture-paused.png' })
   await page.getByRole('button', { name: 'Resume recording' }).click()
   await expect(page.getByRole('button', { name: 'Pause recording' })).toBeVisible()
