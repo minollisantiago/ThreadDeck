@@ -12,10 +12,15 @@ fn fs_main(input: RuneShaderIn) -> @location(0) vec4f {
     let cursor = select(0.0, clamp(time/max(duration,0.001),0.0,1.0)*span, duration>0.0);
     let delta = center-cursor;
     let pulse = sin(time*8.0+i);
-    let lift = select(0.0,exp(-delta*delta/125.0)*(2.0+3.0*pulse*pulse),speed>0.0);
+    let skeleton = rune_param(6u)>0.0;
+    let lift = select(0.0,exp(-delta*delta/125.0)*(2.0+3.0*pulse*pulse),speed>0.0 && !skeleton);
     var peak = 0.0;
-    for (var k=u32(i*56.0/count); k<u32((i+1.0)*56.0/count); k++) {
-        peak = max(peak,rune_param(8u+min(k,55u)));
+    if skeleton {
+        peak = rune_param(8u+u32(i));
+    } else {
+        for (var k=u32(i*56.0/count); k<u32((i+1.0)*56.0/count); k++) {
+            peak = max(peak,rune_param(8u+min(k,55u)));
+        }
     }
     let h = min(15.0,1.4+peak*(9.0+lift));
     let d = length(vec2f(pos.x-center,max(0.0,abs(pos.y)-h+1.45)));

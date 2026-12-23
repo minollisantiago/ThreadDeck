@@ -118,6 +118,9 @@ pub fn button(s:&State,key:String,label:&str,glyph:&str,accent:bool,disabled:boo
         .hover_fill(if accent{t.accent}else{t.hover}).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,3.0,t.ink)
         .child(icon(glyph,if accent{15.0}else{17.0},if accent{t.ground}else{t.muted})).on_press(callback)
 }
+// Display-only fallback. Never put placeholder data in media telemetry.
+const SKELETON: [u8; 44] = [2,4,7,5,3,6,9,5,7,3,2,4,3,5,8,6,4,7,5,2,3,2,5,7,4,6,8,5,3,4,2,3,6,5,8,6,4,5,3,2,4,6,4,2];
+
 // Eight timing/theme uniforms leave 56 bins for the whole clip. Preserve
 // short transients when reducing Discord's variable-length peak array.
 fn wave(s:&State, peaks:&[f32], elapsed:f64, duration:f64, playing:bool, speed:f64)->El {
@@ -126,8 +129,12 @@ fn wave(s:&State, peaks:&[f32], elapsed:f64, duration:f64, playing:bool, speed:f
         .uniform_f32(elapsed as f32).uniform_f32(duration as f32)
         .uniform_f32(s.inline_audio.sample_time).uniform_f32(if animate {speed as f32} else {0.0})
         .uniform_f32(if s.preferences.mode==crate::appearance::Mode::Light {0.62} else {1.0})
-        .uniform_f32(if playing {1.0} else {0.0}).uniform_vec2([0.0,0.0]);
+        .uniform_f32(if playing {1.0} else {0.0}).uniform_vec2([if peaks.is_empty() {1.0} else {0.0},0.0]);
     for i in 0..56 {
+        if peaks.is_empty() {
+            shader=shader.uniform_f32(SKELETON[i % SKELETON.len()] as f32 / 10.0);
+            continue;
+        }
         let start=i*peaks.len()/56;
         let end=((i+1)*peaks.len()/56).max(start+1).min(peaks.len());
         shader=shader.uniform_f32(peaks[start..end].iter().copied().fold(0.0,f32::max));
@@ -194,13 +201,14 @@ pub fn player(s:&State,key:&str,name:&str,initial_duration:f64,peaks:&[f32],forw
     #[test] #[ignore]
     fn prism_gpu_preview() {
         let output=std::env::var("THREADDECK_PRISM_SNAPSHOT").unwrap();
-        let mut spec=rune::AppSpec::new("Prism playback",(470.0,90.0),||{
+        let mut spec=rune::AppSpec::new("Prism playback",(470.0,150.0),||{
             let mut s=crate::initial();
             s.inline_audio.key="fixture".into();
             s.inline_audio.live=Snapshot{state:"playing".into(),duration:24.0,time:14.0,
                 peaks:(0..64).map(|i|((i as f32*0.34).sin()*(i as f32*2.55).cos()).abs()).collect(),..Default::default()};
             s
-        },|s:&State,_|col().w_full().h_full().padding(20.0).fill(s.preferences.theme().surface)
+        },|s:&State,_|col().w_full().h_full().padding(20.0).gap(16.0).fill(s.preferences.theme().surface)
+            .child(player(s,"idle","idle.wav",34.0,&[],el(),|_,_|{}))
             .child(player(s,"fixture","sample.wav",0.0,&[],el(),|_,_|{})));
         spec.fonts=&[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
         spec.families=("JetBrains Mono","JetBrains Mono");

@@ -41,6 +41,7 @@ audio.addEventListener('playing',async()=>{
   }catch{} // Analysis failure must never prevent playback or seeking.
 },{once:true});
 let frame=0;
+const skeleton=[2,4,7,5,3,6,9,5,7,3,2,4,3,5,8,6,4,7,5,2,3,2,5,7,4,6,8,5,3,4,2,3,6,5,8,6,4,5,3,2,4,6,4,2];
 function prism(){
   if(configuration.inline)return;
   cancelAnimationFrame(frame);
@@ -53,8 +54,8 @@ function prism(){
   for(const [stop,color]of [[0,'#8deaff'],[.42,'#b38bff'],[.82,'#ff81b5'],[1,'#ffd2dc']])gradient.addColorStop(stop,color);
   for(let i=0;i<n;i++){
     const u=(i+.5)/n,xx=3+u*span,start=Math.floor(i*peaks.length/n);
-    const peak=Math.max(0,...peaks.slice(start,Math.max(start+1,Math.floor((i+1)*peaks.length/n))));
-    const lift=animate?Math.exp(-((xx-x)**2)/125)*(2+3*Math.sin(8*audio.currentTime+i)**2):0;
+    const peak=peaks.length?Math.max(0,...peaks.slice(start,Math.max(start+1,Math.floor((i+1)*peaks.length/n)))):skeleton[i%skeleton.length]/10;
+    const lift=animate&&peaks.length?Math.exp(-((xx-x)**2)/125)*(2+3*Math.sin(8*audio.currentTime+i)**2):0;
     const h=Math.min(15,1.4+peak*(9+lift));c.fillStyle=u<=p?gradient:configuration.light?'#bbb6c9':'#84818f';
     c.beginPath();c.roundRect(xx-1.45,-h,2.9,h*2,1.45);c.fill();
   }
