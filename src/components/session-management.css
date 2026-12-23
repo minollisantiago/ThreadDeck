@@ -7,24 +7,27 @@
 .session-management .schedule-page [role=alert] { color: var(--warning); }
 .management-tools, .management-filters, .management-actions, .management-row-actions, .cleanup-days, .session-management nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .management-tools { margin: 26px 0 32px; align-items: flex-start; }
-.management-tools details { flex: 1 1 360px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; min-width: 0; }
-.management-tools summary { cursor: pointer; display: flex; gap: 10px; padding: 0 12px; min-height: 34px; align-items: center; font-size: 11px; }
-.management-tools summary span { font-size: 10px; color: var(--muted); margin-left: auto; }
-.management-tools summary svg { flex: none; }
-.management-tools summary svg:first-child { color: var(--accent-ink); }
-.management-tools details[open] summary svg:last-child { transform: rotate(180deg); }
+.management-tools .retention-trigger { flex: 1 1 360px; min-width: 0; justify-content: flex-start; }
+.retention-trigger span { font-size: 10px; color: var(--muted); margin-left: auto; }
+.retention-trigger svg { color: var(--accent-ink); }
+.retention-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; margin: auto; padding: 0; border-radius: 12px; border: 1px solid var(--rule); background: var(--surface); color: var(--text); box-shadow: 0 24px 100px #0006; }
+.retention-dialog::backdrop { background: #0008; }
+.session-management .retention-dialog h3 { font-size: 15px; font-weight: 500; margin: 0; padding: 18px; }
+.retention-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 .session-management form { padding: 18px; border-top: 1px solid var(--rule); }
 .session-management label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 14px; }
 .session-management label :is(input:not([type=checkbox]),select) { display: block; margin-top: 8px; width: 100%; }
 .session-management :is(input:not([type=checkbox]),select) { font: 12px/1.8 var(--font); height: 40px; min-width: 0; max-width: 100%; background: var(--ground); color: var(--text); padding: 8px 12px; border: 1px solid var(--rule); border-radius: 7px; }
-.session-management :is(input,summary,select):focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.session-management :is(input,select):focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .session-management input[type=checkbox] { accent-color: var(--accent); cursor: pointer; }
 .cleanup-days > * { flex: 1 1 120px; }
 .management-filters { margin: 14px 0; }
 .management-search { flex: 1 1 240px; position: relative; }
 .management-search svg { position: absolute; left: 13px; top: 13px; color: var(--subtle); }
 .management-search input:not([type=checkbox]) { width: 100%; padding-left: 37px; }
-.management-filters select { flex: 1 1 145px; }
+.management-select { position: relative; display: block; flex: 1 1 160px; min-width: 0; }
+.session-management .management-select select { appearance: none; width: 100%; padding-right: 38px; text-overflow: ellipsis; }
+.management-select svg { position: absolute; top: 50%; right: 12px; transform: translateY(-50%); pointer-events: none; color: var(--muted); }
 .management-actions { margin-bottom: 12px; color: var(--muted); font-size: 11px; }
 .managed-conversations { padding: 0; list-style: none; border-top: 1px solid var(--rule); }
 .managed-conversations li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 15px 4px; border-bottom: 1px solid var(--rule); }
@@ -37,8 +40,7 @@
 .cleanup-summary { display: block; margin: 8px 0 12px; color: var(--muted); font-size: 12px; text-align: left; }
 .cleanup-summary:hover, .sidebar-actions button[aria-pressed=true] { color: var(--accent-ink); }
 @container (max-width: 480px) {
-  .management-tools summary { flex-wrap: wrap; padding-block: 10px; }
-  .management-tools summary span { order: 3; width: 100%; }
-  .management-tools summary svg:last-child { margin-left: auto; }
+  .management-tools .retention-trigger { flex-wrap: wrap; padding-block: 10px; height: auto; }
+  .retention-trigger span { width: 100%; text-align: left; white-space: normal; }
   .management-row-actions { width: 100%; padding-left: 25px; }
 }

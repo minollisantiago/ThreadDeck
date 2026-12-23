@@ -1,9 +1,10 @@
-import { useMemo, useState, type RefObject } from 'react'
+import { useId, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Project, Session } from '../../shared/model'
 import type { Backup, RemovalPreview, RetentionView } from '../../shared/retention'
 import { retentionRequest, type useRetention } from '../hooks/use-retention'
 import { Button } from './ui/button'
-import { ChevronDown, Download, Settings2, Search } from 'lucide-react'
+import { Download, Settings2, Search } from 'lucide-react'
+import { ManagementSelect } from './management-select'
 
 export function RetentionPanel({
   projects,
@@ -35,6 +36,9 @@ export function RetentionPanel({
   const [draft, edit] = useState(view.policy),
     [policyConfirmation, authorize] = useState('')
   const [revision, setRevision] = useState(view.revision)
+  const settings = useRef<HTMLDialogElement>(null)
+  const settingsTitle = useId()
+  const [policyError, setPolicyError] = useState('')
   const hidden = useMemo(() => new Set(view.hidden), [view.hidden])
   const kept = useMemo(() => new Set(view.kept), [view.kept])
   const protectedIds = useMemo(() => new Set(view.protected), [view.protected])
@@ -89,22 +93,37 @@ export function RetentionPanel({
       {error && <p role="alert">{error}</p>}
       {view.notice && <p>{view.notice}</p>}
       <div className="management-tools">
-      <details>
-        <summary>
+        <Button variant="outline" className="retention-trigger" aria-haspopup="dialog" aria-label="Retention settings" onClick={() => {
+          edit(view.policy)
+          setRevision(view.revision)
+          authorize('')
+          setPolicyError('')
+          settings.current?.showModal()
+        }}>
           <Settings2 size={14} />Retention settings <span>{view.policy.enabled ? `Hide after ${view.policy.days} days` : 'Hiding off'} ·{' '}
           {view.policy.projectId ? `Delete after ${view.policy.deleteDays} days` : 'Deletion off'}
-          </span><ChevronDown size={13} />
-        </summary>
+          </span>
+        </Button>
+        <Button variant="outline" aria-expanded={!!copies} onClick={() => (copies ? showCopies(undefined) : void perform(loadCopies))}>
+          <Download size={13} />Exports &amp; recovery
+        </Button>
+      </div>
+      <dialog ref={settings} className="retention-dialog" aria-labelledby={settingsTitle}
+        onKeyDown={event => event.stopPropagation()} onCancel={event => { if (busy) event.preventDefault() }}>
+        <h3 id={settingsTitle}>Retention settings</h3>
         <form
           onSubmit={(event) => {
             event.preventDefault()
-            void perform(async () => {
-              if (draft.deleteDays <= draft.days) throw new Error('Deletion must be later than hiding.')
-              await update({ action: 'policy', policy: draft, revision, confirmation: policyConfirmation })
+            if (busy) return
+            if (draft.deleteDays <= draft.days) return setPolicyError('Deletion must be later than hiding.')
+            setPolicyError('')
+            setBusy(true)
+            void update({ action: 'policy', policy: draft, revision, confirmation: policyConfirmation }).then(() => {
               authorize('')
-              setRevision(revision + 1)
+              settings.current?.close()
               say('Retention settings saved.')
-            })
+            }).catch(e => setPolicyError(e instanceof Error ? e.message : 'Unable to save settings.'))
+              .finally(() => setBusy(false))
           }}
         >
           <label>
@@ -141,7 +160,7 @@ export function RetentionPanel({
           </div>
           <label>
             Automatic deletion{' '}
-            <select
+            <ManagementSelect
               disabled={!draft.enabled}
               value={draft.projectId ?? ''}
               onChange={(e) => {
@@ -155,7 +174,7 @@ export function RetentionPanel({
                   {p.name} · {p.id}
                 </option>
               ))}
-            </select>
+            </ManagementSelect>
           </label>
           <p>
             Both limits count from the latest session or child activity. Reads don’t count. Restore resets the
@@ -179,13 +198,13 @@ export function RetentionPanel({
               </label>
             </>
           )}
-          <Button disabled={busy}>Save policy</Button>
+          {policyError && <p role="alert">{policyError}</p>}
+          <div className="retention-dialog-actions">
+            <Button type="button" variant="outline" disabled={busy} onClick={() => settings.current?.close()}>Cancel</Button>
+            <Button type="submit" disabled={busy}>Save policy</Button>
+          </div>
         </form>
-      </details>
-      <Button variant="outline" aria-expanded={!!copies} onClick={() => (copies ? showCopies(undefined) : void perform(loadCopies))}>
-        <Download size={13} />Exports &amp; recovery
-      </Button>
-      </div>
+      </dialog>
       {copies && (
         <section className="schedule-operation">
           <p>
@@ -281,7 +300,7 @@ export function RetentionPanel({
                 setQuery(e.target.value)
               }}
             /></div>
-            <select
+            <ManagementSelect
               aria-label="Project"
               value={project}
               onChange={(e) => {
@@ -295,8 +314,8 @@ export function RetentionPanel({
                   {p.name}
                 </option>
               ))}
-            </select>
-            <select
+            </ManagementSelect>
+            <ManagementSelect
               aria-label="Conversation visibility"
               value={filter}
               onChange={(e) => {
@@ -308,7 +327,7 @@ export function RetentionPanel({
               <option value="hidden">Hidden</option>
               <option value="kept">Kept</option>
               <option value="due">Past deletion age</option>
-            </select>
+            </ManagementSelect>
           </div>
           <div className="management-actions">
             {!!selected.length && <span>{selected.length} selected</span>}

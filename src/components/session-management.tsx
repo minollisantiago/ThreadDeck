@@ -8,6 +8,7 @@ import { Button } from './ui/button'
 import './session-management.css'
 import type { useRetention } from '../hooks/use-retention'
 import { RetentionPanel } from './retention-panel'
+import { ManagementSelect } from './management-select'
 
 export function SessionManagement({ projects, hidden, settings, setSettings, restore, open, close, error, shared }: {
   shared?: ReturnType<typeof useRetention>
@@ -60,8 +61,8 @@ export function SessionManagement({ projects, hidden, settings, setSettings, res
     </form>
     <div className="management-filters">
       <input ref={search} aria-label="Search managed conversations" placeholder="Search title or project…" value={query} onChange={event => { setQuery(event.target.value); setPage(0) }} />
-      <select aria-label="Project" value={projectId} onChange={event => { setProjectId(event.target.value); setPage(0) }}><option value="">All projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select>
-      <select aria-label="Conversation visibility" value={visibility} onChange={event => { setVisibility(event.target.value); setPage(0) }}><option value="hidden">Hidden conversations</option><option value="all">All conversations</option></select>
+      <ManagementSelect aria-label="Project" value={projectId} onChange={event => { setProjectId(event.target.value); setPage(0) }}><option value="">All projects</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</ManagementSelect>
+      <ManagementSelect aria-label="Conversation visibility" value={visibility} onChange={event => { setVisibility(event.target.value); setPage(0) }}><option value="hidden">Hidden conversations</option><option value="all">All conversations</option></ManagementSelect>
     </div>
     <p role="status">{matches.length} matching conversations · {hidden.size} hidden</p>
     <ul className="managed-conversations">{matches.slice(currentPage * 50, (currentPage + 1) * 50).map(({ project, session }) => <li key={session.id}>
