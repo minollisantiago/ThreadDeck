@@ -41,8 +41,8 @@ impl Player {
 pub fn launch(bytes: Vec<u8>, mime: &str, preferences: &crate::appearance::Preferences, waveform: Option<String>) -> Result<Player, String> {
     launch_mode(bytes,mime,preferences,waveform,false)
 }
-pub fn launch_inline(bytes: Vec<u8>, mime: &str, preferences: &crate::appearance::Preferences) -> Result<Player, String> {
-    launch_mode(bytes,mime,preferences,None,true)
+pub fn launch_inline(bytes: Vec<u8>, mime: &str, preferences: &crate::appearance::Preferences, waveform: Option<String>) -> Result<Player, String> {
+    launch_mode(bytes,mime,preferences,waveform,true)
 }
 fn launch_mode(bytes: Vec<u8>, mime: &str, preferences: &crate::appearance::Preferences, waveform: Option<String>, inline: bool) -> Result<Player, String> {
     if bytes.is_empty() || bytes.len() > LIMIT || self::mime("", Some(mime)) != Some(mime) { return Err("Audio must be a supported nonempty file up to 50 MiB. Download remains available.".into()); }

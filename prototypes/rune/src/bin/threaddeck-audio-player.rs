@@ -51,6 +51,12 @@ fn run() -> Result<(), String> {
     let mut input = std::io::stdin(); let (metadata, bytes) = receive(&mut input)?;let inline=metadata.inline;
     let configuration = serde_json::to_string(&metadata).map_err(|e| e.to_string())?.replace('<', "\\u003c");
     let html = include_str!("../audio-player.html").replace("/*CONFIGURATION*/null", &configuration);
+    // Supply only local, bounded bytes for optional offline waveform analysis.
+    // Base64 is inert text; the player retains connect-src 'none'.
+    let html = if metadata.waveform.as_deref().is_none_or(str::is_empty) && bytes.len() <= 10*1024*1024 {
+        use base64::prelude::*;
+        html.replace("<!--AUDIO_BINS_SOURCE-->", &BASE64_STANDARD.encode(&bytes))
+    } else { html };
     let profile = tempfile::Builder::new().prefix("threaddeck-audio-private-").tempdir().map_err(|e| e.to_string())?;
     enum EngineEvent{Command(audio_bridge::Command),Close}
     let mut event_loop = EventLoopBuilder::<EngineEvent>::with_user_event().build(); let proxy = event_loop.create_proxy(); let close = proxy.clone();

@@ -58,7 +58,11 @@ async function main() {
   for (const light of [false, true]) await host(wav(), { mime: 'audio/wav', light, waveform: 'AAhAgP8=' }, async page => {
     assert.equal(await page.evaluate(() => typeof window.ipc), 'undefined')
     assert.equal(await page.locator('audio').getAttribute('src'), null, 'No preload or autoplay')
-    assert.equal(await page.locator('#wave rect').count(), 5)
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('#wave')
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+      return pixels.some((value, i) => i % 4 === 3 && value > 0)
+    })
     assert.equal(await page.locator('#seek').isDisabled(), true)
     // Start muted by real keyboard interaction; never emit test audio.
     await page.getByRole('button', { name: 'Adjust volume' }).click()
@@ -96,6 +100,8 @@ async function main() {
     await page.getByRole('button', { name: 'Mute', exact: true }).press('Enter')
     await page.getByRole('button', { name: 'Play recording', exact: true }).click()
     await page.waitForFunction(() => document.querySelector('audio').currentTime > .1)
+    await page.waitForFunction(() => decoded.length === 64)
+    assert.equal(await page.evaluate(() => Math.max(...decoded)), 0, 'Silent Opus produces no visible peaks')
   })
   console.log('PASS: actual WebM/Opus codec playback from a synthetic silent MediaRecorder recording, without microphone capture.')
   await host(Buffer.from('<script>globalThis.hostile=true</script>'), { mime: 'audio/ogg', light: false, waveform: null }, async page => {

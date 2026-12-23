@@ -5,9 +5,11 @@
 :root{color-scheme:dark;--surface:#222229;--row:#2d2d36;--text:#f4f4f6;--muted:#c1becd;--subtle:#a39fad;--accent:#f77c9d;--ink:#f77c9d;--ground:#19191e;--hover:#373742;--rule:#ffffff28}html.light{color-scheme:light;--surface:#fff;--row:#f0edf4;--text:#25212e;--muted:#625d70;--subtle:#797183;--accent:#f77c9d;--ink:#7a4258;--ground:#f4f3f6;--hover:#e9e5ee;--rule:#211b3012}
 *{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--text);font:11px/1.55 'JetBrains Mono','Cascadia Code',ui-monospace,monospace;padding:24px}h1{font-size:13px;font-weight:500;margin:0 0 14px}p{color:var(--muted);line-height:1.7}button{font:inherit;cursor:pointer;border:0;background:transparent;color:var(--muted);padding:0}button:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:3px}button:disabled{opacity:.45;cursor:default}.controls{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px 6px 6px;border-radius:24px;background:var(--row);width:min(100%,430px)}#play{display:grid;place-items:center;flex-shrink:0;width:30px;height:30px;border-radius:50%;background:var(--accent);color:var(--ground)}#play svg{width:15px;height:15px;fill:currentColor}svg{display:block}#track{position:relative;flex:1;min-width:40px;height:24px}#track:focus-within{outline:2px solid var(--ink);outline-offset:4px;border-radius:2px}#seek{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}#wave{display:block;width:100%;height:24px;fill:var(--muted)}#time{min-width:30px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}#speed{flex-shrink:0;min-width:34px;padding:2px 4px;border-radius:4px;background:color-mix(in srgb,var(--muted) 10%,transparent);font:10px/1.3 inherit}#speed:hover{background:var(--hover);color:var(--text)}#volume-group{position:relative;display:flex;flex-shrink:0}#volume-button{display:grid;place-items:center;width:24px;height:28px;border-radius:4px}#volume-button:hover{color:var(--text)}#volume-button svg{width:18px;height:18px}#volume-popover{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;width:38px;padding:8px;border-radius:10px;background:var(--surface);box-shadow:0 6px 20px #0003}#volume-popover[hidden]{display:none}#volume{writing-mode:vertical-lr;direction:rtl;width:16px;height:72px;min-width:0;margin:0;accent-color:var(--accent)}#mute{width:22px;height:22px;font-size:9px}#error{color:var(--text)}.note{max-width:430px;color:var(--subtle);font-size:10px}
 #speed{font:inherit;font-size:10px;line-height:1.3}.controls{margin-top:70px}
+#wave,#track{height:32px}html.light #wave{filter:brightness(.62)}
 </style>
 <h1>Audio playback</h1><audio id="audio" preload="none"></audio>
-<div class="controls"><button id="play" type="button" aria-label="Play recording"></button><div id="track"><svg id="wave" aria-hidden="true" viewBox="0 0 256 24" preserveAspectRatio="none"></svg><input id="seek" type="range" aria-label="Seek recording" min="0" max="1" value="0" step="0.1" disabled></div><output id="time" aria-label="Remaining playback time">0:00</output>
+<div hidden id="source"><!--AUDIO_BINS_SOURCE--></div>
+<div class="controls"><button id="play" type="button" aria-label="Play recording"></button><div id="track"><canvas id="wave" aria-hidden="true"></canvas><input id="seek" type="range" aria-label="Seek recording" min="0" max="1" value="0" step="0.1" disabled></div><output id="time" aria-label="Remaining playback time">0:00</output>
 <button id="speed" type="button" value="1" aria-label="Playback speed: 1×" title="Playback speed · click to cycle">1×</button>
 <div id="volume-group"><button id="volume-button" type="button" aria-label="Adjust volume" aria-expanded="false" aria-controls="volume-popover" title="Volume"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m11 5-6 4H2v6h3l6 4zM15.54 8.46a5 5 0 0 1 0 7.08M19.07 4.93a10 10 0 0 1 0 14.14"/></svg></button><div id="volume-popover" role="group" aria-label="Volume controls" hidden><input id="volume" type="range" aria-label="Volume" aria-orientation="vertical" min="0" max="1" step="0.05" value="1"><button id="mute" type="button">Mute</button></div></div></div>
 <p id="status" role="status">Ready. Press Play to load the recording.</p><p class="note">Local attachment bytes only. No microphone access. Playback never transcribes or sends.</p><p id="error" role="alert" hidden></p>
@@ -21,10 +23,47 @@ let loaded=false,lastVolume=1,peaks=[];
 const playGlyph='<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 14 9-14 9z"/></svg>',pauseGlyph='<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
 function playState(label,paused){play.setAttribute('aria-label',label);play.innerHTML=paused?playGlyph:pauseGlyph}playState('Play recording',true);
 try{peaks=Array.from(atob(configuration.waveform||'')).slice(0,256).map(c=>c.charCodeAt(0)/255)}catch{}
-if(!peaks.length)peaks=Array(64).fill(0);
-peaks.forEach((peak,i)=>{const bar=document.createElementNS('http://www.w3.org/2000/svg','rect'),height=Math.max(2,peak*21);bar.setAttribute('x',i*256/peaks.length);bar.setAttribute('y',(24-height)/2);bar.setAttribute('width',Math.max(.5,256/peaks.length*.45));bar.setAttribute('height',height);wave.append(bar)});
+let decoded=[],publish=()=>{};
+audio.addEventListener('playing',async()=>{
+  const source=document.getElementById('source');
+  if(peaks.length||!source.textContent||(Number.isFinite(audio.duration)&&audio.duration>600))return;
+  try{
+    const bytes=Uint8Array.from(atob(source.textContent),c=>c.charCodeAt(0));source.textContent='';
+    const buffer=await new OfflineAudioContext(1,1,12000).decodeAudioData(bytes.buffer);
+    const samples=buffer.getChannelData(0);
+    const values=Array.from({length:64},(_,i)=>{
+      const start=Math.floor(i*samples.length/64),end=Math.floor((i+1)*samples.length/64);
+      let sum=0;for(let j=start;j<end;j++)sum+=samples[j]**2;
+      return Math.sqrt(sum/Math.max(1,end-start));
+    });
+    // Do not amplify residual Opus noise in silent clips.
+    const max=Math.max(...values);decoded=values.map(v=>max>0.0001?v/max:0);peaks=decoded;publish();update();
+  }catch{} // Analysis failure must never prevent playback or seeking.
+},{once:true});
+let frame=0;
+function prism(){
+  if(configuration.inline)return;
+  cancelAnimationFrame(frame);
+  const w=wave.clientWidth,span=Math.max(1,w-6),n=Math.max(6,Math.min(56,Math.floor(span/4.8)));
+  if(wave.width!==w*2){wave.width=w*2;wave.height=64}
+  const c=wave.getContext('2d');c.setTransform(2,0,0,2,0,32);c.clearRect(0,-16,w,32);
+  const p=Number.isFinite(audio.duration)&&audio.duration?audio.currentTime/audio.duration:0,x=3+p*span;
+  const animate=!audio.paused&&!document.hidden&&audio.readyState>=3&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const gradient=c.createLinearGradient(3,0,Math.max(4,x),0);
+  for(const [stop,color]of [[0,'#8deaff'],[.42,'#b38bff'],[.82,'#ff81b5'],[1,'#ffd2dc']])gradient.addColorStop(stop,color);
+  for(let i=0;i<n;i++){
+    const u=(i+.5)/n,xx=3+u*span,start=Math.floor(i*peaks.length/n);
+    const peak=Math.max(0,...peaks.slice(start,Math.max(start+1,Math.floor((i+1)*peaks.length/n))));
+    const lift=animate?Math.exp(-((xx-x)**2)/125)*(2+3*Math.sin(8*audio.currentTime+i)**2):0;
+    const h=Math.min(15,1.4+peak*(9+lift));c.fillStyle=u<=p?gradient:configuration.light?'#bbb6c9':'#84818f';
+    c.beginPath();c.roundRect(xx-1.45,-h,2.9,h*2,1.45);c.fill();
+  }
+  if(p>0){c.save();c.shadowColor='#ff7fad';c.shadowBlur=9;c.fillStyle='#ffafc6';c.fillRect(x-1,-13,2,27);c.fillStyle='#fff0f2';c.beginPath();c.arc(x,-12,2.4,0,2*Math.PI);c.fill();c.restore()}
+  if(animate)frame=requestAnimationFrame(prism);
+}
+if(!configuration.inline){new ResizeObserver(prism).observe(wave);audio.addEventListener('playing',prism);audio.addEventListener('pause',prism);document.addEventListener('visibilitychange',prism)}
 function clock(n){n=Number.isFinite(n)&&n>0?Math.floor(n):0;return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
-function update(){const duration=Number.isFinite(audio.duration)?audio.duration:0;seek.disabled=!loaded||!duration;seek.max=duration||1;seek.value=Math.min(audio.currentTime,duration||1);seek.setAttribute('aria-valuetext',clock(audio.currentTime)+' of '+clock(duration));time.value=clock(Math.max(0,duration-audio.currentTime));Array.from(wave.children).forEach((bar,i)=>bar.style.fill=duration&&i/peaks.length<audio.currentTime/duration?'var(--ink)':'')}
+function update(){const duration=Number.isFinite(audio.duration)?audio.duration:0;seek.disabled=!loaded||!duration;seek.max=duration||1;seek.value=Math.min(audio.currentTime,duration||1);seek.setAttribute('aria-valuetext',clock(audio.currentTime)+' of '+clock(duration));time.value=clock(Math.max(0,duration-audio.currentTime));prism()}
 function fail(){loaded=false;status.textContent='Playback failed';playState('Retry recording',true);error.hidden=false;error.textContent='Audio unavailable or unsupported. Retry, or close this window and download the attachment.'}
 play.onclick=async()=>{if(!audio.paused){audio.pause();return}error.hidden=true;status.textContent='Loading audio…';if(!loaded){audio.src='http://threaddeck-audio.localhost/audio';loaded=true}audio.playbackRate=Number(speed.value);try{await audio.play()}catch{fail()}};
 audio.onplay=()=>{playState('Pause recording',false);status.textContent='Playing'};audio.onplaying=()=>status.textContent='Playing';audio.onwaiting=()=>status.textContent='Buffering…';audio.onpause=()=>{if(!error.hidden)return;playState('Play recording',true);status.textContent='Paused'};audio.onended=()=>{playState('Play recording',true);status.textContent='Finished'};audio.onerror=fail;audio.ontimeupdate=update;audio.ondurationchange=update;
@@ -36,7 +75,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!volumePopover.h
 // Inline mode keeps the media decoder isolated; all visible controls are native.
 if(configuration.inline){
   let phase='ready';
-  const report=()=>window.ipc.postMessage(JSON.stringify({state:phase,time:Number.isFinite(audio.currentTime)?Math.min(86400,audio.currentTime):0,duration:Number.isFinite(audio.duration)?Math.min(86400,audio.duration):0,peaks:[],error:phase==='failed'?'Audio unavailable or unsupported. Retry playback or download the attachment.':null}));
+  const report=()=>window.ipc.postMessage(JSON.stringify({state:phase,time:Number.isFinite(audio.currentTime)?Math.min(86400,audio.currentTime):0,duration:Number.isFinite(audio.duration)?Math.min(86400,audio.duration):0,peaks:decoded,error:phase==='failed'?'Audio unavailable or unsupported. Retry playback or download the attachment.':null}));
+  publish=report;
   for(const[event,state]of [['play','playing'],['playing','playing'],['pause','paused'],['ended','ended'],['waiting','loading'],['error','failed']])audio.addEventListener(event,()=>{phase=state;report()});
   for(const event of ['timeupdate','durationchange','seeked'])audio.addEventListener(event,report);
   window.nativeAudio=command=>{
