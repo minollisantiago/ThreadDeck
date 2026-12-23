@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { isSessionNotFoundError, OpenCode } from '@opencode/client'
+import { isSessionNotFoundError, OpenCode, type SessionTransferData } from '@opencode/client'
 import { Service } from '@opencode/client/service'
 import { z } from 'zod'
 import { sessionModelSchema } from '../shared/model.ts'
@@ -52,6 +52,10 @@ export interface Connection {
   attention(directory: string): Promise<{ input: string[]; permission: string[] }>
   response(id: string): Promise<number | null>
   pending?(id: string): Promise<boolean>
+  children?(id: string): Promise<RawSession[]>
+  exportSession?(id: string): Promise<SessionTransferData>
+  removeSession?(id: string): Promise<void>
+  importSession?(data: SessionTransferData): Promise<string>
 }
 
 export const source: Source = {
@@ -112,6 +116,23 @@ export const source: Source = {
         return { sessions: [...sessions.values()], limited: false }
       },
       async active() { return Object.keys(await client.session.active(options())) },
+      async children(id) {
+        const rows: RawSession[] = [], seen = new Set<string>()
+        let cursor: string | undefined
+        do {
+          const page = await client.session.list(cursor ? { limit: 100, cursor } : { limit: 100, parentID: id }, options())
+          rows.push(...z.array(rawSessionSchema).parse(page.data))
+          cursor = page.cursor.next ?? undefined
+          if (cursor && seen.has(cursor)) throw new Error('Repeated children cursor')
+          if (cursor) seen.add(cursor)
+        } while (cursor)
+        return rows
+      },
+      exportSession: id => client.session.export({ sessionID: id, sanitize: false }, { signal: AbortSignal.timeout(60_000) }),
+      removeSession: id => client.session.remove({ sessionID: id }, { signal: AbortSignal.timeout(60_000) }),
+      async importSession(data) {
+        return (await client.session.import({ ...data, location: { directory: data.info.location.directory } }, { signal: AbortSignal.timeout(60_000) })).id
+      },
       async pending(id) { return (await client.session.inbox.list({ sessionID: id }, options())).length > 0 },
       async get(id) {
         try { return rawSessionSchema.parse(await client.session.get({ sessionID: id }, options())) }

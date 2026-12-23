@@ -25,6 +25,7 @@ export const snapshotSchema = z.object({
   lastSuccessAt: z.number().nullable(), checkedAt: z.number(),
   attentionAvailable: z.boolean(), inventoryLimited: z.boolean(),
   cleanupAvailable: z.boolean().optional(),
+  retentionAvailable: z.boolean().optional(),
   message: z.string().nullable(),
 })
 export type Snapshot = z.infer<typeof snapshotSchema>

@@ -69,7 +69,7 @@ export function groupSessions(
     const entry = threads.get(thread)!
     const evidence = work?.get(raw.id)
     entry.activity = entry.activity !== null && Number.isFinite(raw.time.updated) && raw.time.updated > 0 ? Math.max(entry.activity, raw.time.updated, raw.time.idle ?? 0) : null
-    entry.protected ||= entry.session.id !== root.id || !evidence || evidence.pending || raw.outcome === 'failed' || Boolean(raw.parentID && !byId.has(raw.parentID))
+    entry.protected ||= entry.session.id !== root.id || !!evidence?.pending || raw.outcome === 'failed' || Boolean(raw.parentID && !byId.has(raw.parentID))
     entry.checkedAt = Math.min(entry.checkedAt, evidence?.checkedAt ?? 0)
     if (active.has(raw.id)) entry.agents.add(raw.id)
     entry.input ||= inputs.has(raw.id)
@@ -88,7 +88,7 @@ export function groupSessions(
       const entry = byRoot.get(current.id), evidence = work?.get(raw.id)
       if (!entry) continue
       entry.activity = entry.activity !== null && Number.isFinite(raw.time.updated) && raw.time.updated > 0 ? Math.max(entry.activity, raw.time.updated, raw.time.idle ?? 0) : null
-      entry.protected ||= !evidence || evidence.pending || active.has(raw.id) || inputs.has(raw.id) || permissions.has(raw.id) || raw.outcome === 'failed' || seen.has(current.id)
+      entry.protected ||= !!evidence?.pending || active.has(raw.id) || inputs.has(raw.id) || permissions.has(raw.id) || raw.outcome === 'failed' || seen.has(current.id)
       entry.checkedAt = Math.min(entry.checkedAt, evidence?.checkedAt ?? 0)
     }
   }
@@ -101,7 +101,7 @@ export function groupSessions(
       id: raw.id, projectId: group.id, title: raw.title || 'Untitled session',
       threadId: raw.metadata!.kimaki!.threadId!, guildId: project.guildId,
       updatedAt: raw.time.updated, agentCount: agents.size,
-      activityAt: activity, cleanupProtected: protectedWork || agents.size > 0 || input || permission,
+      activityAt: activity, cleanupProtected: protectedWork || agents.size > 0 || input || permission || !checkedAt,
       cleanupCheckedAt: Number.isFinite(checkedAt) ? checkedAt : 0,
       ...(raw.model && { model: raw.model }),
       status: permission ? 'permission' : input ? 'input'
@@ -365,7 +365,7 @@ export class Monitor {
       for (const id of this.work.keys()) if (!sessions.has(id)) this.work.delete(id)
       const projects = groupSessions(registrations, [...sessions.values()], new Set(activeIds), inputs, permissions, this.work)
       for (const session of projects.flatMap(project => project.sessions)) {
-        session.cleanupProtected ||= !pendingThreads || pendingThreads.has(session.threadId) || this.limited || !attention.every(Boolean)
+        if (pendingThreads?.has(session.threadId)) session.cleanupProtected = true
       }
       await mapLimit(projects.flatMap(project => project.sessions), async session => {
         if (session.agentCount > 0) return
@@ -386,6 +386,7 @@ export class Monitor {
         health: 'connected', checkedAt: this.clock(), lastSuccessAt: this.clock(),
         attentionAvailable: attention.every(Boolean), inventoryLimited: this.limited, message: null,
         cleanupAvailable: pendingThreads !== null && Boolean(this.endpoint.pending),
+        retentionAvailable: true,
       }
       this.inventory = sessions
       this.registrations = registrations

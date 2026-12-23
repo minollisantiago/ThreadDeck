@@ -9,6 +9,7 @@ import { createSearch } from './search-worker.ts'
 import { chatHandler } from './chat.ts'
 import { projectHandler } from './projects.ts'
 import { sessionHandler } from './sessions.ts'
+import { Retention, retentionHandler } from './retention.ts'
 import { scheduleHandler } from './schedules.ts'
 import { ProposalStore } from './proposal-store.ts'
 import { proposalHandler } from './proposals.ts'
@@ -34,6 +35,8 @@ const projects = projectHandler(port)
 const sessions = sessionHandler(port, monitor)
 const schedules = scheduleHandler(port)
 const proposalStore = new ProposalStore()
+const retention = retentionHandler(port, new Retention(path.join(process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck'), 'session-exports'), source, monitor,
+  () => proposalStore.references()))
 const proposals = proposalHandler(port, proposalStore, monitor)
 const pluginHost = createPluginHost()
 const plugins = pluginHandler(port, pluginHost)
@@ -44,6 +47,7 @@ const server = createServer((request, response) => {
   if (chat(request, response)) return
   if (projects(request, response)) return
   if (sessions(request, response)) return
+  if (retention(request, response)) return
   if (schedules(request, response)) return
   if (proposals(request, response)) return
   if (plugins(request, response)) return

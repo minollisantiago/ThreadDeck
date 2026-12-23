@@ -21,6 +21,7 @@ export class ProposalStore {
       CREATE TABLE IF NOT EXISTS proposal_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);`)
   }
   close() { this.db.close() }
+  references() { return this.all().flatMap(p => p.session ? [p.session.id, p.session.threadId] : []) }
   private transaction<T>(run: () => T): T {
     this.db.exec('BEGIN IMMEDIATE')
     try { const result = run(); this.db.exec('COMMIT'); return result } catch (error) { this.db.exec('ROLLBACK'); throw error }
