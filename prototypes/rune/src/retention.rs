@@ -30,7 +30,9 @@ pub struct Manager {
     choosing_project: bool,
     only_hidden: bool,
     page: usize,
-    settings: bool,
+    pub settings: bool,
+    policy_project: Option<String>,
+    policy_revision: Value,
     selected: HashSet<String>,
     plans: Vec<Value>,
     copies: Option<Vec<Value>>,
@@ -58,6 +60,8 @@ impl Manager {
             only_hidden: false,
             page: 0,
             settings: false,
+            policy_project: None,
+            policy_revision: Value::Null,
             selected: HashSet::new(),
             plans: vec![],
             copies: None,
@@ -222,6 +226,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
                         m.message = "Changes saved".into();
                         m.selected.clear();
                         m.settings = false;
+                        m.choosing_project = false;
                         m.confirm = TextEdit::new("");
                     }
                 } else {
@@ -319,16 +324,120 @@ fn action(s: &State, key: &str, label: &str, cb: impl Fn(&mut State, &mut Tx) + 
 }
 fn policy(s: &mut State, enabled: bool, delete: bool) {
     let m = &s.retention;
-    let project = if delete { m.project.clone() } else { None };
+    let project = if delete { m.policy_project.clone() } else { None };
     if delete && (project.is_none() || m.confirm.text != "DELETE") {
         s.retention.message = "Choose a project and type DELETE".into();
         return;
     }
     send(
         s,
-        json!({"action":"policy","revision":m.view["revision"],"confirmation":m.confirm.text,"policy":{"enabled":enabled,"days":m.days.text.parse::<u32>().ok(),"deleteDays":m.delete_days.text.parse::<u32>().ok(),"projectId":project}}),
+        json!({"action":"policy","revision":m.policy_revision,"confirmation":m.confirm.text,"policy":{"enabled":enabled,"days":m.days.text.parse::<u32>().ok(),"deleteDays":m.delete_days.text.parse::<u32>().ok(),"projectId":project}}),
     );
 }
+
+fn open_settings(s: &mut State, tx: &mut Tx) {
+    let m = &mut s.retention;
+    m.settings = true;
+    m.choosing_project = false;
+    m.message.clear();
+    m.confirm = TextEdit::new("");
+    let policy = &m.view["policy"];
+    m.days = TextEdit::new(policy["days"].to_string());
+    m.delete_days = TextEdit::new(policy["deleteDays"].to_string());
+    m.policy_project = policy["projectId"].as_str().map(str::to_owned);
+    m.policy_revision = m.view["revision"].clone();
+    tx.focus("hide-days", true);
+}
+
+fn cancel_settings(s: &mut State, _: &mut Tx) {
+    let m = &mut s.retention;
+    if m.busy { return; }
+    m.settings = false;
+    m.choosing_project = false;
+    m.message.clear();
+    m.confirm = TextEdit::new("");
+}
+
+fn project_select(s: &State, policy: bool) -> El {
+    let t = s.preferences.theme();
+    let m = &s.retention;
+    let (key, empty, selected) = if policy {
+        ("policy-project", "Off", &m.policy_project)
+    } else {
+        ("retention-project", "All projects", &m.project)
+    };
+    let label = selected.as_deref().map_or(empty, |id| {
+        s.projects.iter().find(|p| p.id == id).map_or(id, |p| p.name.as_str())
+    });
+    let expanded = m.choosing_project && m.settings == policy;
+    let trigger = row().key(key).role("button").label(label).focusable(true).expanded(expanded)
+        .w_full().h(if policy { 40. } else { 36. }).px(12.).gap(10.).center_y().radius(7.)
+        .fill(if policy { t.ground } else { t.surface }).hover_fill(t.hover)
+        .border(1., t.rule).focus_ring(2., 1., t.ink).disabled(m.busy)
+        .child(text(label).font(dialogs::font(12.)).color(t.text).grow(1.).min_w(0.).truncate())
+        .child(crate::shell::icon(s,"ChevronDown",14.,t.muted));
+    dialogs::press(trigger, |s,_| s.retention.choosing_project = !s.retention.choosing_project)
+}
+
+fn project_choices(s: &State, policy: bool) -> El {
+    let m = &s.retention;
+    let mut choices = col().key("retention-projects").w_full().gap(6.).max_h(200.).scroll(rune::ScrollSpec::default());
+    for (key, item) in std::iter::once(None).chain(s.projects.iter().map(Some)).enumerate() {
+        let id = item.map(|p| p.id.clone());
+        let label = item.map_or(if policy {"Off"} else {"All projects"}, |p| p.name.as_str());
+        let selected = if policy {id == m.policy_project} else {id == m.project};
+        choices = choices.child(crate::schedule_ui::action(s, &format!("retention-choice-{key}"), label, None, if selected {"primary"} else {"outline"}, move |s, tx| {
+            let m = &mut s.retention;
+            m.choosing_project = false;
+            m.confirm = TextEdit::new("");
+            if policy {
+                m.policy_project = id.clone();
+                tx.focus("policy-project", true);
+            } else {
+                m.project = id.clone();
+                m.matches.take();
+                m.page = 0;
+                m.selected.clear();
+                tx.focus("retention-project", true);
+            }
+        }).disabled(m.busy));
+    }
+    choices
+}
+
+pub fn settings_dialog(s: &State, viewport: (f32, f32)) -> El {
+    let m = &s.retention;
+    if !m.open || !m.settings { return el(); }
+    let t = s.preferences.theme();
+    let note = |label: &str| text(label).font(dialogs::font(11.).lh(20.)).color(t.muted).w_full().wrap();
+    let mut form = col().w_full().padding(18.).gap(10.)
+        .child(row().w_full().center_y()
+            .child(text("Retention settings").font(rune::TextStyle::new(15.,500.)).color(t.text).grow(1.))
+            .child(dialogs::close_button(s,"cancel-policy","Close retention settings",cancel_settings).disabled(m.busy)))
+        .child(note(if m.view["policy"]["enabled"] == true {"Automatic hiding is on."} else {"Automatic hiding is off."}))
+        .child(note("Hide after (days)"))
+        .child(input(s,&m.days,"hide-days","Hide after (days)").on_edit(|s:&mut State|&mut s.retention.days))
+        .child(note("Delete after (days)"))
+        .child(input(s,&m.delete_days,"delete-days","Delete after (days)").on_edit(|s:&mut State|&mut s.retention.delete_days))
+        .child(note("Automatic deletion"))
+        .child(project_select(s,true));
+    if m.choosing_project { form = form.child(project_choices(s,true)); }
+    form = form.child(note("Both limits count from the latest session or child activity. Restore resets the clock."));
+    if let Some(id) = &m.policy_project {
+        form = form.child(note(&format!("Project {id}: delete hidden OpenCode sessions and children at least 24 hours after hiding and enabling. Discord stays. Transcript recovery is limited.")))
+            .child(input(s,&m.confirm,"retention-confirm","Type DELETE to enable").on_edit(|s:&mut State|&mut s.retention.confirm));
+    }
+    if !m.message.is_empty() { form = form.child(note(&m.message).role("alert").color(t.danger)); }
+    let delete = m.policy_project.is_some();
+    let ready = !delete || (m.confirm.text == "DELETE" && s.projects.iter().any(|p| Some(&p.id) == m.policy_project.as_ref()));
+    form = form.child(row().gap(10.).flex_wrap()
+        .child(action(s,"disable-policy","Disable both",|s,_|policy(s,false,false)))
+        .child(action(s,"cancel-policy-button","Cancel",cancel_settings))
+        .child(action(s,"save-policy","Save policy",move |s,_|policy(s,true,delete)).disabled(m.busy || !ready)));
+    dialogs::overlay("retention-settings-dialog","Retention settings","retention-settings",cancel_settings)
+        .child(dialogs::frame(s,"retention-settings-frame",520.).child(dialogs::scroll_body(form,viewport.1-36.)))
+}
+
 pub fn view(s: &State) -> El {
     let m = &s.retention;
     if !m.open {
@@ -397,61 +506,14 @@ pub fn view(s: &State) -> El {
         body = body.child(
             row().gap(10.)
                 .flex_wrap()
-                .child(crate::schedule_ui::action(
-                    s,
-                    "retention-project",
-                    project.map_or("All projects", |p| p.name.as_str()),
-                    Some("ChevronDown"), "outline",
-                    |s, _| s.retention.choosing_project = !s.retention.choosing_project,
-                ).expanded(m.choosing_project).disabled(m.busy))
-                .child(action(
-                    s,
-                    "retention-settings",
-                    if m.settings {
-                        "Back"
-                    } else {
-                        "Retention settings"
-                    },
-                    |s, _| {
-                        let m = &mut s.retention;
-                        m.settings = !m.settings;
-                        m.confirm = TextEdit::new("");
-                        m.days = TextEdit::new(m.view["policy"]["days"].to_string());
-                        m.delete_days = TextEdit::new(m.view["policy"]["deleteDays"].to_string());
-                    },
-                ))
+                .child(project_select(s,false).w(180.))
+                .child(action(s,"retention-settings","Retention settings",open_settings).disabled(m.busy || !m.view["policy"].is_object()))
                 .child(action(s, "retention-exports", "Exports & recovery", |s, _| {
                     send(s, json!({"action":"backups"}))
                 })),
         );
-        if m.choosing_project {
-            let mut choices = col().key("retention-projects").w_full().gap(6.).max_h(220.).scroll(rune::ScrollSpec::default());
-            for (key, item) in std::iter::once(None).chain(s.projects.iter().map(Some)).enumerate() {
-                let id = item.map(|p| p.id.clone());
-                let label = item.map_or("All projects", |p| p.name.as_str());
-                let selected = id == m.project;
-                choices = choices.child(crate::schedule_ui::action(s, &format!("retention-choice-{key}"), label, None, if selected {"primary"} else {"outline"}, move |s, tx| {
-                    let m = &mut s.retention;
-                    m.project = id.clone();
-                    m.matches.take();
-                    m.choosing_project = false;
-                    m.page = 0;
-                    m.selected.clear();
-                    m.confirm = TextEdit::new("");
-                    tx.focus("retention-project", true);
-                }).disabled(m.busy));
-            }
-            body = body.child(choices);
-        }
-        if m.settings {
-            let p = &m.view["policy"];
-            body=body.child(note(format!("Hiding enabled: {} · Automatic deletion project: {}. Both ages count from last work. Restore resets the interval. At least one day hidden before auto-removal.",p["enabled"],p["projectId"].as_str().unwrap_or("Off"))))
-                .child(note("Hide after (days)".into())).child(input(s,&m.days,"hide-days","Hide days").on_edit(|s:&mut State|&mut s.retention.days))
-                .child(note("Delete after (days)".into())).child(input(s,&m.delete_days,"delete-days","Delete days").on_edit(|s:&mut State|&mut s.retention.delete_days))
-                .child(row().gap(10.).flex_wrap().child(action(s,"hide-only","Save hide only",|s,_|policy(s,true,false))).child(action(s,"disable-policy","Disable both",|s,_|policy(s,false,false))))
-                .child(note("Choose one project above and type DELETE to remove hidden OpenCode sessions and children. Discord stays. Transcript exports provide limited recovery.".into())).child(confirm())
-                .child(action(s,"enable-removal","Enable automatic deletion",|s,_|policy(s,true,true)).disabled(m.busy||project.is_none()||m.confirm.text!="DELETE"));
-        } else {
+        if m.choosing_project && !m.settings { body = body.child(project_choices(s,false)); }
+        {
             let matches = matches(s);
             let page = m.page.min(matches.len().saturating_sub(1) / 25);
             body = body
@@ -636,6 +698,28 @@ mod tests {
         super::send(&mut s, serde_json::json!({"action":"sync"}));
         assert!(!s.retention.busy);
     }
+    #[test]
+    fn cancel_policy_dialog_preserves_filter_and_discards_authorization() {
+        let mut s = crate::initial();
+        s.demo = true;
+        s.retention.open = true;
+        s.retention.project = Some("filter".into());
+        s.retention.update_view(&serde_json::json!({"revision":5, "policy":{"days":30,"deleteDays":60,"enabled":true,"projectId":null}}));
+        let mut rt = rune::Runtime::new(s, crate::ui::view, (1280.,900.), rune::Env::new(true, 1.));
+        rt.frame(0.);
+        rt.update(super::open_settings);
+        rt.frame(0.);
+        assert!(rt.presented("retention-settings-frame").is_some());
+        assert!(rt.state.retention.policy_project.is_none());
+        rt.state.retention.confirm = rune::TextEdit::new("DELETE");
+        rt.key(rune::Key::Escape.into());
+        rt.frame(0.);
+        assert!(!rt.state.retention.settings);
+        assert!(rt.state.retention.confirm.text.is_empty());
+        assert_eq!(rt.state.retention.project.as_deref(), Some("filter"));
+        assert!(rt.presented("retention-query").is_some());
+    }
+
     #[test]
     fn manager_uses_document_host_and_returns_to_threads() {
         let mut s = crate::initial();
