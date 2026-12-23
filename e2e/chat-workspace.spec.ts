@@ -332,6 +332,7 @@ test('plays a real audio attachment lazily and stages it through Use as prompt',
   await expect(page.locator('.chat-audio-meta')).toHaveCount(0)
   await expect(page.locator('.chat-audio').getByRole('link', { name: 'Download' })).toHaveCount(0)
   await expect(page.locator('.chat-audio-controls').getByRole('button', { name: 'Use as prompt' })).toHaveText('')
+  await page.locator('.chat-audio').screenshot({ path: 'artifacts/audio-player-idle.png' })
   expect(downloads).toBe(0)
   await page.getByRole('button', { name: 'Play voice.wav' }).click()
   await expect.poll(() => downloads).toBeGreaterThan(0)

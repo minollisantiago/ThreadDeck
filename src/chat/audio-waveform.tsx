@@ -1,5 +1,8 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react'
 
+// Display only. An empty array means unavailable; measured silence stays flat.
+const skeleton = [2, 4, 7, 5, 3, 6, 9, 5, 7, 3, 2, 4, 3, 5, 8, 6, 4, 7, 5, 2, 3, 2, 5, 7, 4, 6, 8, 5, 3, 4, 2, 3, 6, 5, 8, 6, 4, 5, 3, 2, 4, 6, 4, 2]
+
 // P2: keep the waveform fixed for seeking. Sample the media clock only for
 // the visible, playing card; React and the transcript stay off the frame loop.
 export function AudioWaveform({ peaks, audio, total, elapsed, playing }: {
@@ -9,6 +12,7 @@ export function AudioWaveform({ peaks, audio, total, elapsed, playing }: {
   const [width, setWidth] = useState(224)
   const span = Math.max(1, width - 6), count = Math.max(6, Math.min(56, Math.floor(span / 4.8)))
   const bars = Array.from({ length: count }, (_, i) => {
+    if (!peaks.length) return skeleton[i % skeleton.length] / 10
     const start = Math.floor(i * peaks.length / count), end = Math.floor((i + 1) * peaks.length / count)
     return Math.max(0, ...peaks.slice(start, Math.max(start + 1, end)))
   })
@@ -34,7 +38,7 @@ export function AudioWaveform({ peaks, audio, total, elapsed, playing }: {
       cursor.style.display = p > 0 || (playing && total > 0) ? '' : 'none'
       columns.forEach((column, i) => {
         const u = (i + .5) / count, near = Math.exp(-(((u - p) * span) ** 2) / 125)
-        const lift = animate ? near * (2 + 3 * Math.sin(time * 8 + i) ** 2) : 0
+        const lift = animate && peaks.length ? near * (2 + 3 * Math.sin(time * 8 + i) ** 2) : 0
         const radius = Math.min(15, 1.4 + bars[i] * (9 + lift))
         column.setAttribute('y', String(16 - radius)); column.setAttribute('height', String(2 * radius))
         column.style.fill = u <= p ? `url(#${id})` : ''
