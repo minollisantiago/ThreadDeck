@@ -19,11 +19,13 @@ pub struct Marks { pub read: HashMap<String, u64>, pub reviewed: HashMap<String,
 #[derive(Clone)]
 pub struct Exchange { user: Option<String>, agent: Option<String>, stale: bool }
 enum Preview { Loading, Ready(Exchange), Failed(String) }
+struct Reveal { start: f64, progress: f32, measured: Option<f32> }
 pub struct CatchUp {
     pub hovered: Option<String>,
     pub visible: bool, pub tab_open: bool, pub anchor: Option<(String, f32)>, pub away: bool,
     pub initial_read: HashMap<String, u64>, entries: Vec<Entry>, reviewed: HashMap<String, u64>,
     cache: HashMap<String, Preview>, order: VecDeque<String>, queue: VecDeque<Entry>, busy: bool,
+    reveals: HashMap<String, Reveal>,
     pub worker: Latest<(String, Result<Exchange, String>)>, pub persist: Latest<Result<Marks, String>>,
     saved: Marks, writing: bool, retry: f64, path: PathBuf, error: Option<String>, disabled: bool,
 }
@@ -53,7 +55,7 @@ impl CatchUp {
     pub fn new(disabled: bool) -> Self {
         let path = path(); let (marks, error) = if disabled { (Marks::default(), None) } else { match load(&path) { Ok(m) => (m, None), Err(e) => (Marks::default(), Some(e)) } };
         Self { hovered:None,visible: false, tab_open: false, anchor: None, away: false, initial_read: marks.read.clone(), entries: vec![], reviewed: marks.reviewed.clone(),
-            cache: HashMap::new(), order: VecDeque::new(), queue: VecDeque::new(), busy: false, worker: Latest::default(), persist: Latest::default(), saved: marks,
+            cache: HashMap::new(), reveals: HashMap::new(), order: VecDeque::new(), queue: VecDeque::new(), busy: false, worker: Latest::default(), persist: Latest::default(), saved: marks,
             writing: false, retry: 0.0, path, error, disabled }
     }
 }
@@ -122,11 +124,33 @@ fn exchange(messages: &[Message], stale: bool) -> Exchange {
     } Exchange { user, agent, stale }
 }
 fn request(s: &mut State, entry: Entry, retry: bool) {
-    let key = entry.key(); if retry { s.catch_up.cache.remove(&key); }
+    let key = entry.key(); if retry { s.catch_up.cache.remove(&key); s.catch_up.reveals.remove(&key); }
     if !s.catch_up.cache.contains_key(&key) {
         while s.catch_up.order.len() >= 128 { if let Some(old) = s.catch_up.order.pop_front() { s.catch_up.cache.remove(&old); } }
         s.catch_up.order.push_back(key.clone()); s.catch_up.cache.insert(key, Preview::Loading); s.catch_up.queue.push_back(entry);
     }
+}
+fn complete_preview(s: &mut State, key: String, result: Result<Exchange, String>, now: f64, tx: &mut Tx) {
+    let Some(preview) = s.catch_up.cache.get_mut(&key) else { return };
+    *preview = match result { Ok(exchange) => Preview::Ready(exchange), Err(e) => Preview::Failed(e) };
+    // Worker completions normally commit instantly. Opt in only for review rows
+    // that can still be on screen, never for a background tab or stale version.
+    if s.catch_up.visible && s.window_visible && !s.transcript_reduced_motion.get()
+        && s.catch_up.entries.iter().any(|entry| entry.key() == key) {
+        s.catch_up.reveals.insert(key, Reveal { start: now, progress: 0.0, measured: None });
+        tx.animated();
+    }
+}
+fn advance_reveals(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    if s.catch_up.reveals.is_empty() { return false; }
+    let animate = s.catch_up.visible && s.window_visible && !s.transcript_reduced_motion.get();
+    s.catch_up.reveals.retain(|_, reveal| {
+        let t = ((now - reveal.start) / 0.36).clamp(0.0, 1.0) as f32;
+        reveal.progress = t * t * (3.0 - 2.0 * t);
+        animate && t < 1.0
+    });
+    if !s.catch_up.reveals.is_empty() { tx.wake_after(Duration::from_millis(16)); }
+    true
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.catch_up.disabled { return false; } let mut changed = false;
@@ -145,8 +169,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.catch_up.visible { let before: Vec<_> = s.catch_up.entries.iter().map(Entry::key).collect(); update_batch(s); changed |= before != s.catch_up.entries.iter().map(Entry::key).collect::<Vec<_>>(); }
     if let Some((key, result)) = s.catch_up.worker.take() {
         s.catch_up.busy = false; changed = true;
-        if s.catch_up.cache.contains_key(&key) { s.catch_up.cache.insert(key, match result { Ok(preview) => Preview::Ready(preview), Err(e) => Preview::Failed(e) }); }
+        complete_preview(s, key, result, now, tx);
     }
+    changed |= advance_reveals(s, now, tx);
     if s.catch_up.visible && !s.catch_up.busy && let Some(entry) = s.catch_up.queue.pop_front() {
         s.catch_up.busy = true; let key = entry.key(); let thread = entry.thread().to_owned();
         s.catch_up.worker.request((s.port, key, thread), |(port, key, thread)| {

@@ -19,7 +19,7 @@ pub(crate) fn shape(s:&State,reduced:bool,radius:f32)->El {
         .child(el().absolute(0.0,0.0).w_full().h_full().a11y_hidden().shader(shader))
 }
 
-fn fraction(child:El,percent:f32)->El {
+pub(crate) fn fraction(child:El,percent:f32)->El {
     // Keep padding and indentation inside the percentage width.
     row().w_full().child(col().w(0.0).min_w(0.0).grow(percent).child(child)).child(el().w(0.0).grow(100.0-percent))
 }

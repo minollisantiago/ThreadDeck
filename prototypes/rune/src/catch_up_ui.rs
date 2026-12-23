@@ -47,6 +47,16 @@ fn excerpt_row(s:&State,author:&str,value:&str)->El{
             .line_layouts(vec![LineLayout{first_line_x:52.0,..Default::default()}]))
         .child(text(author).font(TextStyle::new(10.0,400.0).lh(22.2)).color(t.text).w(52.0).absolute(0.0,0.0).a11y_hidden())
 }
+fn placeholder(s:&State,thread:&str,index:usize)->El {
+    use crate::ui::loading::{fraction,shape};
+    let reduced=s.transcript_reduced_motion.get();
+    let line=|width,indent|row().w_full().h(22.2).center_y()
+        .child(fraction(shape(s,reduced,4.0).h(8.0).ml(indent),width));
+    col().key(format!("review-loading-{thread}")).role("status").label("Loading the latest exchange")
+        .w_full().my(8.0)
+        .child(text("Agent").font(TextStyle::new(10.0,400.0).lh(22.2)).color(s.preferences.theme().text).w(52.0).absolute(0.0,0.0).a11y_hidden())
+        .child(line(92.0,52.0)).child(line(94.0,0.0)).child(line(if index%2==0{53.0}else{31.0},0.0))
+}
 pub(super) fn review_row(s:&State,i:usize,viewport:f32)->El{
     let t=s.preferences.theme();let entry=&s.catch_up.entries[i];let thread=entry.thread();let mut out=col().key(format!("review-row-{thread}")).w_full();
     if i==0||s.catch_up.entries[i-1].project_id!=entry.project_id{
@@ -64,27 +74,47 @@ pub(super) fn review_row(s:&State,i:usize,viewport:f32)->El{
         .child(heading.w_full().pb(12.0).child(if viewport<=500.0{title.w_full()}else{title.grow(1.0)})
             .child(text(label).font(font(9.0,400.0)).color(if attention(&entry.session.status){t.ink}else{t.muted}).px(7.0).py(3.0).radius(4.0)
                 .fill(if attention(&entry.session.status){t.accent.alpha(0.1)}else{t.row})));
-    card=match s.catch_up.cache.get(&entry.key()){
-        None|Some(Preview::Loading)=>card.child(muted(s,"Loading the latest exchange…").role("status").my(11.0)),
+    let result=col().key(format!("review-result-{thread}")).w_full();
+    let preview=match s.catch_up.cache.get(&entry.key()){
+        None|Some(Preview::Loading)=>placeholder(s,thread,i),
         Some(Preview::Failed(error))=>{
             let entry=entry.clone();
-            card.child(muted(s,"The latest exchange could not be loaded.").help(error.clone()).role("status").my(11.0))
+            result.child(muted(s,"The latest exchange could not be loaded.").help(error.clone()).role("status").my(11.0))
                 .child(row().key(format!("review-retry-{thread}")).role("button").label("Retry latest exchange").focusable(true).px(9.0).py(5.0).gap(8.0).center_y().hover_fill(t.row).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,3.0,t.accent)
                     .child(icon("RefreshCw",12.0,t.muted)).child(text("Retry").font(font(10.0,400.0)).color(t.muted))
                     .on_press(move|s:&mut State,tx:&mut Tx|{request(s,entry.clone(),true);tx.request_poll();}))
         }
         Some(Preview::Ready(exchange))=>{
-            for(author,value)in[("You",&exchange.user),("Agent",&exchange.agent)]{if let Some(value)=value{card=card.child(excerpt_row(s,author,value));}}
-            if exchange.user.is_none()&&exchange.agent.is_none(){card=card.child(muted(s,"No text preview available. Open the thread to view its activity.").my(11.0));}
-            if exchange.stale{card=card.child(muted(s,"Cached exchange · latest activity may be unavailable.").my(11.0));}card
+            let mut result=result;
+            for(author,value)in[("You",&exchange.user),("Agent",&exchange.agent)]{if let Some(value)=value{result=result.child(excerpt_row(s,author,value));}}
+            if exchange.user.is_none()&&exchange.agent.is_none(){result=result.child(muted(s,"No text preview available. Open the thread to view its activity.").my(11.0));}
+            if exchange.stale{result=result.child(muted(s,"Cached exchange · latest activity may be unavailable.").my(11.0));}result
         }
     };
+    let ease=rune::Easing::cubic(0.42,0.0,0.58,1.0);
+    let reduced=s.transcript_reduced_motion.get();
+    let mut preview=if reduced {preview} else {preview.transition(rune::Transition::opacity())
+        .transition_motion(rune::Curve::tween(0.29,ease),rune::Curve::tween(0.18,ease))};
+    // The virtual list snaps child Y positions. Ease a single clipped slot
+    // instead, measuring the full wrapped exchange independently of its height.
+    let version=entry.key();
+    let mut slot=col().key(format!("review-slot-{thread}")).w_full();
+    if let Some(reveal)=s.catch_up.reveals.get(&version) {
+        let reserved=3.0*22.2+16.0;
+        let height=reserved+(reveal.measured.unwrap_or(reserved)-reserved)*reveal.progress;
+        slot=slot.h(height).clip_rounded(0.0);
+        preview=preview.absolute(0.0,0.0).on_layout(move|s:&mut State,[_,_,_,h]|{
+            if let Some(reveal)=s.catch_up.reveals.get_mut(&version){reveal.measured=Some(h);}
+        });
+    }
+    card=card.child(slot.child(preview));
     let key=format!("review-open-{thread}");let hover_key=key.clone();let session=entry.session.clone();
     let mut label=text("Open thread").font(font(11.0,400.0)).color(t.ink);
     if s.catch_up.hovered.as_ref()==Some(&key){label=label.spans(vec![Span::new(0,11).underline(t.ink)]);}
-    card=card.child(row().key(key).label("Open thread").focusable(true).mt(10.0).gap(8.0).center_y().focus_ring(2.0,3.0,t.accent)
+    let link=row().key(key).label("Open thread").focusable(true).mt(10.0).gap(8.0).center_y().focus_ring(2.0,3.0,t.accent)
         .on_hover_change(move|s:&mut State,inside,_|{if inside{s.catch_up.hovered=Some(hover_key.clone());}else if s.catch_up.hovered.as_ref()==Some(&hover_key){s.catch_up.hovered=None;}})
-        .child(label).child(icon("ArrowRight",13.0,t.ink)).on_press(move|s:&mut State,tx:&mut Tx|crate::open_thread(s,session.clone(),tx)).role("link"));
+        .child(label).child(icon("ArrowRight",13.0,t.ink)).on_press(move|s:&mut State,tx:&mut Tx|crate::open_thread(s,session.clone(),tx)).role("link");
+    card=card.child(link);
     let entry=entry.clone();
     out.child(card.on_visible(move|s:&mut State,visible,tx|{if visible&&s.catch_up.visible{request(s,entry.clone(),false);tx.request_poll();}}))
 }
@@ -113,6 +143,28 @@ pub fn view(s:&State,viewport:f32)->El{
     }
     fn runtime(viewport:f32)->rune::Runtime<State>{
         let mut rt=rune::Runtime::new(state(),|s:&State,cx|col().w_full().h_full().child(tabs(s,cx.window_size().0)).child(view(s,cx.window_size().0)),(viewport,900.0),rune::Env::new(true,1.0));rt.frame(0.0);rt
+    }
+    #[test]
+    fn preview_reserves_three_lines_and_eases_to_the_measured_excerpt(){
+        for (width,words) in [(1600.0,1),(480.0,44)] {
+            let mut s=state();s.window_visible=true;
+            let key=s.catch_up.entries[0].key();s.catch_up.cache.insert(key.clone(),Preview::Loading);
+            let mut rt=rune::Runtime::new(s,|s:&State,cx|view(s,cx.window_size().0),(width,900.0),rune::Env::new(true,1.0));
+            for _ in 0..8{rt.frame(0.016);}
+            let height=rt.presented(&format!("review-loading-{THREAD}")).unwrap().0[3];
+            assert!((height-66.6).abs()<0.1,"{height}");
+            let link=format!("review-open-{THREAD}");
+            let start=rt.presented(&link).unwrap().0[1];
+            rt.update(|s,tx|complete_preview(s,key,Ok(Exchange{agent:Some("response ".repeat(words)),user:None,stale:false}),0.0,tx));
+            for tick in 0..8{rt.update(|s,tx|{advance_reveals(s,tick as f64*0.016,tx);});rt.frame(0.016);}
+            let mid=rt.presented(&link).unwrap().0[1];
+            let alpha=rt.presented(&format!("review-result-{THREAD}")).unwrap().1;
+            for tick in 8..48{rt.update(|s,tx|{advance_reveals(s,tick as f64*0.016,tx);});rt.frame(0.016);}
+            let end=rt.presented(&link).unwrap().0[1];
+            assert!(mid>start.min(end) && mid<start.max(end),"{start} -> {mid} -> {end} alpha {alpha}");
+            assert!(alpha>0.0 && alpha<1.0,"{alpha}");
+            assert!(rt.state.seen.is_empty());
+        }
     }
     #[test]fn review_content_uses_source_measure_and_grouped_close_tab(){
         let rt=runtime(1600.0);
