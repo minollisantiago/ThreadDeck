@@ -30,3 +30,9 @@
 .session-management nav { justify-content: space-between; margin-top: 16px; font-size: 13px; }
 .cleanup-summary { display: block; margin: 8px 0 12px; color: var(--muted); font-size: 12px; text-align: left; }
 .cleanup-summary:hover { color: var(--text); text-decoration: underline; }
+.session-management summary { cursor: pointer; font-weight: 500; padding: 12px 0; }
+.session-management details { border-block: 1px solid var(--border); margin-bottom: 8px; }
+.session-management details form { border: 0; margin: 0; }
+.session-management .cleanup-days { flex-wrap: wrap; }
+.session-management :is(p,li) { overflow-wrap: anywhere; }
+.session-management :is(input,select) { max-width: 100%; }

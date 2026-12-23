@@ -84,7 +84,7 @@ export class Retention {
           else if (!marks[row.id] && hidden.has(row.id) && row.activityAt) marks[row.id] = { hidden: now, activity: row.activityAt }
         }
       }
-      this.db.prepare('INSERT INTO profiles VALUES (?,?) ON CONFLICT(id) DO UPDATE SET ids=excluded.ids WHERE ids<>excluded.ids').run(command.profile, JSON.stringify(command.protected))
+      if (!command.detached) this.db.prepare('INSERT INTO profiles VALUES (?,?) ON CONFLICT(id) DO UPDATE SET ids=excluded.ids WHERE ids<>excluded.ids').run(command.profile, JSON.stringify(command.protected))
       this.db.prepare('DELETE FROM windows WHERE expires<=?').run(now)
       this.db.prepare('INSERT OR REPLACE INTO windows VALUES (?,?,?)').run(command.window, command.selected, now + 120_000)
     } else if (command.action === 'policy') {
@@ -250,7 +250,7 @@ export class Retention {
       case 'backups': return this.db.prepare('SELECT id,title,created,status FROM backups ORDER BY created DESC').all().map(row => ({ ...row, filename: this.filename(String(row.id)) })) as Backup[]
       case 'sync': case 'policy': case 'hide': case 'restore': case 'keep': case 'release': {
         const view = this.update(command)
-        if (command.action === 'sync' && view.policy.projectId && !this.busy && now >= this.nextRun) {
+        if (command.action === 'sync' && !command.detached && view.policy.projectId && !this.busy && now >= this.nextRun) {
           const root = rows(this.monitor.read()).find(r => r.projectId === view.policy.projectId && view.due.includes(r.id))
           if (root) void this.automatic(root)
         }

@@ -40,6 +40,7 @@ import { allThreadWindow } from './lib/thread-window'
 import { PinLimitDialog } from './components/pin-limit-dialog'
 import { SessionManagement } from './components/session-management'
 import { useSessionCleanup } from './hooks/use-session-cleanup'
+import { useRetention } from './hooks/use-retention'
 
 const emptyProjects: Project[] = []
 
@@ -132,7 +133,9 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const { unread, markRead, markUnread, markAllRead, markProjectRead } = useUnread(projects)
   const pins = usePinned(projects)
   const later = useLater(projects)
-  const cleanup = useSessionCleanup(snapshot, now, pins.pinned, later.later, selectedSession, transportError)
+  const shared = useRetention(snapshot, selectedSession, pins.pinned, later.later, unread, transportError)
+  const legacy = useSessionCleanup(snapshot?.retentionAvailable ? null : snapshot, now, pins.pinned, later.later, selectedSession, transportError)
+  const cleanup = snapshot?.retentionAvailable ? { ...legacy, hidden: shared.hidden, error: shared.error } : legacy
   const listedProjects = useMemo(() => projects.map(project => ({ ...project, sessions: project.sessions.filter(session => !cleanup.hidden.has(session.id)) })), [projects, cleanup.hidden])
   const selectedProject = useMemo(() => selectedSession ? projects.find(project => project.sessions.some(session => session.id === selectedSession))?.id : undefined, [projects, selectedSession])
   useEffect(() => {
@@ -221,11 +224,13 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
     </main></>}
     {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
-  </div>{managementOpen && <SessionManagement projects={projects} hidden={cleanup.hidden} settings={cleanup.settings} setSettings={cleanup.setSettings} restore={cleanup.restore} open={openSession ?? undefined} error={cleanup.error || (snapshot?.cleanupAvailable === false ? 'Automatic hiding is paused: pending-work checks are unavailable. Update the local Kimaki bridge to enable them.' : '')} close={() => setManagementOpen(false)} />}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
+  </div>{managementOpen && <SessionManagement shared={snapshot?.retentionAvailable ? shared : undefined} projects={projects} hidden={cleanup.hidden} settings={cleanup.settings} setSettings={cleanup.setSettings} restore={cleanup.restore} open={openSession ?? undefined} error={cleanup.error || (snapshot?.cleanupAvailable === false ? 'Automatic hiding is paused: pending-work checks are unavailable. Update the local Kimaki bridge to enable them.' : '')} close={() => setManagementOpen(false)} />}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }
 
 function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Snapshot | null; sessionId: string; transportError: boolean }) {
   useAppearance()
+  const none = useMemo(() => new Set<string>(), [])
+  useRetention(snapshot, sessionId, none, none, none, transportError, true)
   return <ChatWorkspace snapshot={snapshot} detachedSession={sessionId} transportError={transportError} />
 }
 

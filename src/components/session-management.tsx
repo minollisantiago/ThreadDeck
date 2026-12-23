@@ -4,8 +4,11 @@ import type { Project, Session } from '../../shared/model'
 import { cleanupSettingsSchema, type CleanupSettings } from '../lib/session-cleanup'
 import { Button } from './ui/button'
 import './session-management.css'
+import type { useRetention } from '../hooks/use-retention'
+import { RetentionPanel } from './retention-panel'
 
-export function SessionManagement({ projects, hidden, settings, setSettings, restore, open, close, error }: {
+export function SessionManagement({ projects, hidden, settings, setSettings, restore, open, close, error, shared }: {
+  shared?: ReturnType<typeof useRetention>
   projects: Project[]; hidden: ReadonlySet<string>; settings: CleanupSettings; setSettings: (value: CleanupSettings) => void
   restore: (session: Session) => void; open?: (session: Session) => void; close: () => void; error: string
 }) {
@@ -30,7 +33,7 @@ export function SessionManagement({ projects, hidden, settings, setSettings, res
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
   }}>
     <header><h2 id={`${id}-title`}>Manage conversations</h2><Button variant="ghost" onClick={close}>Close</Button></header>
-    <form onSubmit={event => {
+    {shared ? shared.view ? <RetentionPanel projects={projects} view={shared.view} update={shared.update} search={search} open={open} close={close} error={error} /> : <p role="status">{error || 'Loading retention settings…'}</p> : <><form onSubmit={event => {
       event.preventDefault()
       const parsed = cleanupSettingsSchema.safeParse({ enabled, days: days.trim() ? Number(days) : NaN })
       setInvalid(!parsed.success)
@@ -60,5 +63,6 @@ export function SessionManagement({ projects, hidden, settings, setSettings, res
     </li>)}</ul>
     {!matches.length && <p>No matching conversations. Try All conversations or another search.</p>}
     {matches.length > 50 && <nav aria-label="Conversation pages"><Button variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</Button><span>Page {currentPage + 1} of {Math.ceil(matches.length / 50)}</span><Button variant="outline" disabled={(currentPage + 1) * 50 >= matches.length} onClick={() => setPage(currentPage + 1)}>Next</Button></nav>}
+    </>}
   </dialog>, document.body)
 }

@@ -7,7 +7,7 @@ export const policySchema = z.object({ enabled: z.boolean(), days, deleteDays: d
 export type Policy = z.infer<typeof policySchema>
 export const defaultPolicy: Policy = { enabled: true, days: 30, deleteDays: 60, projectId: null }
 export const retentionCommand = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('sync'), profile: z.uuid(), window: z.uuid(), protected: z.array(id), selected: id.nullable(),
+  z.object({ action: z.literal('sync'), profile: z.uuid(), window: z.uuid(), protected: z.array(id), selected: id.nullable(), detached: z.boolean().optional(),
     migration: z.object({ enabled: z.boolean(), days, restored: z.record(id, z.number().int().positive()), hidden: z.array(id) }).optional() }),
   z.object({ action: z.literal('policy'), policy: policySchema, confirmation: z.string(), revision: z.number().int() }),
   z.object({ action: z.enum(['hide','keep','restore','release']), ids: z.array(id).min(1) }),

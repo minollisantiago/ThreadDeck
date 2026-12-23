@@ -1,10 +1,13 @@
 # Automatic conversation cleanup
 
-ThreadDeck **hides**, never deletes, conversations untouched for more than **30
-elapsed 24-hour days** by default. Open **Manage conversations and automatic
-cleanup** (the archive icon beside the thread filters) to change the positive
-whole-number day threshold or disable future automatic hides. The sidebar also
-shows a Manage / Restore shortcut when conversations are hidden.
+ThreadDeck automatically hides eligible conversations after **30 elapsed days**.
+**Deletion is off by default**. Under Threads → Manage conversations (archive
+icon) or Rune → Manage, open Retention settings. Select one project and type
+DELETE to enable automatic removal after **60 days of inactivity**. This is
+60 total, not 30 + 60. Both limits are configurable positive whole days;
+deletion must come later. Hiding applies to all projects. Only one project
+at a time can have automatic deletion enabled. Saving the policy restarts a
+24-hour minimum grace period; removal also requires at least 24 hours hidden.
 
 ## What counts as untouched
 
@@ -16,7 +19,7 @@ mutations can refresh that clock. Listing, opening, marking read and upstream
 view acknowledgments **do not** refresh it. The cutoff is strict: exactly N days
 old is not yet eligible. Unknown, invalid or future activity cannot qualify.
 
-Pinned and Later conversations are exempt. Running agents, queued OpenCode inbox
+Pinned, Later, unread, explicitly kept and proposal-linked conversations are exempt. Running agents, queued OpenCode inbox
 items, forms, permissions, agent choices, errors, pending/uncertain bridge submissions, local
 drafts and unresolved local delivery guards protect conversations.
 Scheduled sends targeting an existing thread also protect that conversation.
@@ -34,8 +37,7 @@ large installation may take several passes to hide all eligible conversations.
 ## Browse and restore
 
 The management dialog browses **all linked conversations**, not just the sidebar's
-30-per-project window. Filter Hidden / All, project and title; results are sorted
-by last known activity and paged in groups of 50. Hidden conversations also remain
+30-per-project window. Filter Hidden / All, project and title. Hidden conversations also remain
 in the existing title finder and full-history search. Direct and detached-window
 navigation still use the complete snapshot.
 
@@ -46,16 +48,34 @@ mark Later to exempt it indefinitely. Sidebar filters, collapse state and the
 normal per-project row limit still apply. Disabling cleanup stops new hides;
 existing hidden conversations remain available to restore.
 
-Preferences, hidden markers and restore grace periods are local to the browser /
-desktop profile, alongside the existing pins, Later and drafts. Same-profile
-windows synchronize via storage events. Cleanup runs only while the main
-ThreadDeck interface is open; it is not a headless server retention job. Local
-storage failures pause hiding and are reported in management. This deliberately
-avoids an unattended server job that cannot see browser-local protections.
+The updated server shares the policy, hidden markers, Keep flags and restore
+grace across both clients. Main windows report local protection IDs and lease
+open threads. A profile must sync before the server knows about its protections;
+offline changes are not visible. Previously reported protections persist. Use
+Keep for durable shared exemptions. An older backend uses the original
+browser-local hide-only behavior. Update the server and prepared Kimaki bridge
+together. Automatic removal runs on main client sync, at most one root a minute.
 
-No OpenCode or Discord archive state is changed. No session, child, transcript,
-attachment, worktree, receipt or search entry is deleted. Hiding does **not**
-reclaim history bytes or reduce upstream metadata inventory size.
+## Explicit deletion and recovery
+
+To clean a project manually, hide eligible conversations first, choose Hidden,
+select a project and individual rows or all eligible matches, then review the
+frozen selection. Type DELETE to confirm. Manual removal bypasses age limits.
+The backend verifies linked roots and their actual recursive children, rejects
+separately linked descendants, and rechecks activity after export. Each preview
+expires after five minutes. A batch stops on error; completed removals stand.
+External writers can still race the last check; OpenCode 2.0.29 has no conditional
+delete. Failure of automatic removal puts that conversation on Keep for review.
+
+Exports & recovery lists private, unsanitized transcripts under
+`THREADDECK_DATA_DIR/session-exports` (normally `~/.local/share/threaddeck/session-exports`).
+The server retains them indefinitely. They may include credentials or attachments.
+Each removal requires a read-back checksum and saves one family export. Recovery
+imports parents first and refuses conflicting IDs; partial imports require manual
+review. Undo is not guaranteed: OpenCode does not export full events, unsettled
+work, snapshots or external files, and Kimaki may need relinking. Discord history
+is separate. Search reconciles on the next successful sweep. Hiding does not
+free space; deleting may not shrink SQLite and local exports need additional space.
 
 ## Implementation evidence
 
