@@ -305,7 +305,10 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
     changed |= thread_windows::poll(s);
     changed |= desktop::poll(s, tx);
-    changed |= audio_recording::poll(s, tx);
+    if audio_recording::poll(s, tx) {
+        s.voice_ui.sample(now);
+        changed=true;
+    }
     changed |= inline_audio::poll(s, tx);
     changed |= local_preview::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);

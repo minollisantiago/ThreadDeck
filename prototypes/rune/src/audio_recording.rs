@@ -184,7 +184,7 @@ pub fn view(s:&State)->rune::El{
     let mut out=col().key("inline-recorder").w_full().px(14.0).pb(8.0).gap(4.0);
     if r.host.is_some()&&current{
         let starting=r.live.state=="starting"||r.live.state=="idle";let paused=r.live.state=="paused";let live=matches!(r.live.state.as_str(),"recording"|"paused");
-        let mut capture=row().key("recording-controls").role("group").label("Audio recording").w_full().min_h(44.0).padding(6.0).gap(8.0).center_y().radius(24.0).fill(t.row)
+        let mut capture=row().key("recording-controls").role("group").label("Audio recording").w_full().min_h(56.0).padding(6.0).gap(8.0).center_y().radius(32.0).fill(t.row)
             .child(button(s,"discard-recording".into(),"Discard recording","Trash2",false,false,discard));
         if starting{capture=capture.child(text("Waiting for microphone permission…").role("status").font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).truncate());}
         else{

@@ -3,8 +3,9 @@ use crate::State;
 use rune::{El, ElementShader, Image, ImageCache, ImageFilter, TextStyle, el, row, text};
 
 #[derive(Default)]
-pub struct Visuals { animated: Option<Image>, still: Option<Image> }
+pub struct Visuals { animated: Option<Image>, still: Option<Image>, sample_time: f32 }
 impl Visuals {
+    pub fn sample(&mut self, now:f64) { self.sample_time=now as f32; }
     pub fn load(&mut self, cache: &ImageCache) {
         self.animated = Some(cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.apng") as &[u8]));
         self.still = Some(cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.png") as &[u8]));
@@ -27,15 +28,19 @@ pub fn badge(s: &State) -> El {
     if !small {status=status.child(text("Kimaki").font(font).color(t.ink));}
     status.child(text("transcribing…").font(font).color(t.text))
 }
+fn amplitude(peaks:&[f32])->f32 {
+    let recent=&peaks[peaks.len().saturating_sub(3)..];
+    (3.0*recent.iter().sum::<f32>()/recent.len().max(1) as f32).clamp(0.0,1.0).sqrt()
+}
 pub fn ribbon(s: &State) -> El {
     let live = &s.composer.recording.live;
-    let recent: Vec<_> = live.peaks.iter().rev().take(8).collect();
-    let energy = if recent.is_empty() { 0.0 } else { recent.iter().map(|v| **v).sum::<f32>() / recent.len() as f32 };
-    // The existing 100ms capture telemetry drives phase, freezing naturally on Pause.
-    let phase = if s.transcript_reduced_motion.get() { 0.0 } else { live.time as f32 * std::f32::consts::FRAC_PI_2 };
-    el().key("recording-aurora").h(24.0).w_full().a11y_hidden().shader(ElementShader::new(include_str!("voice_aurora.wgsl"))
-        .uniform_f32(energy.clamp(0.0,1.0)).uniform_f32(phase)
-        .uniform_f32(if s.preferences.mode == crate::appearance::Mode::Light { 0.62 } else { 1.0 }))
+    let reduced=s.transcript_reduced_motion.get();
+    let animate=!reduced && s.window_visible && live.state=="recording";
+    let previous=amplitude(&live.peaks[..live.peaks.len().saturating_sub(1)]);
+    el().key("recording-aurora").h(44.0).w_full().a11y_hidden().shader(ElementShader::new(include_str!("voice_aurora.wgsl"))
+        .clock(animate).uniform_f32(amplitude(&live.peaks)).uniform_f32(if reduced{0.0}else{live.time as f32})
+        .uniform_f32(if s.preferences.mode == crate::appearance::Mode::Light { 0.62 } else { 1.0 })
+        .uniform_f32(previous).uniform_f32(s.voice_ui.sample_time).uniform_f32(if animate{1.0}else{0.0}))
 }
 
 #[cfg(test)]
