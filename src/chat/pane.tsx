@@ -317,7 +317,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
           draft.save({ text, anchor: text.length, head: text.length })
           requestAnimationFrame(() => window.dispatchEvent(new Event('threaddeck:composer-focus')))
         }} />}
-        {session && <PublishedMessages messages={conversation.messages} threadId={session.threadId} busy={busy} stale={conversation.stale} discordUrl={links?.browser} preview={previewAttachment} forwardAudio={info?.capabilities.includes('audio-prompt') && !conversation.stale && !pending && !forwarding ? forwardAttachment : undefined} />}
+        {session && <PublishedMessages messages={conversation.messages} threadId={session.threadId} busy={busy} stale={conversation.stale} actionsEnabled={info?.capabilities.includes('agent-buttons')} discordUrl={links?.browser} preview={previewAttachment} forwardAudio={info?.capabilities.includes('audio-prompt') && !conversation.stale && !pending && !forwarding ? forwardAttachment : undefined} />}
         {outgoing.filter(item => !isPublished(item, conversation.messages)).map(item => <OutgoingMessage key={item.id} text={item.text} files={item.attachments || item.files.map(id => ({ id, name: 'Attached file' }))} state={item.state} queued={item.delivery === 'queue'} canRestore={!draft.conflict && !draft.draft.text && !draft.draft.files.length} restore={() => { if (!draft.conflict && !draft.current.current.text && !draft.current.current.files.length) draft.save({ text: item.text, files: item.attachments || [], anchor: item.text.length, head: item.text.length }) }} />)}
       </> }</div>}
       {!block && conversation.stale && <p className="chat-error">Discord connection is stale. The transcript may be incomplete.</p>}

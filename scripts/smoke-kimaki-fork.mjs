@@ -16,6 +16,7 @@ import ffmpegPath from 'ffmpeg-static'
 const data = process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck')
 const manifest = JSON.parse(await readFile(path.join(data, 'kimaki-fork.json'), 'utf8'))
 const { attachThreadDeckBridge } = await import(pathToFileURL(path.join(path.dirname(manifest.cli), 'threaddeck-adapter.js')).href)
+const { emptyView } = await import(pathToFileURL(path.join(path.dirname(manifest.cli), 'thread-reducer.js')).href)
 const scratch = await mkdtemp('/tmp/opencode/threaddeck-adapter-test-')
 let transcriptionRequests = 0
 const provider = createServer(async (request, response) => {
@@ -61,23 +62,33 @@ profileClient.rest.get = async route => {
   return route.startsWith('/guilds/') ? { user, roles: [], joined_at: '2026-01-01T00:00:00Z' } : user
 }
 discord.users = profileClient.users
-discord.channels = { fetch: async () => ({ id, name: 'Synthetic test', isThread: () => true, isSendable: () => true,
+const buttonId = '0123456789abcdef', customId = `action_button:${buttonId}:0`
+const agentUi = [{ id: buttonId, sessionId, buttons: [{ label: 'Adaptive shimmer' }] }]
+const dismissals = []
+discord.channels = { fetch: async () => ({ id, parentId: id, members: { add: async () => {} }, name: 'Synthetic test', isThread: () => true, isSendable: () => true,
   send: async payload => { sent.push(payload); return { id: String(sequence++) } },
 }) }
-discord.rest = { get: async () => [{ id: '100000000000000002', channel_id: id, content: 'Published Discord payload', timestamp: '2026-10-24T00:00:00Z', author: { id: discord.user.id, username: 'Fake Kimaki', bot: true } }] }
+discord.rest = { get: async route => {
+  const message = { id: '100000000000000002', channel_id: id, content: 'Published Discord payload', timestamp: '2026-10-24T00:00:00Z', author: { id: discord.user.id, username: 'Fake Kimaki', bot: true } }
+  return route === `/channels/${id}/messages/${message.id}` ? { ...message, components: [{ type: 1, components: [{ type: 2, custom_id: customId }] }] } : [message]
+} }
 const client = {
   integration: { list: async () => ({ data: [] }) }, agent: { list: async () => ({ data: [] }) },
   command: { list: async () => ({ data: [{ name: 'review' }, { name: 'docs:find', description: 'MCP documentation prompt' }, { name: 'models' }] }) }, skill: { list: async () => ({ data: [{ id: 'research', description: 'Test skill' }, { id: 'kimaki-debug', description: 'Bundled skill' }] }) },
   model: { list: async () => ({ data: [{ providerID: 'test', id: 'model', name: 'Synthetic model', enabled: true, variants: [{ id: 'medium' }, { id: 'high' }] }, { providerID: 'test', id: 'disabled', name: 'Disabled model', enabled: false, variants: [] }] }) },
   session: {
-    get: async () => ({ location: { directory: '/synthetic' }, model: currentModel }),
+    get: async () => ({ location: { directory: '/synthetic' }, model: currentModel, metadata: { kimaki: { dataDir: scratch, lockPort: 29988 } } }),
     switchModel: async value => { modelChanges.push(value); currentModel = value.model },
     interrupt: async value => { interrupted.push(value) },
     prompt: async value => { received.push(value) }, command: async value => { received.push(value) },
   },
 }
-const bridge = attachThreadDeckBridge({ discord, store: { getState: () => ({ roots: { [id]: sessionId }, threads: {} }) }, dataDir: scratch,
-  opencode: { connected: true, endpoint: { client } }, eventLoop: { dispatch: () => {} },
+const view = { ...emptyView({ sessionId, channelId: id, directory: '/synthetic', isNew: false }), agentUi }
+const bridge = attachThreadDeckBridge({ discord, store: { getState: () => ({ roots: { [id]: sessionId }, threads: { [id]: view } }) }, dataDir: scratch, lockPort: 29988,
+  features: { withSleepLock: async () => [], waitForPlugin: async () => {} },
+  opencode: { connected: true, endpoint: { client } }, eventLoop: { dispatch: (thread, event) => {
+    if (event.type === 'kimaki.agent-ui-dismiss') { dismissals.push({ thread, ...event }); agentUi.length = 0 }
+  } },
   db: { query: { channel_directories: { findFirst: async ({ where }) => where.channel_id === id ? { channel_id: id, directory: '/synthetic' } : null }, bot_tokens: { findFirst: async () => ({ bot_mode: 'self_hosted', token: 'fake', app_id: discord.user.id, api_keys: { openai_api_key: 'sk-synthetic-test', gemini_api_key: null } }) } } },
   token: 'fake', opencodeDbFile: path.join(scratch, 'missing-credentials.db'), transcriptionBaseUrls: { openai: providerUrl, chatgpt: providerUrl, gemini: providerUrl },
 })
@@ -101,6 +112,7 @@ async function submit(input) {
 try {
   assert.equal((await call('info')).protocol, 1)
   assert.equal((await call('info')).ready, true)
+  assert.ok((await call('info')).capabilities.includes('agent-buttons'))
   const profileId = '100000000000000021'
   assert.deepEqual(await call('profile', { userId: profileId }), { profile: { id: profileId, username: 'synthetic-user', displayName: 'Synthetic User', avatarUrl: `https://cdn.discordapp.com/avatars/${profileId}/${'a'.repeat(32)}.png?size=128` } })
   assert.deepEqual(profileRequests, [`/users/${profileId}`])
@@ -215,6 +227,13 @@ try {
   await writeFile(path.join(scratch, 'uploads', `${m4aId}.json`), JSON.stringify({ name: 'voice.m4a', path: `${m4aId}.file.m4a` }))
   await submit({ text: '', delivery: 'queue', files: [{ id: m4aId, name: 'voice.m4a', audioPrompt: true }] })
   assert.equal(transcriptionRequests, 2)
+  const choice = { threadId: id, messageId: '100000000000000002', customId }
+  const beforeChoice = received.length
+  assert.deepEqual(await call('action', choice), { submitted: true })
+  assert.deepEqual(dismissals, [{ thread: id, type: 'kimaki.agent-ui-dismiss', id: buttonId, result: 'clicked "Adaptive shimmer"' }])
+  assert.equal(received.at(-1).text, 'User clicked: Adaptive shimmer')
+  assert.equal((await bridge.handle('action', choice, new AbortController().signal)).data.error.code, 'expired')
+  assert.equal(received.length, beforeChoice + 1)
   console.log('Prepared fork smoke passed: published history, Gateway edits, typed skills, canonical echo, idempotency, native queue and media file extension.')
   console.log('Packaged FFmpeg verified: native Kimaki M4A converts to WAV without requiring system ffmpeg.')
   console.log('Slash controls verified: full project catalog, bundled skills, MCP prompts, collision routing, enabled models, variant switching, deduplication and validation without prompting or interrupting the agent.')

@@ -10,6 +10,7 @@ import { inlineImageType } from '../shared/image.ts'
 import { inlineAudioType } from '../shared/audio.ts'
 import { readDiscordAttachment } from './attachments.ts'
 import { discordUserIdSchema, profileResponseSchema } from '../shared/profile.ts'
+import { actionSchema } from '../shared/chat-actions.ts'
 
 export interface ChatBridge { call(route: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> }
 export function localChatBridge(): ChatBridge {
@@ -48,7 +49,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
     response.once('close', () => controller.abort())
     void (async () => {
       const url = new URL(request.url!, 'http://localhost'), route = url.pathname.slice('/api/chat/'.length)
-      const thread = /^threads\/(\d{17,20})\/(messages|changes|catalog|models|abort)$/.exec(route)
+      const thread = /^threads\/(\d{17,20})\/(messages|changes|catalog|models|abort|action)$/.exec(route)
       const project = /^projects\/(\d{17,20})\/(catalog|models|default-model)$/.exec(route)
       const attachment = /^threads\/(\d{17,20})\/messages\/(\d{17,20})\/attachments\/(\d{17,20})$/.exec(route)
       const operation = /^operations\/([a-f0-9-]{36})$/.exec(route)
@@ -62,7 +63,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
         if (route === 'info' || route === 'threads') return json(200, await bridge.call(route, {}, controller.signal))
         if (project && project[2] !== 'default-model') return json(200, await bridge.call(`project-${project[2]}`, { projectId: project[1] }, controller.signal))
         if (operation) return json(200, await bridge.call('operation', { id: z.uuid().parse(operation[1]) }, controller.signal))
-        if (thread && thread[2] !== 'abort') {
+        if (thread && !['abort', 'action'].includes(thread[2])) {
           const input: Record<string, unknown> = { threadId: thread[1] }
           if (thread[2] === 'messages' && url.searchParams.has('before')) input.before = threadIdSchema.parse(url.searchParams.get('before'))
           if (thread[2] === 'changes') input.cursor = z.string().max(200).parse(url.searchParams.get('cursor') || '')
@@ -102,6 +103,7 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
         }
         if (request.headers['content-type']?.split(';')[0] !== 'application/json') throw new ChatError('invalid', 'JSON content type required')
         const input: unknown = JSON.parse((await body(request, 256 * 1024)).toString('utf8'))
+        if (thread?.[2] === 'action') return json(200, await bridge.call('action', { threadId: thread[1], ...actionSchema.parse(input) }, controller.signal))
         if (project?.[2] === 'default-model') return json(200, await bridge.call('set-default-model', { projectId: project[1], ...defaultModelSchema.parse(input) }, controller.signal))
         if (route === 'storage/clean') return json(200, uploads.clean())
         if (route === 'files/drafts') {

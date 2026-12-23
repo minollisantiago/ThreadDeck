@@ -216,7 +216,8 @@ pending**, not fully working. Synthetic smoke tests do not replace this round tr
 | Port conflict | Resolve it with the owning application or use a free `PORT`; development also needs `PORT + 1`. Preserve other processes. |
 
 For deeper chat limits, data locations and maintenance, read [local chat](local-chat.md).
-Interactions marked **Respond in Discord** still require Discord; they are not
+Agent choice buttons from `kimaki buttons` can be answered directly in ThreadDeck
+with an updated, activated fork. Other interactions marked **Respond in Discord** still require Discord; they are not
 failed setup checks. For updates, preserve local work, install dependencies, prepare
 the fork again, and rerun `npm run desktop:install` for Windows shell updates.
 Activation of an updated fork still requires a deliberate, idle handoff from the

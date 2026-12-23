@@ -17,9 +17,11 @@ import { AttachmentRow } from './attachment-row'
 import { ProfileAvatar } from '../components/profile-avatar'
 import { ProfileContext } from '../hooks/use-profile'
 import { EmbedImage, embedLink, embedSchema } from './embed'
+import { agentButtonId } from '../../shared/chat-actions'
+import { chatRequest, jsonRequest } from './api'
 
 export function attachmentUrl(threadId: string, messageId: string, id: string) { return `/api/chat/threads/${threadId}/messages/${messageId}/attachments/${id}` }
-const componentSchema = z.looseObject({ type: z.number(), content: z.string().optional(), components: z.array(z.unknown()).optional(), accessory: z.unknown().optional(), accent_color: z.number().nullish(), label: z.string().optional(), items: z.array(z.unknown()).optional(), media: z.unknown().optional(), file: z.unknown().optional() })
+const componentSchema = z.looseObject({ type: z.number(), content: z.string().optional(), components: z.array(z.unknown()).optional(), accessory: z.unknown().optional(), accent_color: z.number().nullish(), label: z.string().optional(), custom_id: z.string().optional(), disabled: z.boolean().optional(), items: z.array(z.unknown()).optional(), media: z.unknown().optional(), file: z.unknown().optional() })
 const mediaSchema = z.object({ url: z.string().nullish(), proxy_url: z.string().nullish(), attachment_id: z.string().nullish(), content_type: z.string().nullish() })
 function ImageViewer({ src, name, opener, close }: { src: string; name: string; opener: HTMLElement; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -27,9 +29,24 @@ function ImageViewer({ src, name, opener, close }: { src: string; name: string; 
   return <dialog className="chat-image-dialog" ref={ref} aria-label={name} onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === ref.current) close() }}><button autoFocus onClick={close}>Close image</button><ImagePreview key={src} src={src} name={name} /></dialog>
 }
 type ImageState = { src: string; name: string; opener: HTMLElement }
-type MessageActions = { threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; showImage: (image: ImageState) => void }
+type MessageActions = { threadId: string; discordUrl?: string; actionsEnabled?: boolean; actionsStale?: boolean; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; showImage: (image: ImageState) => void }
 
-const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuation, role, threadId, discordUrl, preview, forwardAudio, showImage }: MessageActions & { raw: PublishedMessage; continuation: boolean; role: 'assistant' | 'user' }) {
+const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuation, role, threadId, discordUrl, actionsEnabled, actionsStale, preview, forwardAudio, showImage }: MessageActions & { raw: PublishedMessage; continuation: boolean; role: 'assistant' | 'user' }) {
+  const actionLock = useRef(false)
+  const [answer, setAnswer] = useState<{ id: string; label: string; pending: boolean } | null>(null)
+  const [actionError, setActionError] = useState('')
+  async function choose(customId: string, label: string) {
+    if (actionLock.current || actionsStale) return
+    actionLock.current = true; setActionError(''); setAnswer({ id: customId, label, pending: true })
+    try {
+      await chatRequest(`threads/${threadId}/action`, z.object({ submitted: z.literal(true) }), jsonRequest({ messageId: raw.id, customId }))
+      setAnswer({ id: customId, label, pending: false })
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not submit this choice')
+      setAnswer(null)
+      // Never automatically retry an action: the first request may have arrived.
+    }
+  }
   function imageView(url: string, name: string, key: string, width?: number | null, height?: number | null): ReactNode {
     return <div key={key} className="chat-image"><button aria-label={`Enlarge ${name}`} onClick={event => showImage({ src: url, name, opener: event.currentTarget })}><ImagePreview key={url} src={url} name={name} lazy width={width} height={height} /></button><span>{name}<a href={url} download={name}>Download</a></span></div>
   }
@@ -53,6 +70,7 @@ const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuat
     const parsed = componentSchema.safeParse(value)
     if (!parsed.success) return <p key={key} className="chat-muted">Unsupported Discord content{discordUrl && <> · <a href={discordUrl}>Open in Discord</a></>}</p>
     const item = parsed.data
+    if (item.type === 2 && item.custom_id && agentButtonId.test(item.custom_id) && actionsEnabled && raw.author.bot) return <button key={key} type="button" className="chat-answer-button" disabled={item.disabled || actionsStale || actionLock.current} aria-pressed={answer?.id === item.custom_id} onClick={() => void choose(item.custom_id!, item.label || 'Choose option')}><span>{item.label || 'Choose option'}</span>{answer?.id === item.custom_id && <small>{answer.pending ? 'Sending…' : 'Selected'}</small>}</button>
     if (item.type === 10) return <ChatMarkdown key={key} text={item.content || ''} />
     if (item.type === 14) return <hr key={key} />
     if ([1, 9, 17].includes(item.type)) return <div key={key} className={item.type === 17 ? 'chat-container' : 'chat-component-group'} style={item.accent_color != null ? { '--chat-container-accent': `#${item.accent_color.toString(16).padStart(6, '0')}` } as CSSProperties : undefined}>{item.components?.map((child, i) => component(child, `${key}-${i}`, message, used))}{item.accessory ? component(item.accessory, `${key}-accessory`, message, used) : null}</div>
@@ -70,6 +88,8 @@ const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuat
     {continuation && <time className="sr-only" dateTime={message.timestamp}>{new Date(message.timestamp).toLocaleString()}</time>}
     {message.content && <ChatMarkdown text={message.content} />}
     {message.components.map((item, i) => component(item, `${message.id}-${i}`, message, used))}
+    {answer && <span className="sr-only" role="status">{answer.pending ? `Sending ${answer.label}` : `Selected ${answer.label}`}</span>}
+    {actionError && <p className="chat-action-error" role="alert">{actionError}</p>}
     {message.embeds.map((raw, i) => {
       const parsed = embedSchema.safeParse(raw)
       if (!parsed.success) return null
@@ -110,12 +130,12 @@ const PublishedGroupView = memo(function PublishedGroupView({ group, working, co
   </section>
 })
 
-export const PublishedMessages = memo(function PublishedMessages({ messages, threadId, discordUrl, preview, forwardAudio, busy = false, stale = false }: { messages: PublishedMessage[]; threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; busy?: boolean; stale?: boolean }) {
+export const PublishedMessages = memo(function PublishedMessages({ messages, threadId, discordUrl, preview, forwardAudio, actionsEnabled = false, busy = false, stale = false }: { messages: PublishedMessage[]; threadId: string; discordUrl?: string; preview: (name: string, url: string) => void; forwardAudio?: (name: string, url: string) => void; actionsEnabled?: boolean; busy?: boolean; stale?: boolean }) {
   const [image, setImage] = useState<ImageState | null>(null)
   const previous = useRef<PublishedMessageGroup[]>([])
   const groups = useMemo(() => groupPublishedMessages(messages, previous.current), [messages])
   previous.current = groups
-  return <>{groups.map((group, index) => <PublishedGroupView key={group.id} group={group} threadId={threadId} discordUrl={discordUrl} preview={preview} forwardAudio={forwardAudio} showImage={setImage}
+  return <>{groups.map((group, index) => <PublishedGroupView key={group.id} group={group} threadId={threadId} discordUrl={discordUrl} preview={preview} forwardAudio={forwardAudio} actionsEnabled={actionsEnabled} actionsStale={stale} showImage={setImage}
     working={group.role === 'assistant' && index === groups.length - 1 && busy && !stale}
     copyable={group.role === 'assistant' && !(index === groups.length - 1 && (busy || stale))} />)}
     {image && <ImageViewer src={image.src} name={image.name} opener={image.opener} close={() => setImage(null)} />}
