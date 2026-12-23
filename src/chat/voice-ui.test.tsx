@@ -6,10 +6,10 @@ import { PromptComposer } from './composer'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
-it('mounts the notebook status outside the clipped editor only while transcribing', () => {
+it('mounts the voice-to-text status outside the clipped editor only while transcribing', () => {
   const props = { draft: { text: 'Keep this draft', files: [], anchor: 2, head: 2, revision: 'fixture' }, change: vi.fn(), expanded: false, toggle: vi.fn(), enabled: true, busy: false, pending: true, catalog: { entries: [] }, submit: vi.fn(), stop: vi.fn() }
   const { container, rerender } = render(<PromptComposer {...props} transcribing />)
-  const status = screen.getByRole('status', { name: 'Hush is transcribing your audio' })
+  const status = screen.getByRole('status', { name: 'Kimaki is transcribing your audio' })
   expect(status.parentElement?.className).toBe('chat-composer-voice-shell')
   expect(status.closest('.chat-composer-box')).toBeNull()
   expect(status.querySelector('source')?.media).toBe('(prefers-reduced-motion: reduce)')

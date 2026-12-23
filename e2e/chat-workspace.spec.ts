@@ -18,7 +18,7 @@ for (const width of [430, 1440]) for (const expanded of [false, true]) test(`voi
   // Submission intentionally restores compact mode; preserve that behavior and
   // reopen the expanded editor to compare the same presentation state.
   if (expanded) await page.getByRole('button', { name: 'Expand composer', exact: true }).click()
-  const status = page.getByRole('status', { name: 'Hush is transcribing your audio' })
+  const status = page.getByRole('status', { name: 'Kimaki is transcribing your audio' })
   await expect(status).toBeVisible()
   expect(await Promise.all([box.boundingBox(), tools.boundingBox()])).toEqual(before)
   const border = (await box.boundingBox())!, badge = (await status.boundingBox())!
