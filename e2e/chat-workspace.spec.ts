@@ -1219,7 +1219,7 @@ test('approved deeper accent ink meets text contrast across light backgrounds wi
   await page.keyboard.press('Control+k')
   await page.getByRole('textbox', { name: 'Find a session' }).fill('parallel')
   await page.keyboard.press('Enter')
-  await expect(page.locator('.chat-agent-activity')).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Agent activity' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Conversation guide', exact: true })).toBeVisible()
   await page.getByRole('textbox', { name: 'Write a prompt' }).fill('A readable primary action')
   await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' })
@@ -1237,7 +1237,7 @@ test('approved deeper accent ink meets text contrast across light backgrounds wi
           return color.slice(0, 3).map((value, index) => value * alpha + under[index] * (1 - alpha))
         }
         function luminance(color: number[]) { return color.slice(0, 3).map(value => { value /= 255; return value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4 }).reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0) }
-        const selectors = ['.channel-hash', '.chat-avatar', '.chat-markdown a', '.chat-agent-activity', '.chat-send', '.session-filters .filter-selected']
+        const selectors = ['.channel-hash', '.chat-avatar', '.chat-markdown a', '.chat-hush-status em', '.chat-send', '.session-filters .filter-selected']
         const samples = selectors.map(selector => {
           const element = document.querySelector(selector)!, ink = luminance(rgba(getComputedStyle(element).color)), fill = luminance(background(element))
           return { selector, ratio: (Math.max(ink, fill) + .05) / (Math.min(ink, fill) + .05) }
@@ -1683,7 +1683,7 @@ test('conversation skeletons remain visible against every light theme background
   await page.screenshot({ path: 'artifacts/production-chat/light-skeleton-contrast-fixed.png', animations: 'disabled' })
   release()
 })
-test('composer shows live agent activity at the top left of the prompt input', async ({ page }) => {
+test('composer shows live agent activity on the upper-right border of both editors', async ({ page }) => {
   await fixture(page)
   await expect(page.getByText('Draft kept on this device', { exact: true })).toHaveCount(0)
   await page.keyboard.press('Control+k')
@@ -1692,17 +1692,22 @@ test('composer shows live agent activity at the top left of the prompt input', a
   const activity = page.getByRole('status', { name: 'Agent activity', exact: true })
   await expect(activity).toHaveText('Agent is working…')
   await expect(page.getByText('Draft kept on this device', { exact: true })).toHaveCount(0)
-  const activityBox = await page.locator('.chat-agent-activity').boundingBox(), inputBox = await page.getByRole('textbox', { name: 'Write a prompt' }).boundingBox()
-  expect(activityBox!.y + activityBox!.height).toBeLessThanOrEqual(inputBox!.y)
-  expect(Math.abs(activityBox!.x - (inputBox!.x + 19))).toBeLessThan(1)
-  await expect(page.locator('.chat-activity-dots i').first()).toHaveCSS('animation-name', 'chat-activity')
+  async function checkPosition() {
+    const badge = (await activity.boundingBox())!, box = (await page.locator('.chat-composer-box').boundingBox())!
+    expect(badge.y).toBeCloseTo(box.y - 16, 0)
+    expect(badge.x + badge.width).toBeCloseTo(box.x + box.width - 17, 0)
+    expect(badge.y).toBeGreaterThanOrEqual(0)
+  }
+  await checkPosition()
+  const sprite = activity.locator('img')
+  const source = () => sprite.evaluate(img => img instanceof HTMLImageElement && img.naturalWidth === 48 && img.currentSrc)
+  await expect.poll(source).toMatch(/hush-working.*\.apng|data:image\/apng/)
   await page.screenshot({ path: 'artifacts/production-chat/activity.png', animations: 'disabled' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(page.locator('.chat-activity-dots i').first()).toHaveCSS('animation-name', 'none')
+  await expect.poll(source).toMatch(/hush-working.*\.png|data:image\/png/)
   await page.getByRole('button', { name: 'Expand composer', exact: true }).click()
   await expect(activity).toBeVisible()
-  const expandedActivity = await activity.boundingBox(), editor = await page.locator('.cm-editor').boundingBox()
-  expect(expandedActivity!.y + expandedActivity!.height).toBeLessThanOrEqual(editor!.y)
+  await checkPosition()
   await page.keyboard.press('Control+k')
   await page.getByRole('textbox', { name: 'Find a session' }).fill('stream')
   await page.keyboard.press('Enter')
