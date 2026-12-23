@@ -10,6 +10,7 @@ mod html_policy;
 mod audio_prompt;
 mod audio_playback;
 mod audio_recording;
+mod voice_ui;
 mod appearance;
 mod identity;
 mod chat_header;
@@ -128,6 +129,7 @@ struct State {
     paged: bool,
     deleted: HashSet<String>,
     composer: composer::Composer,
+    voice_ui: voice_ui::Visuals,
     preview: attachments::Preview,
     inline_audio: inline_audio::Audio,
     local_preview: Option<local_preview::Host>,
@@ -499,7 +501,7 @@ fn initial() -> State {
         finder: finder::Finder::new(),
         search: history_search::Search::new(), before: None, older: Latest::default(), loading_older: false,
         older_error: None, paged: false, deleted: HashSet::new(),
-        composer: composer::Composer::new(demo), navigation: navigation::Navigation::default(),
+        composer: composer::Composer::new(demo), voice_ui: voice_ui::Visuals::default(), navigation: navigation::Navigation::default(),
         routes: route_history::History::default(),
         preview: attachments::Preview::new(),
         inline_audio: Default::default(),
@@ -580,6 +582,7 @@ fn application(detached: bool) -> App<State> {
         s.identity.worker.set_waker(waker.clone());
         s.identity.avatar_worker.set_waker(waker.clone());
         s.identity.cache = Some(rune::ImageCache::new(waker.clone()));
+        s.voice_ui.load(s.identity.cache.as_ref().unwrap());
         s.shell.load_icons(waker.clone());
         gpu::set_waker(waker);
     });

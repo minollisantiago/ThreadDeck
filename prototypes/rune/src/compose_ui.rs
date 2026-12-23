@@ -269,7 +269,12 @@ pub fn view(s: &State) -> El {
             .child(shell::icon(s, "Paperclip", 22.0, t.ink)).child(text("Drop files to attach").font(TextStyle::new(13.0, 500.0)).color(t.text))
             .child(text("Up to 10 files · 10 MiB each").font(font(11.0)).color(t.muted)));
     }
-    panel = panel.child(editor);
+    // Keep rounded clipping on the editor; the border badge is an absolute sibling
+    // inside an equally-sized wrapper so neither compact nor expanded geometry moves.
+    let mut shell = col().key("composer-voice-shell").w_full().child(editor);
+    if s.composer.expanded { shell = shell.grow(1.0).min_h(0.0); }
+    if crate::voice_ui::transcribing(s) { shell = shell.child(crate::voice_ui::badge(s)); }
+    panel = panel.child(shell);
     if let Some(error) = &s.upload_refs.error { panel = panel.child(text(error).key("upload-protection-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
         else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }

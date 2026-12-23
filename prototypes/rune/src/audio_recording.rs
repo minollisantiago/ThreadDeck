@@ -178,7 +178,7 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
 }
 pub fn view(s:&State)->rune::El{
     use rune::{TextStyle,col,el,row,text};
-    use crate::inline_audio::{button,clock,player,wave,RECORDING};
+    use crate::inline_audio::{button,clock,player,RECORDING};
     let r=&s.composer.recording;let t=s.preferences.theme();let font=|size|TextStyle::new(size,400.0).lh(size*1.55);
     let current=s.draft_key()==r.target.as_ref();
     let mut out=col().key("inline-recorder").w_full().px(14.0).pb(8.0).gap(4.0);
@@ -188,7 +188,7 @@ pub fn view(s:&State)->rune::El{
             .child(button(s,"discard-recording".into(),"Discard recording","Trash2",false,false,discard));
         if starting{capture=capture.child(text("Waiting for microphone permission…").role("status").font(font(11.0)).color(t.muted).grow(1.0).min_w(0.0).truncate());}
         else{
-            capture=capture.child(el().grow(1.0).min_w(40.0).child(wave(s,&r.live.peaks,0.0)))
+            capture=capture.child(el().grow(1.0).min_w(40.0).child(crate::voice_ui::ribbon(s)))
                 .child(text(clock(r.live.time)).key("recording-time").role("timer").label("Recording duration").font(font(11.0)).color(if live&&!paused{t.ink}else{t.muted}).min_w(33.0))
                 .child(button(s,"pause-recording".into(),if paused{"Resume recording"}else{"Pause recording"},if paused{"Mic"}else{"Pause"},false,!live,|s,_|command(s,crate::audio_bridge::Command::TogglePause)))
                 .child(button(s,"finish-recording".into(),"Finish and attach recording · does not send","ArrowUp",true,!live,|s,_|command(s,crate::audio_bridge::Command::Finish)));
