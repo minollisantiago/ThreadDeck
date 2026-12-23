@@ -1,5 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { cp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { expect, test, type Page } from '@playwright/test'
+import { productionAssets } from '../server/production-assets'
 import { currentWeek, type CalendarReport, type CalendarRequest } from '../shared/calendar'
 import type { Snapshot } from '../shared/model'
 import { reportData } from '../server/plugins/fixtures.test-support'
@@ -78,6 +81,28 @@ async function fixture(page: Page, initiallyEnabled = false, dense = false, hold
     report = heldReport
   } }
 }
+test('Calendar opens after a rebuild removes its lazy chunk', async ({ page }, testInfo) => {
+  const dist = testInfo.outputPath('dist')
+  await cp('dist', dist, { recursive: true })
+  const server = createServer(await productionAssets(dist))
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Missing test server port')
+    const { chunks } = await fixture(page, true)
+    await page.goto(`http://127.0.0.1:${address.port}/`)
+    const calendar = page.getByRole('button', { name: 'Calendar', exact: true })
+    await expect(calendar).toBeVisible()
+    expect(chunks).toHaveLength(0)
+    await rm(dist, { recursive: true })
+    await calendar.click()
+    await expect(page.locator('.calendar-block')).toBeVisible()
+    expect(chunks).toHaveLength(1)
+  } finally {
+    server.close()
+    server.closeAllConnections()
+  }
+})
 test('Calendar stays unloaded until enabled and opened; disabling removes its contribution', async ({ page }) => {
   const { operations, chunks } = await fixture(page)
   await page.goto('/')
