@@ -311,7 +311,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.voice_ui.sample(now);
         changed=true;
     }
-    changed |= inline_audio::poll(s, tx);
+    changed |= inline_audio::poll(s, now, tx);
     changed |= local_preview::poll(s, tx);
     changed |= s.composer.poll(s.port, now, s.demo, s.controls.supports("audio-prompt"), tx);
     changed |= editor_presentation::poll(s,now,tx);

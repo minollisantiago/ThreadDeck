@@ -13,10 +13,10 @@ pub struct Audio {
     pub key: String, owner: Option<String>, player: Option<Player>,
     worker: Latest<(u64, Result<Vec<u8>, String>)>, revision: u64, mime: Option<&'static str>,
     pub live: Snapshot, settings:VecDeque<(String,Settings)>, pub volume_open: bool, volume_key:String,
-    waiting: bool, started: Option<Instant>,
+    waiting: bool, started: Option<Instant>, sample_time: f32, waveform: Option<String>,
 }
 impl Default for Audio {
-    fn default()->Self{Self{key:String::new(),owner:None,player:None,worker:Default::default(),revision:0,mime:None,live:Default::default(),settings:Default::default(),volume_open:false,volume_key:String::new(),waiting:false,started:None}}
+    fn default()->Self{Self{key:String::new(),owner:None,player:None,worker:Default::default(),revision:0,mime:None,live:Default::default(),settings:Default::default(),volume_open:false,volume_key:String::new(),waiting:false,started:None,sample_time:0.0,waveform:None}}
 }
 impl Audio {
     fn settings(&self,key:&str)->Settings {
@@ -32,7 +32,7 @@ impl Audio {
         self.settings.truncate(64);
         if self.key==key {self.send(command);}
     }
-    pub fn stop(&mut self){self.revision+=1;self.player=None;self.key.clear();self.owner=None;self.live=Default::default();self.waiting=false;self.volume_open=false;self.started=None;}
+    pub fn stop(&mut self){self.revision+=1;self.player=None;self.key.clear();self.owner=None;self.live=Default::default();self.waiting=false;self.volume_open=false;self.started=None;self.waveform=None;}
     fn begin(&mut self,key:String,owner:Option<String>,mime:&'static str){self.stop();self.key=key;self.owner=owner;self.mime=Some(mime);self.live.state="loading".into();self.waiting=true;self.started=Some(Instant::now());}
     fn fail(&mut self,error:String){self.player=None;self.waiting=false;self.live.state="failed".into();self.live.error=Some(error);}
     fn send(&self,command:Command){if let Some(player)=&self.player{player.command(command);}}
@@ -48,6 +48,7 @@ pub fn play_published(s:&mut State,message:&str,file:&Attachment){
         ||![thread.as_str(),message,file.id.as_str()].iter().all(|id|crate::identity::valid_id(id)){return;}
     s.preview.player=None;s.composer.recording.player=None;
     s.inline_audio.begin(key,Some(thread.clone()),mime);
+    s.inline_audio.waveform=file.waveform.clone();
     let path=format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}",file.id);
     let revision=s.inline_audio.revision;
     s.inline_audio.worker.request((s.port,path,revision),|(port,path,revision)|{
@@ -63,17 +64,17 @@ pub fn play_recording(s:&mut State,recording:crate::audio_recording::Recording){
     if toggle(s,RECORDING){return;}
     let Some(mime)=crate::audio_playback::mime(&recording.name,Some(&recording.mime))else{return;};
     s.inline_audio.begin(RECORDING.into(),s.draft_key().cloned(),mime);
-    match crate::audio_playback::launch_inline(recording.bytes.as_ref().clone(),mime,&s.preferences){
+    match crate::audio_playback::launch_inline(recording.bytes.as_ref().clone(),mime,&s.preferences,None){
         Ok(player)=>s.inline_audio.player=Some(player),Err(error)=>s.inline_audio.fail(error),
     }
 }
-pub fn poll(s:&mut State,tx:&mut Tx)->bool{
+pub fn poll(s:&mut State,now:f64,tx:&mut Tx)->bool{
     let mut changed=false;
     if !s.inline_audio.key.is_empty()&&(s.draft_key()!=s.inline_audio.owner.as_ref()||!s.conversation_visible()){s.inline_audio.stop();return true;}
     if let Some((revision,result))=s.inline_audio.worker.take(){
         if revision==s.inline_audio.revision&&!s.inline_audio.key.is_empty(){
             changed=true;
-            match result.and_then(|bytes|crate::audio_playback::launch_inline(bytes,s.inline_audio.mime.unwrap_or(""),&s.preferences)){
+            match result.and_then(|bytes|crate::audio_playback::launch_inline(bytes,s.inline_audio.mime.unwrap_or(""),&s.preferences,s.inline_audio.waveform.take())){
                 Ok(player)=>s.inline_audio.player=Some(player),Err(error)=>s.inline_audio.fail(error),
             }
         }
@@ -91,6 +92,7 @@ pub fn poll(s:&mut State,tx:&mut Tx)->bool{
                 }
                 let failed=snapshot.state=="failed";
                 s.inline_audio.live=snapshot;
+                s.inline_audio.sample_time=now as f32;
                 if failed{s.inline_audio.player=None;s.inline_audio.waiting=false;}
             }
             Event::Closed=>{s.inline_audio.player=None;s.inline_audio.live.state="paused".into();s.inline_audio.waiting=false;},
@@ -116,10 +118,21 @@ pub fn button(s:&State,key:String,label:&str,glyph:&str,accent:bool,disabled:boo
         .hover_fill(if accent{t.accent}else{t.hover}).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,3.0,t.ink)
         .child(icon(glyph,if accent{15.0}else{17.0},if accent{t.ground}else{t.muted})).on_press(callback)
 }
-pub fn wave(s:&State,peaks:&[f32],progress:f64)->El{
-    let t=s.preferences.theme();let bars=if peaks.is_empty(){vec![0.0;64]}else{peaks.to_vec()};
-    let mut out=row().w_full().h(24.0).center_y().opacity(if peaks.is_empty(){0.6}else{1.0}).a11y_hidden();
-    let count=bars.len();for(index,peak)in bars.into_iter().enumerate(){out=out.child(el().grow(1.0).h(24.0).center().child(el().w(1.8).h((peak*21.0).max(2.0)).radius(0.9).fill(if progress>0.0&&index as f64/count as f64<=progress{t.ink}else{t.muted})));}out
+// Eight timing/theme uniforms leave 56 bins for the whole clip. Preserve
+// short transients when reducing Discord's variable-length peak array.
+fn wave(s:&State, peaks:&[f32], elapsed:f64, duration:f64, playing:bool, speed:f64)->El {
+    let animate=playing && s.window_visible && !s.transcript_reduced_motion.get() && duration>0.0;
+    let mut shader=rune::ElementShader::new(include_str!("prism.wgsl")).clock(animate)
+        .uniform_f32(elapsed as f32).uniform_f32(duration as f32)
+        .uniform_f32(s.inline_audio.sample_time).uniform_f32(if animate {speed as f32} else {0.0})
+        .uniform_f32(if s.preferences.mode==crate::appearance::Mode::Light {0.62} else {1.0})
+        .uniform_f32(if playing {1.0} else {0.0}).uniform_vec2([0.0,0.0]);
+    for i in 0..56 {
+        let start=i*peaks.len()/56;
+        let end=((i+1)*peaks.len()/56).max(start+1).min(peaks.len());
+        shader=shader.uniform_f32(peaks[start..end].iter().copied().fold(0.0,f32::max));
+    }
+    el().w_full().h(32.0).a11y_hidden().shader(shader)
 }
 pub fn clock(seconds:f64)->String{let n=if seconds.is_finite(){seconds.max(0.0).floor()as u64}else{0};format!("{}:{:02}",n/60,n%60)}
 fn seek(s:&mut State,key:&str,value:f64){if s.inline_audio.key==key&&s.inline_audio.live.duration>0.0{let seconds=value.clamp(0.0,s.inline_audio.live.duration);s.inline_audio.send(Command::Seek{seconds});s.inline_audio.live.time=seconds;}}
@@ -142,8 +155,8 @@ pub fn player(s:&State,key:&str,name:&str,initial_duration:f64,peaks:&[f32],forw
         .child(button(s,format!("{key}-play"),&label,if playing{"Pause"}else{"Play"},true,busy||crate::audio_recording::capturing(s),play));
     let id=key.to_owned();let id2=id.clone();let id3=id.clone();let id4=id.clone();
     let track=el().key(format!("{key}-seek")).role("slider").label(format!("Seek {name}")).orientation(Orientation::Horizontal).focusable(true).disabled(!active||s.inline_audio.player.is_none()||s.inline_audio.live.duration<=0.0)
-        .range_value(elapsed,0.0,duration.max(1.0)).a11y_value(format!("{} of {}",clock(elapsed),clock(duration))).grow(1.0).min_w(40.0).h(24.0).focus_ring(2.0,4.0,t.ink)
-        .child(wave(s,peaks,if duration>0.0{elapsed/duration}else{0.0}))
+        .range_value(elapsed,0.0,duration.max(1.0)).a11y_value(format!("{} of {}",clock(elapsed),clock(duration))).grow(1.0).min_w(40.0).h(32.0).focus_ring(2.0,4.0,t.ink)
+        .child(wave(s,live.filter(|v|!v.peaks.is_empty()).map_or(peaks,|v|v.peaks.as_slice()),elapsed,duration,playing,settings.speed))
         .on_drag(move|s:&mut State,drag:&mut Drag,_:&mut Tx|{if drag.w>0.0{seek(s,&id,(drag.x/drag.w).clamp(0.0,1.0)as f64*duration);}})
         .on_step(move|s:&mut State,step,_|seek(s,&id2,s.inline_audio.live.time+step as f64*0.1))
         .on_step_limit(move|s:&mut State,end,_|seek(s,&id3,if end{duration}else{0.0}))
@@ -178,6 +191,21 @@ pub fn player(s:&State,key:&str,name:&str,initial_duration:f64,peaks:&[f32],forw
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test] #[ignore]
+    fn prism_gpu_preview() {
+        let output=std::env::var("THREADDECK_PRISM_SNAPSHOT").unwrap();
+        let mut spec=rune::AppSpec::new("Prism playback",(470.0,90.0),||{
+            let mut s=crate::initial();
+            s.inline_audio.key="fixture".into();
+            s.inline_audio.live=Snapshot{state:"playing".into(),duration:24.0,time:14.0,
+                peaks:(0..64).map(|i|((i as f32*0.34).sin()*(i as f32*2.55).cos()).abs()).collect(),..Default::default()};
+            s
+        },|s:&State,_|col().w_full().h_full().padding(20.0).fill(s.preferences.theme().surface)
+            .child(player(s,"fixture","sample.wav",0.0,&[],el(),|_,_|{})));
+        spec.fonts=&[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
+        spec.families=("JetBrains Mono","JetBrains Mono");
+        rune::App::new(spec).srgb_blend(true).args(vec!["--snap".into(),output,"--at".into(),"0.2".into(),"--fps".into(),"10".into()]).run();
+    }
     #[test]fn mounted_players_do_not_fetch_or_start_audio(){
         let mut s=crate::initial();s.demo=true;
         let mut rt=rune::Runtime::new(s,|s:&State,_|player(s,"fixture","sample.wav",12.0,&[],el(),|_,_|{}),(500.0,240.0),rune::Env::new(true,1.0));rt.frame(0.0);
@@ -198,8 +226,8 @@ pub fn player(s:&State,key:&str,name:&str,initial_duration:f64,peaks:&[f32],forw
         let mut s=crate::initial();s.catch_up.tab_open=true;s.catch_up.visible=false;
         s.inline_audio.begin("fixture".into(),s.draft_key().cloned(),"audio/wav");
         let mut rt=rune::Runtime::new(s,|_:&State,_|el(),(500.0,240.0),rune::Env::default());
-        rt.update(|s,tx|{poll(s,tx);});assert!(rt.state.inline_audio.waiting);
-        rt.update(|s,tx|{s.catch_up.visible=true;poll(s,tx);});assert!(!rt.state.inline_audio.waiting);
+        rt.update(|s,tx|{poll(s,0.0,tx);});assert!(rt.state.inline_audio.waiting);
+        rt.update(|s,tx|{s.catch_up.visible=true;poll(s,0.1,tx);});assert!(!rt.state.inline_audio.waiting);
     }
     #[test]fn stopping_invalidates_late_downloads_and_never_submits(){
         let mut audio=Audio::default();audio.begin("fixture".into(),Some("draft".into()),"audio/wav");let revision=audio.revision;
