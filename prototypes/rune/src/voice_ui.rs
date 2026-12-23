@@ -1,4 +1,4 @@
-//! Approved W2 Aurora / H4 notebook pairing. Presentation only, no media ownership.
+//! W2 Aurora and H3 voice-to-text in the H4 border slot. Presentation only.
 use crate::State;
 use rune::{El, ElementShader, Image, ImageCache, ImageFilter, TextStyle, el, row, text};
 
@@ -6,8 +6,8 @@ use rune::{El, ElementShader, Image, ImageCache, ImageFilter, TextStyle, el, row
 pub struct Visuals { animated: Option<Image>, still: Option<Image> }
 impl Visuals {
     pub fn load(&mut self, cache: &ImageCache) {
-        self.animated = Some(cache.load(include_bytes!("../assets/voice-ui/hush-writing.apng") as &[u8]));
-        self.still = Some(cache.load(include_bytes!("../assets/voice-ui/hush-writing.png") as &[u8]));
+        self.animated = Some(cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.apng") as &[u8]));
+        self.still = Some(cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.png") as &[u8]));
     }
 }
 pub fn transcribing(s: &State) -> bool {
@@ -18,10 +18,14 @@ pub fn badge(s: &State) -> El {
     let image = if s.transcript_reduced_motion.get() { &s.voice_ui.still } else { &s.voice_ui.animated };
     let mut sprite = el().size(48.0,26.0).a11y_hidden();
     if let Some(image) = image { sprite = sprite.pixels(image.pixels()).image_filter(ImageFilter::Nearest); }
-    row().key("hush-transcription").role("status").label("Hush is transcribing your audio")
-        .pin(None,Some(-16.0),Some(17.0),None).h(30.0).px(10.0).gap(5.0).center_y().radius(9.0)
+    let small=crate::responsive::small(s);
+    let mut status=row().key("hush-transcription").role("status").label("Kimaki is transcribing your audio")
+        .pin(None,Some(-16.0),Some(17.0),None).h(30.0).px(10.0).gap(if small{5.0}else{9.0}).center_y().radius(9.0)
         .fill(crate::appearance::mix(t.accent,t.surface,0.10)).border(1.0,crate::appearance::mix(t.accent,t.rule,0.35))
-        .child(sprite).child(text(if crate::responsive::small(s) { "transcribing…" } else { "Hush transcribing…" }).font(TextStyle::new(11.0,400.0).lh(17.05)).color(t.ink))
+        .child(sprite);
+    let font=TextStyle::new(if small{10.0}else{11.0},400.0).lh(17.05);
+    if !small {status=status.child(text("Kimaki").font(font).color(t.ink));}
+    status.child(text("transcribing…").font(font).color(t.text))
 }
 pub fn ribbon(s: &State) -> El {
     let live = &s.composer.recording.live;
