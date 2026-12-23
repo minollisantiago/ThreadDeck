@@ -1,32 +1,48 @@
-//! W2 Aurora and H3 voice-to-text in the H4 border slot. Presentation only.
+//! Aurora and the shared transcription/agent border badge. Presentation only.
 use crate::State;
 use rune::{El, ElementShader, Image, ImageCache, ImageFilter, TextStyle, el, row, text};
 
+struct Sprite { animated: Image, still: Image }
+
 #[derive(Default)]
-pub struct Visuals { animated: Option<Image>, still: Option<Image>, sample_time: f32 }
+pub struct Visuals { transcribing: Option<Sprite>, working: Option<Sprite>, sample_time: f32 }
 impl Visuals {
     pub fn sample(&mut self, now:f64) { self.sample_time=now as f32; }
     pub fn load(&mut self, cache: &ImageCache) {
-        self.animated = Some(cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.apng") as &[u8]));
-        self.still = Some(cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.png") as &[u8]));
+        self.transcribing = Some(Sprite {
+            animated: cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.apng") as &[u8]),
+            still: cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.png") as &[u8]),
+        });
+        self.working = Some(Sprite {
+            animated: cache.load(include_bytes!("../assets/voice-ui/hush-working.apng") as &[u8]),
+            still: cache.load(include_bytes!("../assets/voice-ui/hush-working.png") as &[u8]),
+        });
     }
 }
-pub fn transcribing(s: &State) -> bool {
+fn transcribing(s: &State) -> bool {
     s.draft_key().is_some_and(|thread| s.composer.outgoing.iter().any(|item| &item.thread == thread && item.state == "transcribing"))
 }
-pub fn badge(s: &State) -> El {
+pub fn badge(s: &State, working: bool) -> Option<El> {
     let t = s.preferences.theme();
-    let image = if s.transcript_reduced_motion.get() { &s.voice_ui.still } else { &s.voice_ui.animated };
+    let small = crate::responsive::small(s);
+    // An audio receipt can overlap a running agent while a prompt is queued.
+    let (art, key, label, name, action) = if transcribing(s) {
+        (&s.voice_ui.transcribing, "hush-transcription", "Kimaki is transcribing your audio", "Kimaki", "transcribing…")
+    } else if working {
+        (&s.voice_ui.working, "composer-activity", "Agent is working", "Agent", if small { "working…" } else { "is working…" })
+    } else { return None; };
     let mut sprite = el().size(48.0,26.0).a11y_hidden();
-    if let Some(image) = image { sprite = sprite.pixels(image.pixels()).image_filter(ImageFilter::Nearest); }
-    let small=crate::responsive::small(s);
-    let mut status=row().key("hush-transcription").role("status").label("Kimaki is transcribing your audio")
+    if let Some(art) = art {
+        let image = if s.transcript_reduced_motion.get() { &art.still } else { &art.animated };
+        sprite = sprite.pixels(image.pixels()).image_filter(ImageFilter::Nearest);
+    }
+    let mut status=row().key(key).role("status").label(label)
         .pin(None,Some(-16.0),Some(17.0),None).h(30.0).px(10.0).gap(if small{5.0}else{9.0}).center_y().radius(9.0)
         .fill(crate::appearance::mix(t.accent,t.surface,0.10)).border(1.0,crate::appearance::mix(t.accent,t.rule,0.35))
         .child(sprite);
     let font=TextStyle::new(if small{10.0}else{11.0},400.0).lh(17.05);
-    if !small {status=status.child(text("Kimaki").font(font).color(t.ink));}
-    status.child(text("transcribing…").font(font).color(t.text))
+    if !small {status=status.child(text(name).font(font).color(t.ink));}
+    Some(status.child(text(action).font(font).color(t.text)))
 }
 fn amplitude(peaks:&[f32])->f32 {
     let recent=&peaks[peaks.len().saturating_sub(3)..];
@@ -46,6 +62,20 @@ pub fn ribbon(s: &State) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn working_session(s: &mut State) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        s.projects = vec![crate::client::Project {
+            id: "100000000000000100".into(), name: "Fixture".into(),
+            sessions: vec![crate::client::Session {
+                id: "ses_fixture".into(), thread_id: s.thread.clone(), title: "Fixture".into(), guild_id: None,
+                status: "working".into(), updated_at: now, response_at: None, agent_count: 1,
+            }],
+        }];
+        s.transcript_stale = false;
+        s.chat_header.accept_snapshot(&crate::client::Snapshot {
+            checked_at: None, attention_available: true, projects: vec![], health: Some("connected".into()), last_success_at: Some(now),
+        }, 0.0);
+    }
     // Opt-in synthetic GPU evidence; never opens a device or dispatches a prompt.
     #[test] #[ignore]
     fn voice_gpu_preview() {
@@ -57,6 +87,10 @@ mod tests {
             s.composer.drafts.insert(s.thread.clone().unwrap(),crate::composer::Draft::default());
             s.composer.outgoing.push(crate::composer::Outgoing { id:"fixture".into(),thread:s.thread.clone().unwrap(),text:String::new(),files:vec![],delivery:"send".into(),state:"transcribing".into(),error:None,message_ids:vec![],created_thread:None,created_session:None });
             s.composer.recording.live.peaks = vec![0.65;8]; s.composer.recording.live.time = 12.3;
+            if std::env::var_os("THREADDECK_WORKING_PREVIEW").is_some() {
+                s.composer.outgoing.clear();
+                working_session(&mut s);
+            }
             s
         },|s:&State,_|rune::col().w_full().h_full().padding(24.0).gap(30.0).fill(s.preferences.theme().ground)
             .child(ribbon(s)).child(crate::compose_ui::view(s)));
@@ -66,7 +100,7 @@ mod tests {
         rune::App::new(spec).srgb_blend(true).args(vec!["--snap".into(),output,"--at".into(),"0.4".into(),"--fps".into(),"10".into()]).run();
     }
     #[test]
-    fn transcription_is_scoped_to_the_current_draft_and_preserves_composer_geometry() {
+    fn current_draft_transcription_takes_the_working_slot_without_moving_the_editor() {
         for expanded in [false,true] {
             for width in [420.0,1000.0] {
                 let mut s = crate::initial();
@@ -80,12 +114,19 @@ mod tests {
                 let before = [rt.find("composer-box"),rt.find("composer-tools"),rt.find("send-message")];
                 assert!(before.iter().all(Option::is_some));
                 assert!(rt.find("hush-transcription").is_none());
+                rt.update(|s,_|working_session(s)); rt.frame(0.0);
+                assert!(rt.find("composer-activity").is_some());
+                assert_eq!(before[..2], [rt.find("composer-box"),rt.find("composer-tools")]);
                 rt.update(|s,_|s.composer.outgoing[0].state="transcribing".into()); rt.frame(0.0);
+                assert!(rt.find("composer-activity").is_none());
                 assert!(transcribing(&rt.state)); assert!(rt.find("hush-transcription").is_some());
                 assert_eq!(before,[rt.find("composer-box"),rt.find("composer-tools"),rt.find("send-message")]);
                 assert_eq!(rt.state.composer.drafts[&thread].text.text,"Keep this draft");
                 rt.update(|s,_|s.composer.outgoing[0].thread="other".into()); rt.frame(0.0);
                 assert!(!transcribing(&rt.state)); assert!(rt.find("hush-transcription").is_none());
+                assert!(rt.find("composer-activity").is_some());
+                rt.update(|s,_|s.chat_header.invalidate()); rt.frame(0.0);
+                assert!(rt.find("composer-activity").is_none());
                 rt.update(|s,_|{s.composer.outgoing[0].thread=thread.clone();s.composer.outgoing[0].state="failed".into();}); rt.frame(0.0);
                 assert!(rt.find("hush-transcription").is_none());
             }

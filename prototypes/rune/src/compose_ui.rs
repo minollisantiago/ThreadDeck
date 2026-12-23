@@ -132,7 +132,8 @@ pub fn view(s: &State) -> El {
                     .child(el().px(4.0).py(2.0).radius(4.0).border(1.0,t.rule).child(text("Ctrl P · P").font(TextStyle::new(9.0,400.0).lh(13.5)).color(t.subtle))).on_press(toggle)));
     }
     if let Some(error) = &s.composer.error { panel = panel.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
-    if s.composer.expanded || crate::ui::recovery::error(s).is_none() {
+    let show_connection = (s.composer.expanded || crate::ui::recovery::error(s).is_none()) && !s.controls.supports("prompt");
+    if show_connection {
         panel = panel.child(crate::session_controls::connection(s));
     }
     if let Some(status) = &s.controls.status { panel = panel.child(text(status.clone()).key("session-control-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
@@ -145,15 +146,18 @@ pub fn view(s: &State) -> El {
     if let Some(error) = &s.downloads.error { panel = panel.child(text(error.clone()).key("download-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     if let Some(status) = &s.downloads.status { panel = panel.child(text(status.clone()).key("download-status").role("status").font(font(11.0)).color(t.subtle).w_full().wrap()); }
     if s.commands.open&&s.commands.inline {panel=panel.child(crate::command_picker::modal(s));}
+    // Keep the border slot clear of Reconnect, recovery messages and inline commands
+    // even when the badge is idle, so activity changes never move the editor.
+    if show_connection || s.composer.error.is_some() || s.controls.status.is_some() || draft_problem
+        || s.downloads.error.is_some() || s.downloads.status.is_some() || (s.commands.open && s.commands.inline) {
+        panel = panel.child(el().h(18.0));
+    }
     let mut editor = col().key("composer-box").w_full().padding(1.0).radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
         .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused)
         .on_drop_files(composer::drop_files).accepts_files({ let enabled = composer::can_attach(s); move |_| enabled })
         .on_drop_hover(|s: &mut State, over, _| s.composer.dragging = over);
     if s.composer.expanded { editor = editor.grow(1.0).min_h(0.0); }
-    if crate::chat_header::working(s) {
-        editor = editor.child(text("● ● ●  Agent is working…").key("composer-activity").role("status").font(font(10.0)).color(t.ink).px(19.0).pt(14.0));
-    }
     if let Some(draft) = draft {
         let draft_thread = thread.clone();
         let (search_matches, search_limited) = if s.composer.expanded && s.preferences.vim_enabled() {
@@ -273,7 +277,7 @@ pub fn view(s: &State) -> El {
     // inside an equally-sized wrapper so neither compact nor expanded geometry moves.
     let mut shell = col().key("composer-voice-shell").w_full().child(editor);
     if s.composer.expanded { shell = shell.grow(1.0).min_h(0.0); }
-    if crate::voice_ui::transcribing(s) { shell = shell.child(crate::voice_ui::badge(s)); }
+    if let Some(badge) = crate::voice_ui::badge(s, working) { shell = shell.child(badge); }
     panel = panel.child(shell);
     if let Some(error) = &s.upload_refs.error { panel = panel.child(text(error).key("upload-protection-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
     let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
