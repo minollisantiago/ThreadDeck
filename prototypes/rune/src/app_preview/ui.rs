@@ -164,7 +164,8 @@ pub fn view(s:&State,cx:&mut Cx<State>)->El{
         };
         body=body.child(el().absolute(0.0,0.0).w_full().h_full().px(24.0).py(32.0).center().scroll(ScrollSpec::default()).child(empty));
     }
-    col().key("local-app-preview").on_key_preview(shortcut).w_full().h_full().fill(t.ground).child(titlebar).child(toolbar).child(body)
+    let root=col().key("local-app-preview").on_key_preview(shortcut).w_full().h_full().fill(t.ground).child(titlebar).child(toolbar).child(body);
+    if cfg!(windows) { crate::window_chrome::with_top_edge(root,cx,t.rule) } else { root }
 }
 
 #[cfg(test)]mod tests{

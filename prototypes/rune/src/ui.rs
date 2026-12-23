@@ -16,10 +16,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     s.transcript_reduced_motion.set(cx.is_reduced_motion());
     crate::workspace_rail::configure_help(s, cx);
     let viewport=cx.window_size();let body = workspace(s, viewport, cx.is_reduced_motion());
-    let body=if crate::window_chrome::enabled() { crate::window_chrome::frame(s, cx, body) } else { body };
+    let custom_chrome = crate::window_chrome::enabled();
+    let body=if custom_chrome { crate::window_chrome::frame(s, cx, body) } else { body };
     // The image lightbox covers/centers in the full window, including its custom
     // titlebar, like Electron's fixed dialog even when the window is maximized.
-    el().w_full().h_full().on_key_preview(crate::finder::shortcuts)
+    let root = el().w_full().h_full().on_key_preview(crate::finder::shortcuts)
         .on_layout_tx(crate::responsive::observe)
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
         .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
@@ -27,7 +28,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(crate::retention::settings_dialog(s, viewport))
         .child(crate::attachment_preview::permission(s))
         .child(crate::keyboard_reference::view(s, viewport))
-        .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el)).child(crate::pins::modal(s))
+        .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el)).child(crate::pins::modal(s));
+    if custom_chrome { crate::window_chrome::with_top_edge(root, cx, s.preferences.theme().rule) } else { root }
 }
 fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     if let Some(startup) = crate::startup::view(s, reduced_motion) { return startup; }
