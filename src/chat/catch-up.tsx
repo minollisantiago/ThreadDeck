@@ -32,12 +32,20 @@ function SessionBrief({ session, open, cache }: { session: Session; open: (sessi
   const status = session.status === 'working' || session.agentCount > 0 ? 'Still working' : session.status === 'input' ? 'Needs your input' : session.status === 'permission' ? 'Permission needed' : session.status === 'error' ? 'Needs attention' : 'New response'
   return <article className="catch-up-session" ref={element}>
     <div className="catch-up-session-heading"><h3><a href={`#session/${session.id}`} onClick={event => { event.preventDefault(); open(session) }}>{session.title}</a></h3><span className="catch-up-status" data-attention={isAttention(session.status)}>{status}</span></div>
-    {loading ? <p className="catch-up-muted" role="status">Loading the latest exchange…</p> : error ? <div className="catch-up-load-error"><p>{error}</p><button onClick={() => setRetry(value => value + 1)}><RefreshCw size={12} />Retry</button></div> : <>
-      {exchange?.user && <p className="catch-up-excerpt"><span>You</span>{exchange.user}</p>}
-      {exchange?.agent && <p className="catch-up-excerpt"><span>Agent</span>{exchange.agent}</p>}
-      {!exchange?.user && !exchange?.agent && <p className="catch-up-muted">No text preview available. Open the thread to view its activity.</p>}
-      {stale && <p className="catch-up-muted">Cached exchange · latest activity may be unavailable.</p>}
-    </>}
+    <div className="catch-up-preview" data-loading={loading} data-nearby={nearby}>
+      <div className="catch-up-placeholder" role="status" aria-label="Loading the latest exchange" aria-hidden={!loading}>
+        <span aria-hidden="true">Agent</span>
+        <i className="skeleton-shape" /><i className="skeleton-shape" /><i className="skeleton-shape" />
+      </div>
+      <div className="catch-up-result">
+        {!loading && (error ? <div className="catch-up-load-error"><p>{error}</p><button onClick={() => setRetry(value => value + 1)}><RefreshCw size={12} />Retry</button></div> : <>
+          {exchange?.user && <p className="catch-up-excerpt"><span>You</span>{exchange.user}</p>}
+          {exchange?.agent && <p className="catch-up-excerpt"><span>Agent</span>{exchange.agent}</p>}
+          {!exchange?.user && !exchange?.agent && <p className="catch-up-muted">No text preview available. Open the thread to view its activity.</p>}
+          {stale && <p className="catch-up-muted">Cached exchange · latest activity may be unavailable.</p>}
+        </>)}
+      </div>
+    </div>
     <a className="catch-up-thread-link" href={`#session/${session.id}`} onClick={event => { event.preventDefault(); open(session) }}>Open thread <ArrowRight size={13} /></a>
   </article>
 }

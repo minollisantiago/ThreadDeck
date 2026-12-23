@@ -30,6 +30,25 @@
 .catch-up-status[data-attention=true] { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .catch-up-excerpt { color: var(--muted); font-size: 12px; line-height: 1.85; margin: 8px 0; overflow-wrap: anywhere; }
 .catch-up-excerpt > span { display: inline-block; color: var(--text); font-size: 10px; min-width: 52px; }
+/* Three excerpt lines plus the trailing paragraph margin. Only the preview
+   changes height; the title and the thread link stay interactive throughout. */
+.catch-up-preview { position: relative; display: flow-root; font-size: 12px; line-height: 1.85; interpolate-size: allow-keywords; }
+.catch-up-preview[data-loading=true] { height: calc(3lh + 8px); }
+.catch-up-result > :first-child { margin-top: 0; }
+.catch-up-placeholder { position: absolute; inset: 0 0 auto; display: grid; grid-auto-rows: 1lh; align-items: center; pointer-events: none; user-select: none; }
+.catch-up-placeholder span { position: absolute; top: 0; font-size: 10px; line-height: 22.2px; color: var(--text); }
+.catch-up-placeholder i { height: 8px; width: 94%; }
+.catch-up-placeholder i:first-of-type { margin-left: 52px; width: calc(92% - 52px); }
+.catch-up-placeholder i:last-child { width: 53%; }
+.catch-up-session:nth-of-type(even) .catch-up-placeholder i:last-child { width: 31%; }
+.catch-up-preview[data-nearby=false] i { animation: none; }
+.catch-up-preview[data-loading=false] .catch-up-placeholder { opacity: 0; display: none; }
+.catch-up-preview[data-loading=true] .catch-up-result { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .catch-up-preview { transition: height 360ms ease-in-out; overflow: clip; overflow-clip-margin: 5px; }
+  .catch-up-preview[data-loading=false] .catch-up-placeholder { transition: opacity 180ms ease-out, display 180ms allow-discrete; }
+  .catch-up-preview[data-loading=false] .catch-up-result { transition: opacity 290ms ease-in-out 60ms; }
+}
 .catch-up-session .catch-up-thread-link { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; color: var(--accent-ink); margin-top: 10px; }
 .catch-up-load-error, .catch-up-connection { color: var(--muted); font-size: 11px; line-height: 1.8; }
 .catch-up-load-error button { padding: 5px 9px; font-size: 10px; }
