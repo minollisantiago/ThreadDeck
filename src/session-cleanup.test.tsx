@@ -8,7 +8,7 @@ import { dayMs } from './lib/session-cleanup'
 const now = 100 * dayMs
 const session = (id: string, patch: Partial<Session> = {}): Session => ({ id, projectId: 'p', threadId: `thread-${id}`, guildId: null, title: `Conversation ${id}`, status: 'idle', agentCount: 0, updatedAt: dayMs, activityAt: dayMs, cleanupCheckedAt: now, cleanupProtected: false, ...patch })
 const snapshot = (rows = [session('old'), session('recent', { activityAt: now })]): Snapshot => ({ health: 'connected', checkedAt: now, lastSuccessAt: now, attentionAvailable: true, inventoryLimited: false, message: null, projects: [{ id: 'p', name: 'Project', directory: '/p', sessions: rows }] })
-const manage = () => { fireEvent.click(screen.getByRole('button', { name: 'Manage conversations and automatic cleanup' })); return screen.getByRole('dialog', { name: 'Manage conversations' }) }
+const manage = () => { fireEvent.click(screen.getByRole('button', { name: 'Manage conversations and automatic cleanup' })); return screen.getByRole('main', { name: 'Manage conversations' }) }
 const showAll = () => {
   fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
   const expand = screen.queryByRole('button', { name: 'Expand all projects' })
@@ -65,7 +65,7 @@ it('saves and synchronizes policy settings and preserves existing hidden session
   stored.settings = { enabled: true, days: 90 }
   localStorage.setItem('threaddeck:session-cleanup:v1', JSON.stringify(stored))
   fireEvent(window, new StorageEvent('storage', { key: 'threaddeck:session-cleanup:v1' }))
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Back to threads' }))
   const reopened = manage()
   expect((within(reopened).getByRole('spinbutton') as HTMLInputElement).value).toBe('90')
 })

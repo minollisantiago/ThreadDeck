@@ -1,38 +1,44 @@
-.session-management {
-  width: min(760px, calc(100vw - 32px));
-  max-height: calc(100dvh - 48px);
-  padding: 24px;
-  margin: auto;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface);
-  color: var(--text);
-  overflow: auto;
-}
-.session-management::backdrop { background: #0008; }
-.session-management header, .session-management nav, .cleanup-days, .managed-conversations li { display: flex; align-items: center; gap: 12px; }
-.session-management header { justify-content: space-between; margin-bottom: 20px; }
-.session-management h2 { font-size: 20px; font-weight: 600; }
-.session-management h3 { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
-.session-management form { border-bottom: 1px solid var(--border); margin-bottom: 20px; padding-bottom: 12px; }
-.session-management p, .managed-conversations small { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 10px 0; }
-.session-management label { display: block; font-size: 13px; margin: 10px 0; }
-.session-management .cleanup-enabled { display: flex; gap: 8px; align-items: center; }
-.session-management input:not([type=checkbox]), .session-management select { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 8px; min-width: 0; }
-.cleanup-days input { width: 110px; }
-.management-filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.management-filters input { flex: 1 1 200px; }
-.managed-conversations { list-style: none; padding: 0; }
-.managed-conversations li { padding: 12px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.managed-conversations li > div { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
-.managed-conversations strong { font-size: 14px; font-weight: 500; }
-.managed-conversations small { display: block; margin: 2px 0; }
-.session-management nav { justify-content: space-between; margin-top: 16px; font-size: 13px; }
+.session-management .schedule-page { container-type: inline-size; font-size: 12px; overflow-wrap: anywhere; }
+.session-management [data-slot=button] { font-size: 11px; }
+.session-management .chat-pane-header > div:first-of-type { flex-basis: 160px; }
+.session-management .chat-pane-header > button:last-child { padding-inline: 12px; }
+.session-management .schedule-page p { font-size: 11px; color: var(--muted); line-height: 1.9; margin-block: 10px; }
+.session-management .schedule-page p:empty, .management-actions:empty { display: none; }
+.session-management .schedule-page [role=alert] { color: var(--warning); }
+.management-tools, .management-filters, .management-actions, .management-row-actions, .cleanup-days, .session-management nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.management-tools { margin: 26px 0 32px; align-items: flex-start; }
+.management-tools details { flex: 1 1 360px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; min-width: 0; }
+.management-tools summary { cursor: pointer; display: flex; gap: 10px; padding: 0 12px; min-height: 34px; align-items: center; font-size: 11px; }
+.management-tools summary span { font-size: 10px; color: var(--muted); margin-left: auto; }
+.management-tools summary svg { flex: none; }
+.management-tools summary svg:first-child { color: var(--accent-ink); }
+.management-tools details[open] summary svg:last-child { transform: rotate(180deg); }
+.session-management form { padding: 18px; border-top: 1px solid var(--rule); }
+.session-management label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 14px; }
+.session-management label :is(input:not([type=checkbox]),select) { display: block; margin-top: 8px; width: 100%; }
+.session-management :is(input:not([type=checkbox]),select) { font: 12px/1.8 var(--font); height: 40px; min-width: 0; max-width: 100%; background: var(--ground); color: var(--text); padding: 8px 12px; border: 1px solid var(--rule); border-radius: 7px; }
+.session-management :is(input,summary,select):focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.session-management input[type=checkbox] { accent-color: var(--accent); cursor: pointer; }
+.cleanup-days > * { flex: 1 1 120px; }
+.management-filters { margin: 14px 0; }
+.management-search { flex: 1 1 240px; position: relative; }
+.management-search svg { position: absolute; left: 13px; top: 13px; color: var(--subtle); }
+.management-search input:not([type=checkbox]) { width: 100%; padding-left: 37px; }
+.management-filters select { flex: 1 1 145px; }
+.management-actions { margin-bottom: 12px; color: var(--muted); font-size: 11px; }
+.managed-conversations { padding: 0; list-style: none; border-top: 1px solid var(--rule); }
+.managed-conversations li { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 15px 4px; border-bottom: 1px solid var(--rule); }
+.managed-conversations li:has(:checked) { background: var(--row); }
+.managed-conversations li > div:first-of-type { flex: 1 1 190px; min-width: 0; }
+.managed-conversations strong { font-size: 12px; font-weight: 500; line-height: 1.7; }
+.managed-conversations small { display: block; margin-top: 5px; font-size: 10px; color: var(--subtle); }
+.management-row-actions { margin-left: auto; gap: 6px; }
+.session-management nav { justify-content: space-between; margin-top: 18px; color: var(--muted); font-size: 11px; }
 .cleanup-summary { display: block; margin: 8px 0 12px; color: var(--muted); font-size: 12px; text-align: left; }
-.cleanup-summary:hover { color: var(--text); text-decoration: underline; }
-.session-management summary { cursor: pointer; font-weight: 500; padding: 12px 0; }
-.session-management details { border-block: 1px solid var(--border); margin-bottom: 8px; }
-.session-management details form { border: 0; margin: 0; }
-.session-management .cleanup-days { flex-wrap: wrap; }
-.session-management :is(p,li) { overflow-wrap: anywhere; }
-.session-management :is(input,select) { max-width: 100%; }
+.cleanup-summary:hover, .sidebar-actions button[aria-pressed=true] { color: var(--accent-ink); }
+@container (max-width: 480px) {
+  .management-tools summary { flex-wrap: wrap; padding-block: 10px; }
+  .management-tools summary span { order: 3; width: 100%; }
+  .management-tools summary svg:last-child { margin-left: auto; }
+  .management-row-actions { width: 100%; padding-left: 25px; }
+}

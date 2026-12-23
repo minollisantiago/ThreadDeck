@@ -33,7 +33,7 @@ import { SelectedSession, SessionNavigation, WorkspaceControls } from './chat/na
 import { ChatWorkspace } from './chat/workspace'
 import { WorkspaceRail } from './chat/workspace-rail'
 import { ScheduleSidebar } from './schedules/sidebar'
-import { WorkspaceSectionsContext, WorkspaceTabs } from './chat/sections'
+import { ManagementHost, WorkspaceSectionsContext, WorkspaceTabs } from './chat/sections'
 import { ProposalSidebar } from './proposals/sidebar'
 import { isGrouping, projectOrder, sessionOrder, stateGroups, visibleProjects, workingCount, type Filter, type Grouping } from './lib/view'
 import { allThreadWindow } from './lib/thread-window'
@@ -91,7 +91,10 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const openFinder = () => workspace ? workspace.find() : setHistoryOpen(true)
   const [query, setQuery] = useState('')
   const [historyOpen, setHistoryOpen] = useState(false)
-  const [managementOpen, setManagementOpen] = useState(false)
+  const [standaloneManager, setStandaloneManager] = useState(false)
+  const managementHost = useContext(ManagementHost)
+  const managementOpen = sections ? sections.section === 'management' : standaloneManager
+  const setManagementOpen = (show: boolean) => sections ? sections.setSection(show ? 'management' : 'threads') : setStandaloneManager(show)
   const openSession = useContext(SessionNavigation)
   const [filter, setFilter] = useState<Filter>('active')
   const [grouping, setGrouping] = useState<Grouping>(() => saved('threaddeck:grouping', 'project', isGrouping))
@@ -182,6 +185,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const catchUpAction = workspace?.catchUp && <TooltipHint label={reviewLabel}><Button variant="outline" size="icon" className="catch-up-trigger" data-active={workspace.catchUp.active} aria-label={reviewLabel} aria-pressed={workspace.catchUp.active} onClick={workspace.catchUp.open}><Newspaper aria-hidden="true" />{workspace.catchUp.unseenCount > 0 && <span className="catch-up-badge" aria-hidden="true">{workspace.catchUp.unseenCount > 99 ? '99+' : workspace.catchUp.unseenCount}</span>}</Button></TooltipHint>
   const rail = workspace?.railHost && createPortal(<WorkspaceRail navigation={sections} sidebarOpen={Boolean(workspace.sidebarOpen)} toggleSidebar={workspace.toggleSidebar} review={catchUpAction} controls={interfaceControls} profile={profile} />, workspace.railHost)
   const searchAction = <TooltipHint label={<>Advanced search — {workspace ? 'fuzzy session finder' : 'search chat logs'} {workspace && <><KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>K</Kbd></KbdGroup> / </>}<Kbd>Double Space</Kbd></>}><Button variant="outline" size="icon" className="advanced-search" aria-label="Advanced search" aria-haspopup="dialog" onClick={openFinder}><SearchCode aria-hidden="true" /></Button></TooltipHint>
+  const management = managementOpen && <SessionManagement shared={snapshot?.retentionAvailable ? shared : undefined} projects={projects} hidden={cleanup.hidden} settings={cleanup.settings} setSettings={cleanup.setSettings} restore={cleanup.restore} open={openSession ?? undefined} error={cleanup.error || (snapshot?.cleanupAvailable === false ? 'Automatic hiding is paused: pending-work checks are unavailable. Update the local Kimaki bridge to enable them.' : '')} close={() => setManagementOpen(false)} />
   return <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{rail}{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
     <header className="page-header">
       <div className="identity">{!workspace && <div className="brand-icon"><BrandLogo aria-hidden="true" /></div>}<h1>{workspace ? sections?.section === 'schedules' ? 'Schedules' : sections?.section === 'proposals' ? 'Proposals' : 'Threads' : 'ThreadDeck'}</h1></div>
@@ -194,18 +198,19 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
         { kind: 'attention', count: attention, label: 'need attention', shortLabel: 'attention' },
         { kind: 'projects', count: activeProjects, label: 'active projects', shortLabel: 'active' },
       ].map(({ kind, count, label, shortLabel }) => <span key={kind} className={`overview-pill overview-pill-${kind}`} data-count-state={!verified ? 'unknown' : count > 0 ? 'positive' : 'zero'}><strong>{verified ? count : '—'}</strong><span className="overview-label-full">{label}</span><span className="overview-label-short">{shortLabel}</span></span>)}</div>
-      {workspace && <div className="sidebar-actions">
-        {searchAction}
+      <div className="sidebar-actions">
+        <TooltipHint label="Manage conversations and automatic cleanup"><Button variant="outline" size="icon" aria-label="Manage conversations and automatic cleanup" aria-pressed={managementOpen} onClick={() => setManagementOpen(!managementOpen)}><Archive aria-hidden="true" /></Button></TooltipHint>
+        {workspace && <>{searchAction}
         {workspace.create && <TooltipHint label={<>Start a new thread / OpenCode session <KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>N</Kbd></KbdGroup> / <KbdGroup><Kbd>⌘</Kbd><Kbd>N</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-create-thread" aria-label="New thread / OpenCode session" aria-keyshortcuts="Control+N Meta+N" onClick={() => workspace.create?.()}><Plus aria-hidden="true" /></Button></TooltipHint>}
         {workspace.discover && <TooltipHint label={<>New channel / discover projects <KbdGroup><Kbd>Ctrl / ⌘</Kbd>+<Kbd>J</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-discover-project" aria-label="New channel / discover projects" aria-keyshortcuts="Control+J Meta+J" onClick={workspace.discover}><FolderPlus aria-hidden="true" /></Button></TooltipHint>}
-      </div>}
+        </>}
+      </div>
     </div>
 
     <main>
       <div className="toolbar">
         <SidebarSearch inputRef={search} query={query} setQuery={setQuery} placeholder="Search projects or sessions…" label="Search projects or sessions" hint="Filter projects or sessions" />
         {!workspace && searchAction}
-        <TooltipHint label="Manage conversations and automatic cleanup"><Button variant="ghost" size="icon" aria-label="Manage conversations and automatic cleanup" aria-haspopup="dialog" onClick={() => setManagementOpen(true)}><Archive aria-hidden="true" /></Button></TooltipHint>
         <div className="filter-toolbar">
         <FilterTabs filter={filter} setFilter={setFilter} />
         </div>
@@ -224,7 +229,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
     </main></>}
     {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
-  </div>{managementOpen && <SessionManagement shared={snapshot?.retentionAvailable ? shared : undefined} projects={projects} hidden={cleanup.hidden} settings={cleanup.settings} setSettings={cleanup.setSettings} restore={cleanup.restore} open={openSession ?? undefined} error={cleanup.error || (snapshot?.cleanupAvailable === false ? 'Automatic hiding is paused: pending-work checks are unavailable. Update the local Kimaki bridge to enable them.' : '')} close={() => setManagementOpen(false)} />}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
+  </div>{managementHost ? createPortal(management, managementHost) : !sections && management}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }
 
 function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Snapshot | null; sessionId: string; transportError: boolean }) {

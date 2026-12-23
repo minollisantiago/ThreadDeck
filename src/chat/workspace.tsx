@@ -24,6 +24,7 @@ import { ProposalPane } from '../proposals/pane'
 import { useCatchUp } from './use-catch-up'
 import { CatchUpPane } from './catch-up'
 import { SidebarToggle } from './sidebar-toggle'
+import { ManagementHost } from './sections'
 import { PluginsProvider } from '../plugins/context'
 import { PluginManager, PluginWorkspace, requestedPluginSection } from '../plugins/views'
 import { ReviewSummaryCache } from './review-summary'
@@ -80,6 +81,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const [section, setSection] = useState<WorkspaceSection>(() => !detached && requestedPluginSection(window.location.search) || 'threads')
   const [railHost, setRailHost] = useState<HTMLDivElement | null>(null)
   const [pluginSidebarHost, setPluginSidebarHost] = useState<HTMLDivElement | null>(null)
+  const [managementHost, setManagementHost] = useState<HTMLDivElement | null>(null)
   const calendarSection = section === 'plugin:calendar'
   const schedules = useSchedules({ section, setSection })
   const proposals = useProposals(section === 'proposals')
@@ -250,15 +252,20 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const selectTask = useCallback((id: number) => { schedules.select(id); setDrawer(false) }, [schedules.select])
   const selectProposal = useCallback((id: string) => { proposals.select(id); setDrawer(false) }, [proposals.select])
   const sessionStatusVerified = useSnapshotVerified(snapshot, transportError)
-  const navigateSection = (value: WorkspaceSection) => { setSection(value); if (value === 'plugins') { setDrawer(false); setSidebar(false) } else if (narrow) setDrawer(true); else setSidebar(true) }
-  return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={documentSection ? null : active?.id || null}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
+  const navigateSection = (value: WorkspaceSection) => {
+    setSection(value)
+    if (value === 'management' || section === 'management' && value === 'threads') { setDrawer(false); return }
+    if (value === 'plugins') { setDrawer(false); setSidebar(false) } else if (narrow) setDrawer(true); else setSidebar(true)
+  }
+  const selectedId = documentSection && section !== 'management' ? null : active?.id || null
+  return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={selectedId}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
     <DesktopTitlebar hideAppPreview />
-    <div className={`chat-workspace rounded-workspace ${detached ? 'detached-workspace' : ''} ${!hasPane ? 'manager-only' : ''}`} style={{ height: window.threaddeckDesktop ? 'calc(100dvh - 38px)' : '100dvh', '--chat-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
+    <div ref={setManagementHost} className={`chat-workspace rounded-workspace ${detached ? 'detached-workspace' : ''} ${!hasPane ? 'manager-only' : ''}`} style={{ height: window.threaddeckDesktop ? 'calc(100dvh - 38px)' : '100dvh', '--chat-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
     <style>{mobileManagerStyle}</style>
     {!detached && <div className="workspace-rail-host" ref={setRailHost} />}
     {!detached && hasPane && narrow && <button className="chat-drawer-backdrop" data-open={drawer} aria-hidden={!drawer} tabIndex={drawer ? 0 : -1} aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
     {!detached && <div className={`chat-sidebar-slot ${hasPane && narrow ? 'mobile' : ''}`} data-open={sidebarOpen}>
-      <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}><div style={{ display: calendarSection ? 'none' : 'contents' }}>{children}</div>{calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}</aside>
+      <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}><div style={{ display: calendarSection ? 'none' : 'contents' }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></div>{calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}</aside>
     </div>}
     {!detached && hasPane && !narrow && sidebar && <div className="chat-resizer" role="separator" tabIndex={0} aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={sidebarMinWidth} aria-valuemax={maxWidth} aria-valuenow={sidebarWidth} onPointerDown={event => {
       const element = event.currentTarget; element.setPointerCapture(event.pointerId)

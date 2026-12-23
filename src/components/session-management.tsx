@@ -1,5 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Archive, ArrowLeft } from 'lucide-react'
+import { SidebarToggle } from '../chat/sidebar-toggle'
+import { WorkspaceControls } from '../chat/navigation'
 import type { Project, Session } from '../../shared/model'
 import { cleanupSettingsSchema, type CleanupSettings } from '../lib/session-cleanup'
 import { Button } from './ui/button'
@@ -12,27 +14,33 @@ export function SessionManagement({ projects, hidden, settings, setSettings, res
   projects: Project[]; hidden: ReadonlySet<string>; settings: CleanupSettings; setSettings: (value: CleanupSettings) => void
   restore: (session: Session) => void; open?: (session: Session) => void; close: () => void; error: string
 }) {
-  const dialog = useRef<HTMLDialogElement>(null), search = useRef<HTMLInputElement>(null)
+  const workspace = useContext(WorkspaceControls), search = useRef<HTMLInputElement>(null)
   const id = useId()
   const [query, setQuery] = useState(''), [projectId, setProjectId] = useState(''), [visibility, setVisibility] = useState('hidden'), [page, setPage] = useState(0)
   const [enabled, setEnabled] = useState(settings.enabled), [days, setDays] = useState(String(settings.days)), [invalid, setInvalid] = useState(false), [message, setMessage] = useState('')
   useLayoutEffect(() => {
-    const panel = dialog.current, previous = document.activeElement
-    panel?.showModal(); search.current?.focus({ preventScroll: true })
-    return () => { panel?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true }) }
-  }, [])
-  const matches = projects.filter(project => !projectId || project.id === projectId).flatMap(project => project.sessions.map(session => ({ project, session })))
-    .filter(({ project, session }) => (visibility === 'all' || hidden.has(session.id)) && `${project.name} ${session.title}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
-    .sort((a, b) => (b.session.activityAt ?? b.session.updatedAt) - (a.session.activityAt ?? a.session.updatedAt) || a.session.id.localeCompare(b.session.id))
+    search.current?.focus({ preventScroll: true })
+  }, [Boolean(shared?.view)])
+  const legacy = !shared
+  const matches = useMemo(() => {
+    if (!legacy) return []
+    const needle = query.trim().toLocaleLowerCase()
+    return projects.filter(project => !projectId || project.id === projectId).flatMap(project => project.sessions.map(session => ({ project, session })))
+      .filter(({ project, session }) => (visibility === 'all' || hidden.has(session.id)) && (!needle || `${project.name} ${session.title}`.toLocaleLowerCase().includes(needle)))
+      .sort((a, b) => (b.session.activityAt ?? b.session.updatedAt) - (a.session.activityAt ?? a.session.updatedAt) || a.session.id.localeCompare(b.session.id))
+  }, [legacy, projects, projectId, visibility, hidden, query])
   const currentPage = Math.min(page, Math.max(0, Math.ceil(matches.length / 50) - 1))
-  return createPortal(<dialog ref={dialog} className="session-management" aria-labelledby={`${id}-title`} onCancel={event => { event.preventDefault(); close() }} onKeyDown={event => {
-    if (event.key !== 'Tab') return
-    const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href]')]
-    const first = controls[0], last = controls.at(-1)
-    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+  return <main className="chat-pane schedule-pane session-management" aria-labelledby={`${id}-title`} onKeyDown={event => {
+    if (event.key === 'Escape' && !event.defaultPrevented) close()
   }}>
-    <header><h2 id={`${id}-title`}>Manage conversations</h2><Button variant="ghost" onClick={close}>Close</Button></header>
+    <header className="chat-pane-header">
+      {!workspace?.sidebarOpen && workspace?.toggleSidebar && <SidebarToggle open={false} toggle={workspace.toggleSidebar} />}
+      <div><span className="chat-channel-name"><span className="channel-hash">#</span>Threads</span><strong>Conversation manager</strong></div>
+      <Button variant="outline" onClick={close}><ArrowLeft size={13} />Back to threads</Button>
+    </header>
+    <div className="chat-transcript schedule-document"><div className="schedule-page">
+    <div className="schedule-kicker"><Archive size={14} />THREADS <span>{projects.length} {projects.length === 1 ? 'project' : 'projects'}</span></div>
+    <h2 id={`${id}-title`}>Manage conversations</h2>
     {shared ? shared.view ? <RetentionPanel projects={projects} view={shared.view} update={shared.update} search={search} open={open} close={close} error={error} /> : <p role="status">{error || 'Loading retention settings…'}</p> : <><form onSubmit={event => {
       event.preventDefault()
       const parsed = cleanupSettingsSchema.safeParse({ enabled, days: days.trim() ? Number(days) : NaN })
@@ -64,5 +72,6 @@ export function SessionManagement({ projects, hidden, settings, setSettings, res
     {!matches.length && <p>No matching conversations. Try All conversations or another search.</p>}
     {matches.length > 50 && <nav aria-label="Conversation pages"><Button variant="outline" disabled={!currentPage} onClick={() => setPage(currentPage - 1)}>Previous</Button><span>Page {currentPage + 1} of {Math.ceil(matches.length / 50)}</span><Button variant="outline" disabled={(currentPage + 1) * 50 >= matches.length} onClick={() => setPage(currentPage + 1)}>Next</Button></nav>}
     </>}
-  </dialog>, document.body)
+    </div></div>
+  </main>
 }

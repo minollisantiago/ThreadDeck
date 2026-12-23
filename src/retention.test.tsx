@@ -3,8 +3,30 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Dashboard } from './App'
 import { defaultPolicy } from '../shared/retention'
+import { RetentionPanel } from './components/retention-panel'
+import type { Session } from '../shared/model'
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
+it('pages a large selection without revisiting offscreen titles or losing protected exclusions', () => {
+  let reads = 0
+  const sessions = Array.from({length: 5000}, (_, i): Session => ({
+    id: `s${i}`, projectId: 'p', threadId: `t${i}`, guildId: null, agentCount: 0, status: 'idle',
+    updatedAt: i, activityAt: i,
+    get title() { if (i > 100) reads++; return `Conversation ${i}` },
+  }))
+  const { container } = render(<RetentionPanel projects={[{id:'p',name:'Project',directory:'/p',sessions}]}
+    view={{policy:defaultPolicy, revision:0, notice:'', hidden:[], kept:[], protected:['s51'], due:[]}}
+    update={vi.fn()} close={vi.fn()} search={{current:null}} error="" />)
+  fireEvent.change(screen.getByLabelText('Project'), {target:{value:'p'}})
+  fireEvent.click(screen.getByText('Select all eligible matches'))
+  expect(screen.getByText('4999 selected')).toBeTruthy()
+  reads = 0
+  fireEvent.click(screen.getByText('Next'))
+  expect(container.querySelectorAll('li')).toHaveLength(50)
+  expect(screen.getByLabelText('Select Conversation 50')).toHaveProperty('checked', true)
+  expect(screen.getByLabelText('Select Conversation 51')).toHaveProperty('checked', false)
+  expect(reads).toBe(0)
+})
 it('submits only the reviewed token after explicit confirmation, never a service-wide delete', async () => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }

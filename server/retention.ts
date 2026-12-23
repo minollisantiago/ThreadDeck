@@ -251,7 +251,8 @@ export class Retention {
       case 'sync': case 'policy': case 'hide': case 'restore': case 'keep': case 'release': {
         const view = this.update(command)
         if (command.action === 'sync' && !command.detached && view.policy.projectId && !this.busy && now >= this.nextRun) {
-          const root = rows(this.monitor.read()).find(r => r.projectId === view.policy.projectId && view.due.includes(r.id))
+          const due = new Set(view.due)
+          const root = rows(this.monitor.read()).find(r => r.projectId === view.policy.projectId && due.has(r.id))
           if (root) void this.automatic(root)
         }
         return view
