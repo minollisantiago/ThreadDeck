@@ -64,10 +64,13 @@ history sanitization, stale/failure transitions, source toolbar geometry, recent
 selection without connection, the 390px viewport and synthetic non-launch safety.
 Windows compilation includes the real NativeView/Wry integration.
 
-Live Windows dev-server/HMR/DevTools interaction, mixed-DPI resizing, native
-browser focus/screen-reader handoff and visual comparison remain manual acceptance.
-No automated test opens a user's app or starts an agent/server. Browser embedding
-is Windows-only in this pass; Rune's pinned native-view API has no Linux backend.
+From WSL with the Windows build and installed `libunwind.dll`, run
+`node prototypes/rune/scripts/verify-app-preview.mjs`. It opens the real companion
+with isolated history and a disposable loopback Vite server. The check tracks
+document identity across HMR and resizing, exercises keyboard focus, history,
+server restart and explicit recovery, detached DevTools and navigation guards,
+then closes the parent pipe and removes the fixture.
 
-The installed scoped preview excludes the paused Vim/research and concurrent
-Moonlight changes; those working-tree edits are left untouched.
+Mixed-DPI resizing, screen-reader handoff, visual comparison and switching between
+chat and preview during real coding sessions remain manual acceptance. Browser
+embedding is Windows-only; Rune's pinned native-view API has no Linux backend.
