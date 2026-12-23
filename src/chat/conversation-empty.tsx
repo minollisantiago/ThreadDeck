@@ -58,6 +58,6 @@ export function ConversationEmpty({ projectName, disabled, hasDraft, choose }: {
       <span className="chat-empty-label">Suggested prompts</span>
       {suggestions.map(text => <button key={text} type="button" disabled={disabled || hasDraft} onClick={() => choose(text)}>{text}</button>)}
     </div>
-    {hasDraft && <span className="chat-empty-draft-hint">Clear your draft to use a suggestion.</span>}
+    <span className="chat-empty-draft-hint" style={{ visibility: hasDraft ? 'visible' : 'hidden' }}>Clear your draft to use a suggestion.</span>
   </LoomFrame>
 }
