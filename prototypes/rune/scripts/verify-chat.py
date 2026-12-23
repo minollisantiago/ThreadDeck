@@ -1058,7 +1058,19 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                         assert anchor['key'] in rects, (anchor['key'], rects)
                         restored = rects[anchor['key']]
                         assert abs(restored[1] - anchor['rect'][1]) < 1, (anchor['rect'], restored)
-                print('PASS: new replies and streaming edits follow near the tail and preserve measured rows while reading.')
+                for delivery in ('send', 'queue'):
+                    reset('history-stream')
+                    events = [tap(.6, 'thread-0'), {'t': 1.2, 'type': 'wheel', 'key': 'live-scroll-1', 'dy': 1200},
+                              tap(1.8, f'composer-{A}'), typing(2, 'Follow up')]
+                    if delivery == 'queue':
+                        events.append(tap(2.3, 'toggle-composer'))
+                    events.append({'t': 2.8, 'type': 'key', 'name': 'Enter', 'cmd': True, 'ctrl': True, 'shift': delivery == 'queue'})
+                    after, _ = capture(f'stream-{delivery}', events, 4.8)
+                    assert [value['delivery'] for value in state['submits']] == [delivery]
+                    _, offset, end = next(n['scroll'] for n in after if n.get('key') == 'live-scroll-1' and 'scroll' in n)
+                    assert abs(end - offset) < 1, (delivery, offset, end)
+                    assert not any(n.get('key') == 'jump-latest' for n in after)
+                print('PASS: send and queue resume following live replies; reading above the tail preserves measured rows.')
                 return
             if '--conversation-recovery' in sys.argv:
                 for size, thread in [('1440x940', 'thread-0'), ('430x760', 'thread-1')]:

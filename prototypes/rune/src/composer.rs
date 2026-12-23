@@ -173,7 +173,7 @@ impl Composer {
     }
 }
 
-pub fn send(s: &mut State, delivery: &str) {
+pub fn send(s: &mut State, tx: &mut Tx, delivery: &str) {
     if s.demo || s.replay_mode { return; }
     if !s.controls.supports("prompt") { s.composer.error = Some("The local client bridge is unavailable. Reconnect before sending.".into()); return; }
     if delivery == "queue" && !s.controls.supports("queue") { s.composer.error = Some("This bridge does not support queued prompts.".into()); return; }
@@ -231,6 +231,7 @@ pub fn send(s: &mut State, delivery: &str) {
     s.composer.error = None;
     s.composer.busy = true;
     let id = item.id.clone(); s.composer.outgoing.push(item);
+    crate::compose_ui::jump_latest(s, tx);
     s.composer.worker.request((s.port, id, body), |(port, id, body)| {
         (id, client::post(port, "/api/chat/submit", &body))
     });

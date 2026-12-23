@@ -36,9 +36,7 @@ pub fn latest(s:&State)->El {
             .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
             .on_hover_change(|s:&mut State,inside,_|s.shell.latest_hovered=inside)
             .on_focus_change(|s:&mut State,inside,_|s.shell.latest_focused=inside)
-            .child(symbol("ArrowDown",16.0,t.ink)).on_press(|s:&mut State,tx:&mut Tx|{
-                tx.scroll_to_bottom(s.viewport_key());s.navigation.target=None;s.navigation.active=false;s.away=false;s.changed_while_away=false;
-            }))
+            .child(symbol("ArrowDown",16.0,t.ink)).on_press(crate::compose_ui::jump_latest))
 }
 pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
     let t=s.preferences.theme();
@@ -51,7 +49,7 @@ pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
     }
     foot=foot.child(el().grow(1.0));
     if interrupt {foot=foot.child(el().key("send-now").role("button").label("Send now / interrupt").focusable(true).disabled(disabled).focus_ring(2.0,3.0,t.accent)
-        .child(text("Send now / interrupt").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.ink)).on_press(|s:&mut State|crate::composer::send(s,"send")));}
+        .child(text("Send now / interrupt").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.ink)).on_press(|s:&mut State,tx:&mut Tx|crate::composer::send(s,tx,"send")));}
     if !feedback.is_empty(){foot=foot.child(text(feedback).key("composer-feedback").role("status").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).min_w(0.0).shrink().wrap());}
     foot
 }
