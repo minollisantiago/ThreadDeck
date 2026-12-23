@@ -16,6 +16,7 @@ mod chat_header;
 mod transcript;
 mod rich_text;
 mod rich_content;
+mod agent_choices;
 mod reading;
 mod unread;
 mod draft_store;
@@ -150,6 +151,7 @@ struct State {
     catch_up: catch_up::CatchUp,
     window_focused: bool,
     controls: session_controls::Controls,
+    choices: agent_choices::Choices,
     models: model_picker::Picker,
     commands: command_picker::Picker,
     pins: pins::Pins,
@@ -443,6 +445,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= startup_navigation::poll(s, tx);
     changed |= catch_up::poll(s, now, tx);
     changed |= session_controls::poll(s, now, tx);
+    changed |= s.choices.poll(&s.messages);
     changed |= model_picker::poll(s);
     changed |= command_picker::poll(s, now);
     changed |= project_browser::poll(s);
@@ -514,6 +517,7 @@ fn initial() -> State {
         draft_store: draft_store::Store::new(demo),
         catch_up, window_focused: true,
         controls: session_controls::Controls::new(),
+        choices: Default::default(),
         models: model_picker::Picker::new(),
         commands: command_picker::Picker::new(),
         pins: pins::Pins::new(demo),

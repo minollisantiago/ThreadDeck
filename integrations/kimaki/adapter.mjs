@@ -4,10 +4,10 @@ import { lstat, readFile, chmod } from 'node:fs/promises'
 import path from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
-import { ChatError, createClientBridge, invocation, modelControls, parseInvocation } from './threaddeck-core.js'
+import { ChatError, createClientBridge, createAgentActions, invocation, modelControls, parseInvocation } from './threaddeck-core.js'
 import { sessionDirectory, oc } from './bot.js'
 import { switchModel } from './commands/preference-commands.js'
-import { runInSession, abort } from './prompt.js'
+import { runInSession, abort, send } from './prompt.js'
 import { startSession } from './sessions.js'
 import { readCatalog } from './slash-commands.js'
 import { SKIPPED_COMMANDS } from './commands/thread-commands.js'
@@ -106,6 +106,14 @@ export function attachThreadDeckBridge(bot) {
   }
   const actor = () => ({ id: bot.discord.user.id, username: 'ThreadDeck local operator' })
   const bridge = createClientBridge({
+    action: createAgentActions({
+      async message(threadId, messageId) { await thread(threadId); return bot.discord.rest.get(`/channels/${threadId}/messages/${messageId}`) },
+      botId: () => bot.discord.user.id,
+      session: threadId => bot.store.getState().roots[threadId],
+      prompts: threadId => bot.store.getState().threads[threadId]?.agentUi || [],
+      dismiss(threadId, id, label) { bot.eventLoop.dispatch(threadId, { type: 'kimaki.agent-ui-dismiss', id, result: `clicked "${label}"` }) },
+      async send(threadId, text) { result(await send(bot, { threadId, prompt: text, ...(memberId && { user: [memberId] }) })) },
+    }),
     schedules: scheduleAdapter(bot),
     async profile(userId = memberId) {
       if (!userId) return { profile: null }

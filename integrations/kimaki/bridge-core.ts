@@ -6,10 +6,13 @@ import { ChatError, defaultModelSchema, submitSchema, publishedMessageSchema, th
 import { discordUserIdSchema, profileResponseSchema } from '../../shared/profile.ts'
 import { createScheduleOperations, type ScheduleAdapter } from './schedules-core.ts'
 import { schedulesCapability, scheduleNamesCapability } from '../../shared/schedules.ts'
+import { actionSchema, type ChatAction } from '../../shared/chat-actions.ts'
+export { createAgentActions } from './actions.ts'
 export { ChatError }
 export { invocation, modelControls, parseInvocation } from '../../shared/slash.ts'
 
 export interface BridgeAdapter {
+  action?(threadId: string, input: ChatAction): Promise<unknown>
   schedules?: ScheduleAdapter
   profile?(userId?: string): Promise<unknown>
   ready?(): boolean
@@ -172,12 +175,17 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
     try {
       let value: unknown
       switch (route) {
+        case 'action': {
+          const id = target(input.threadId)
+          if (!adapter.action) throw new ChatError('unsupported', 'Update the local Kimaki bridge to answer choices here')
+          value = await adapter.action(id, actionSchema.parse({ messageId: input.messageId, customId: input.customId })); break
+        }
         case 'profile': {
           if (!adapter.profile) throw new ChatError('unsupported', 'Update the local Kimaki bridge to load Discord profiles. Local preferences still work.')
           const userId = input.userId === undefined ? undefined : discordUserIdSchema.parse(input.userId)
           value = profileResponseSchema.parse(await adapter.profile(userId)); break
         }
-        case 'info': value = { protocol: 1, kimakiVersion: '1.4.0', actor: 'local-operator', ready: adapter.ready?.() ?? false, defaultModel, capabilities: ['history', 'changes', 'prompt', 'queue', 'create', 'files', 'catalog', 'abort', ...(schedules ? [schedulesCapability, scheduleNamesCapability] : []), ...(adapter.transcribe ? ['audio-prompt'] : []), ...(adapter.projectCatalog ? ['project-catalog', 'initial-invocation'] : []), ...(adapter.models ? ['model-controls'] : []), ...(adapter.initialModels ? ['initial-model'] : [])] }; break
+        case 'info': value = { protocol: 1, kimakiVersion: '1.4.0', actor: 'local-operator', ready: adapter.ready?.() ?? false, defaultModel, capabilities: ['history', 'changes', 'prompt', 'queue', 'create', 'files', 'catalog', 'abort', ...(adapter.action ? ['agent-buttons'] : []), ...(schedules ? [schedulesCapability, scheduleNamesCapability] : []), ...(adapter.transcribe ? ['audio-prompt'] : []), ...(adapter.projectCatalog ? ['project-catalog', 'initial-invocation'] : []), ...(adapter.models ? ['model-controls'] : []), ...(adapter.initialModels ? ['initial-model'] : [])] }; break
         case 'project-models': value = { models: await projectModels(threadIdSchema.parse(input.projectId)), current: defaultModel }; break
         case 'set-default-model': {
           const preference = defaultModelSchema.parse(input)

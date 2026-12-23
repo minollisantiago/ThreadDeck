@@ -14,6 +14,7 @@ pub enum Node {
     Container(Option<u32>, Vec<Node>), Group(Vec<Node>),
     Embed { title: String, href: Option<String>, children: Vec<Node> },
     Image { url: String, label: String, thumbnail: bool, ratio: Option<f32> },
+    Choice { label: String, custom_id: String, disabled: bool },
     Unavailable(String),
 }
 fn string(value: &Value, key: &str) -> String { value[key].as_str().unwrap_or("").to_owned() }
@@ -55,6 +56,10 @@ fn component(value: &Value, files: &[Attachment], depth: usize, budget: &mut usi
     if depth > 12 || *budget == 0 { return Node::Unavailable("Additional Discord content omitted (display limit)".into()); }
     *budget -= 1;
     match value["type"].as_u64() {
+        Some(2) if value["custom_id"].as_str().is_some_and(crate::agent_choices::valid_id) => Node::Choice {
+            label: value["label"].as_str().filter(|s| !s.trim().is_empty()).unwrap_or("Choose option").into(),
+            custom_id: string(value, "custom_id"), disabled: value.get("disabled").is_some_and(|v| v != false),
+        },
         Some(10) => Node::Text(string(value, "content")), Some(14) => Node::Rule,
         Some(1 | 9 | 17) => {
             let mut nodes = Vec::new();
@@ -145,7 +150,9 @@ impl Render<'_> {
             }
             Node::Group(children) => self.nodes(children, path).key(key),
             Node::Embed { title, href, children } => self.embed(&key, path, title, href.as_deref(), children),
-            Node::Unavailable(label) => row().key(key.clone()).w_full().gap(12.0).padding(10.0).center_y().border(1.0, t.rule).radius(8.0)
+            Node::Choice { label, custom_id, disabled } if crate::agent_choices::supported(s, self.message) =>
+                crate::agent_choices::button(s, &key, self.message, label, custom_id, *disabled),
+            Node::Unavailable(label) | Node::Choice { label, .. } => row().key(key.clone()).w_full().gap(12.0).padding(10.0).center_y().border(1.0, t.rule).radius(8.0)
                 .child(text(label.clone()).font(TextStyle::new(11.0, 400.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap())
                 .child(discord_action(s, &format!("{key}-discord"), "Respond in Discord")),
         }
@@ -157,6 +164,9 @@ impl Render<'_> {
 pub fn view(s: &State, message: &Message, index: usize) -> El {
     let mut render = Render { s, message, used: HashSet::new(), strip: crate::transcript::operator(message).is_some(), streaming: index + 1 == s.shown_messages().len() };
     let mut out = render.nodes(&message.rich.nodes, "body");
+    if let Some(error) = s.choices.error(&message.id) {
+        out = out.child(text(error).role("alert").font(TextStyle::new(12.0, 400.0)).color(s.preferences.theme().danger).w_full().wrap());
+    }
     if message.rich.nodes.is_empty() && !crate::transcript::body(message).is_empty() { out = out.child(rich_text::view(s, message, index)); }
     let mut attachments=col().w_full().my(18.0).gap(8.0);let mut count=0;
     for file in &message.attachments { if render.used.insert(file.id.clone()) { attachments=attachments.child(attachments::card(s,&message.id,file));count+=1; } }

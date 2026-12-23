@@ -180,6 +180,12 @@ render natively. Image previews use only Discord's cached external-image hosts,
 never original website images. Nested content has depth/count limits. Audio
 controls remain unported.
 
+With the `agent-buttons` bridge capability, Kimaki's `kimaki buttons` choices
+are native keyboard-accessible buttons. Each click submits the original message
+and action IDs, locks sibling options, and waits for acknowledgement and the
+published edit. Stale conversations cannot submit. Other Discord interactions
+and older bridges retain the Discord link.
+
 ### Chat parity: compact composer
 
 The composer uses the source's 930-point maximum width, 34-point gutters,

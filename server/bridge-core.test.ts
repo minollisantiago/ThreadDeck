@@ -36,6 +36,18 @@ it('keeps profiles optional for old adapters and validates chosen user IDs', asy
   await enabled.call('profile', { userId: 'bot' })
   expect(profile).toHaveBeenCalledTimes(2)
 })
+it('gates agent actions on adapter support, linked threads, and valid button identifiers', async () => {
+  const disabled = await setup()
+  const input = { threadId: id, messageId: mid, customId: 'action_button:0123456789abcdef:0' }
+  expect(await disabled.call('action', input)).toMatchObject({ data: { error: { code: 'unsupported' } } })
+  const action = vi.fn(async () => ({ submitted: true })), enabled = await setup({ action })
+  expect(await enabled.call('info')).toMatchObject({ data: { value: { capabilities: expect.arrayContaining(['agent-buttons']) } } })
+  expect(await enabled.call('action', input)).toMatchObject({ data: { value: { submitted: true } } })
+  expect(action).toHaveBeenCalledWith(id, { messageId: mid, customId: input.customId })
+  await enabled.call('action', { ...input, threadId: '100000000000000099' })
+  await enabled.call('action', { ...input, customId: 'perm:any:always' })
+  expect(action).toHaveBeenCalledTimes(1)
+})
 it('gates model discovery on adapter support and linked threads', async () => {
   const { call } = await setup()
   expect(await call('models', { threadId: id })).toMatchObject({ data: { ok: false, error: { code: 'unsupported' } } })

@@ -18,6 +18,7 @@ pub struct Reading {
 fn node_bytes(node: &Node) -> usize {
     std::mem::size_of::<Node>() + match node {
         Node::Text(value) | Node::Heading(value) | Node::File(value) | Node::Unavailable(value) => value.len(),
+        Node::Choice { label, custom_id, .. } => label.len() + custom_id.len(),
         Node::Container(_, children) | Node::Group(children) => children.iter().map(node_bytes).sum(),
         Node::Embed { title, href, children } => title.len() + href.as_ref().map_or(0, String::len) + children.iter().map(node_bytes).sum::<usize>(),
         Node::Image { url, label, .. } => url.len() + label.len(), Node::Rule => 0,

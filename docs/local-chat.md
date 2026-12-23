@@ -136,9 +136,19 @@ The FFmpeg package/binaries carry GPL licensing. Preserve their notices and
 review the applicable source/distribution obligations before redistributing an
 installer; this dependency is not covered by ThreadDeck's own licensing alone.
 
+## Agent choice buttons
+
+Choices created by `kimaki buttons` can be clicked directly in ThreadDeck when
+the active fork advertises `agent-buttons`. The bridge verifies the original bot
+message and pending prompt, dismisses that prompt in Kimaki's shared state, and
+uses Kimaki's normal send path with `User clicked: <label>`, just like Discord.
+Stale/expired choices are rejected; sibling buttons lock while sending. Uncertain
+delivery is never automatically retried. Prepare and deliberately activate the
+updated fork to enable this; preparation does not restart a running bot.
+
 ## Explicitly not complete yet
 
-- Answering Discord buttons, questions, permissions, upload-request modals and
+- Answering other Discord buttons, native question forms, permissions, upload-request modals and
   actor-scoped feedback inside ThreadDeck. These remain clearly marked **Respond
   in Discord**. No forged Discord interactions or direct harness replies are used.
 - Editing/removing the native queue, bot-administration slash commands, arbitrary
@@ -157,9 +167,9 @@ installer; this dependency is not covered by ThreadDeck's own licensing alone.
 The first version uses Kimaki's existing authenticated POST lock transport, with
 `client.info`, `client.snapshot`, `client.changes`, `client.submit`,
 `client.operation`, `client.catalog`, `client.file`, `client.threads`, and
-`client.abort`. This is a concrete local-fork contract, not the hypothetical REST
-route list in the original design proposal. `info.protocol` is 1; capabilities
-never advertise native interaction answers. Current prepared builds also expose
+`client.abort`, and `client.action` for agent choice buttons. This is a concrete local-fork contract, not the hypothetical REST
+route list in the original design proposal. `info.protocol` is 1; `agent-buttons`
+advertises only agent choice buttons, not general Discord interactions. Current prepared builds also expose
 `info.ready`, requiring a ready Discord client and connected OpenCode.
 
 ## Prepare without activation
