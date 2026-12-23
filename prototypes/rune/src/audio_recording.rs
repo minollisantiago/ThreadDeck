@@ -198,7 +198,7 @@ pub fn view(s:&State)->rune::El{
         return out;
     }
     if current&&(r.retained.is_some()||r.preview_recording.is_some()){
-        out=out.child(player(s,RECORDING,r.live.time,&r.live.peaks,el(),preview));
+        out=out.child(player(s,RECORDING,"recording",r.live.time,&r.live.peaks,el(),preview));
         let mut status=row().w_full().gap(10.0).center_y().child(text(if r.uploading{"Attaching recording…"}else if r.retained.is_some(){"Recording not attached"}else{"Ready to send"}).role("status").font(font(10.0)).color(t.muted));
         if r.retained.is_some(){status=status.child(el().key("retry-recording").role("button").label("Retry recording attachment").focusable(true).min_h(30.0).focus_ring(2.0,3.0,t.ink).disabled(!can_retry(s)).child(text("Retry attachment").font(font(10.0)).color(t.ink)).on_press(retry))
             .child(button(s,"discard-recording".into(),"Discard local recording","Trash2",false,r.uploading,discard));}

@@ -119,7 +119,7 @@ fn audio_card(s:&State,message:&str,file:&Attachment)->El{
     if s.controls.supports("audio-prompt"){let id=message.to_owned();let attachment=file.clone();forward=action(s,format!("forward-audio-{}",file.id),"Use as prompt".into(),"CornerUpRight",!crate::composer::can_forward_audio(s,message,file),move|s,_|crate::composer::forward_audio(s,&id,&attachment)).size(24.0,28.0).min_w(24.0);}
     let key=crate::inline_audio::published_key(message,file);let id=message.to_owned();let attachment=file.clone();
     col().key(format!("attachment-card-{}",file.id)).role("group").label(format!("Audio: {}",file.filename)).w_full().max_w(430.0).gap(4.0)
-        .child(crate::inline_audio::player(s,&key,file.duration_secs.filter(|n|n.is_finite()&&*n>0.0).unwrap_or(0.0),&peaks,forward,move|s,_|crate::inline_audio::play_published(s,&id,&attachment)))
+        .child(crate::inline_audio::player(s,&key,&file.filename,file.duration_secs.filter(|n|n.is_finite()&&*n>0.0).unwrap_or(0.0),&peaks,forward,move|s,_|crate::inline_audio::play_published(s,&id,&attachment)))
         .on_hover_change(|s:&mut State,inside,_|s.shell.attachment_hovered=inside).on_focus_within_change(|s:&mut State,inside,_|s.shell.attachment_focused=inside)
         .child(row().w_full().child(el().grow(1.0)).child(download_action(s,message,file)))
 }

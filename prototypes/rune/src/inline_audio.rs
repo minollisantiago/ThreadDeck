@@ -1,18 +1,37 @@
 //! Native inline controls over an isolated, byte-only Windows media engine.
 use crate::{State, audio_bridge::{Command, Snapshot}, audio_playback::{Player, Event}, client::Attachment};
 use rune::{Anim, Drag, El, Latest, Orientation, Side, TextStyle, Tx, col, el, row, text};
-use std::time::{Duration, Instant};
+use std::{collections::VecDeque,time::{Duration, Instant}};
+
+#[derive(Clone,Copy)]
+struct Settings { volume:f64, last_volume:f64, speed:f64 }
+impl Default for Settings {
+    fn default()->Self{Self{volume:1.0,last_volume:1.0,speed:1.0}}
+}
 
 pub struct Audio {
     pub key: String, owner: Option<String>, player: Option<Player>,
     worker: Latest<(u64, Result<Vec<u8>, String>)>, revision: u64, mime: Option<&'static str>,
-    pub live: Snapshot, pub volume: f64, last_volume: f64, pub speed: f64, pub volume_open: bool, volume_key:String,
+    pub live: Snapshot, settings:VecDeque<(String,Settings)>, pub volume_open: bool, volume_key:String,
     waiting: bool, started: Option<Instant>,
 }
 impl Default for Audio {
-    fn default()->Self{Self{key:String::new(),owner:None,player:None,worker:Default::default(),revision:0,mime:None,live:Default::default(),volume:1.0,last_volume:1.0,speed:1.0,volume_open:false,volume_key:String::new(),waiting:false,started:None}}
+    fn default()->Self{Self{key:String::new(),owner:None,player:None,worker:Default::default(),revision:0,mime:None,live:Default::default(),settings:Default::default(),volume_open:false,volume_key:String::new(),waiting:false,started:None}}
 }
 impl Audio {
+    fn settings(&self,key:&str)->Settings {
+        self.settings.iter().find(|(id,_)|id==key).map(|(_,values)|*values).unwrap_or_default()
+    }
+    // A user can adjust an idle card without changing the currently playing one.
+    // Only keep settings for recently adjusted controls, never transcript data.
+    fn adjust(&mut self,key:&str,update:impl FnOnce(&mut Settings)->Command){
+        let mut values=self.settings(key);
+        let command=update(&mut values);
+        self.settings.retain(|(id,_)|id!=key);
+        self.settings.push_front((key.to_owned(),values));
+        self.settings.truncate(64);
+        if self.key==key {self.send(command);}
+    }
     pub fn stop(&mut self){self.revision+=1;self.player=None;self.key.clear();self.owner=None;self.live=Default::default();self.waiting=false;self.volume_open=false;self.started=None;}
     fn begin(&mut self,key:String,owner:Option<String>,mime:&'static str){self.stop();self.key=key;self.owner=owner;self.mime=Some(mime);self.live.state="loading".into();self.waiting=true;self.started=Some(Instant::now());}
     fn fail(&mut self,error:String){self.player=None;self.waiting=false;self.live.state="failed".into();self.live.error=Some(error);}
@@ -65,8 +84,9 @@ pub fn poll(s:&mut State,tx:&mut Tx)->bool{
             Event::Update(snapshot)=>{
                 if s.inline_audio.waiting&&snapshot.state=="ready"{
                     s.inline_audio.waiting=false;
-                    s.inline_audio.send(Command::Volume{value:s.inline_audio.volume});
-                    s.inline_audio.send(Command::Speed{value:s.inline_audio.speed});
+                    let settings=s.inline_audio.settings(&s.inline_audio.key);
+                    s.inline_audio.send(Command::Volume{value:settings.volume});
+                    s.inline_audio.send(Command::Speed{value:settings.speed});
                     s.inline_audio.send(Command::Play);
                 }
                 let failed=snapshot.state=="failed";
@@ -103,38 +123,52 @@ pub fn wave(s:&State,peaks:&[f32],progress:f64)->El{
 }
 pub fn clock(seconds:f64)->String{let n=if seconds.is_finite(){seconds.max(0.0).floor()as u64}else{0};format!("{}:{:02}",n/60,n%60)}
 fn seek(s:&mut State,key:&str,value:f64){if s.inline_audio.key==key&&s.inline_audio.live.duration>0.0{let seconds=value.clamp(0.0,s.inline_audio.live.duration);s.inline_audio.send(Command::Seek{seconds});s.inline_audio.live.time=seconds;}}
-fn volume(s:&mut State,value:f64){s.inline_audio.volume=value.clamp(0.0,1.0);if value>0.0{s.inline_audio.last_volume=value;}s.inline_audio.send(Command::Volume{value:s.inline_audio.volume});}
-pub fn player(s:&State,key:&str,initial_duration:f64,peaks:&[f32],forward:El,play:impl Fn(&mut State,&mut Tx)+'static)->El{
+fn volume(s:&mut State,value:f64){
+    if !s.inline_audio.volume_open || !value.is_finite(){return;}
+    let key=s.inline_audio.volume_key.clone();
+    s.inline_audio.adjust(&key,|settings|{
+        settings.volume=value.clamp(0.0,1.0);
+        if settings.volume>0.0{settings.last_volume=settings.volume;}
+        Command::Volume{value:settings.volume}
+    });
+}
+pub fn player(s:&State,key:&str,name:&str,initial_duration:f64,peaks:&[f32],forward:El,play:impl Fn(&mut State,&mut Tx)+'static)->El{
     let t=s.preferences.theme();let active=s.inline_audio.key==key;
-    let live=active.then_some(&s.inline_audio.live);let duration=live.map_or(initial_duration,|v|v.duration.max(initial_duration));
+    let settings=s.inline_audio.settings(key);
+    let live=active.then_some(&s.inline_audio.live);let duration=live.filter(|v|v.duration>0.0).map_or(initial_duration,|v|v.duration);
     let elapsed=live.map_or(0.0,|v|v.time);let busy=live.is_some_and(|v|v.state=="loading");let playing=live.is_some_and(|v|v.state=="playing");
-    let label=if busy{"Loading audio…"}else if playing{"Pause recording"}else if live.is_some_and(|v|v.state=="failed"){"Retry recording"}else{"Play recording"};
+    let label=if busy{"Loading audio…".to_owned()}else if playing{format!("Pause {name}")}else if live.is_some_and(|v|v.state=="failed"){format!("Retry {name}")}else{format!("Play {name}")};
     let mut controls=row().key(format!("{key}-controls")).w_full().min_h(44.0).pl(6.0).pr(10.0).py(6.0).gap(10.0).center_y().radius(24.0).fill(t.row)
-        .child(button(s,format!("{key}-play"),label,if playing{"Pause"}else{"Play"},true,busy||crate::audio_recording::capturing(s),play));
+        .child(button(s,format!("{key}-play"),&label,if playing{"Pause"}else{"Play"},true,busy||crate::audio_recording::capturing(s),play));
     let id=key.to_owned();let id2=id.clone();let id3=id.clone();let id4=id.clone();
-    let track=el().key(format!("{key}-seek")).role("slider").label("Seek recording").orientation(Orientation::Horizontal).focusable(true).disabled(!active||duration<=0.0)
+    let track=el().key(format!("{key}-seek")).role("slider").label(format!("Seek {name}")).orientation(Orientation::Horizontal).focusable(true).disabled(!active||s.inline_audio.player.is_none()||s.inline_audio.live.duration<=0.0)
         .range_value(elapsed,0.0,duration.max(1.0)).a11y_value(format!("{} of {}",clock(elapsed),clock(duration))).grow(1.0).min_w(40.0).h(24.0).focus_ring(2.0,4.0,t.ink)
         .child(wave(s,peaks,if duration>0.0{elapsed/duration}else{0.0}))
         .on_drag(move|s:&mut State,drag:&mut Drag,_:&mut Tx|{if drag.w>0.0{seek(s,&id,(drag.x/drag.w).clamp(0.0,1.0)as f64*duration);}})
-        .on_step(move|s:&mut State,step,_|seek(s,&id2,s.inline_audio.live.time+step as f64*5.0))
+        .on_step(move|s:&mut State,step,_|seek(s,&id2,s.inline_audio.live.time+step as f64*0.1))
         .on_step_limit(move|s:&mut State,end,_|seek(s,&id3,if end{duration}else{0.0}))
         .on_set_value(move|s:&mut State,value,_|seek(s,&id4,value));
-    controls=controls.child(track).child(text(clock((duration-elapsed).max(0.0))).font(font(11.0)).color(t.muted).min_w(30.0));
-    controls=controls.child(el().key(format!("{key}-speed")).role("button").label(format!("Playback speed: {}×",s.inline_audio.speed)).help("Playback speed · click to cycle").help_side(Side::Top).help_delay(0.35).focusable(true).min_w(34.0).px(4.0).py(2.0).radius(4.0)
-        .fill(crate::appearance::mix(t.muted,t.row,0.1)).hover_fill(t.hover).focus_ring(2.0,3.0,t.ink).child(text(format!("{}×",s.inline_audio.speed)).font(font(10.0)).color(t.muted))
-        .on_press(|s:&mut State|{let speeds=[1.0,1.5,1.75,2.0];let index=speeds.iter().position(|n|*n==s.inline_audio.speed).unwrap_or(0);s.inline_audio.speed=speeds[(index+1)%4];s.inline_audio.send(Command::Speed{value:s.inline_audio.speed});}));
+    controls=controls.child(track).child(text(if busy{"…".into()}else{clock((duration-elapsed).max(0.0))}).label(format!("Remaining time for {name}")).font(font(11.0)).color(t.muted).min_w(30.0));
+    let speed_key=key.to_owned();
+    controls=controls.child(el().key(format!("{key}-speed")).role("button").label(format!("Playback speed for {name}: {}×",settings.speed)).help("Playback speed · click to cycle").help_side(Side::Top).help_delay(0.35).focusable(true).min_w(34.0).px(4.0).py(2.0).radius(4.0)
+        .fill(crate::appearance::mix(t.muted,t.row,0.1)).hover_fill(t.hover).hover_group().focus_ring(2.0,3.0,t.ink).child(text(format!("{}×",settings.speed)).font(TextStyle::new(10.0,400.0).lh(13.0)).color(t.muted).group_color(t.text))
+        .on_press(move|s:&mut State|s.inline_audio.adjust(&speed_key,|prefs|{
+            let speeds=[1.0,1.5,1.75,2.0];let index=speeds.iter().position(|n|*n==prefs.speed).unwrap_or(0);
+            prefs.speed=speeds[(index+1)%speeds.len()];Command::Speed{value:prefs.speed}
+        })));
     let volume_key=key.to_owned();let group_key=key.to_owned();let open=s.inline_audio.volume_open&&s.inline_audio.volume_key==key;
     let mut volume_group=el().key(format!("{key}-volume-group")).on_focus_within_change(move|s:&mut State,inside,_|{if !inside&&s.inline_audio.volume_key==group_key{s.inline_audio.volume_open=false;}})
         .on_key(|s:&mut State,event,tx|{if event.key==rune::Key::Escape&&s.inline_audio.volume_open{s.inline_audio.volume_open=false;tx.focus(format!("{}-volume",s.inline_audio.volume_key),true);true}else{false}})
-        .child(button(s,format!("{key}-volume"),"Adjust volume",if s.inline_audio.volume==0.0{"VolumeX"}else{"Volume2"},false,false,move|s,tx|{s.inline_audio.volume_open=!(s.inline_audio.volume_open&&s.inline_audio.volume_key==volume_key);s.inline_audio.volume_key=volume_key.clone();if s.inline_audio.volume_open{tx.focus("inline-volume-slider",true);}}).expanded(open).controls("inline-volume-popover").size(24.0,28.0).min_w(24.0));
+        .child(button(s,format!("{key}-volume"),&format!("Adjust volume for {name}"),if settings.volume==0.0{"VolumeX"}else{"Volume2"},false,false,move|s,tx|{s.inline_audio.volume_open=!(s.inline_audio.volume_open&&s.inline_audio.volume_key==volume_key);s.inline_audio.volume_key=volume_key.clone();if s.inline_audio.volume_open{tx.focus("inline-volume-slider",true);}}).help("Volume").expanded(open).controls("inline-volume-popover").size(24.0,28.0).min_w(24.0));
     if open{
         volume_group=volume_group.child(col().key("inline-volume-popover").role("group").label("Volume controls").pin(Some(-7.0),None,None,Some(38.0)).w(38.0).padding(8.0).gap(6.0).items_center().radius(10.0).fill(t.surface)
-            .child(el().key("inline-volume-slider").role("slider").label("Volume").orientation(Orientation::Vertical).focusable(true).range_value(s.inline_audio.volume,0.0,1.0).a11y_value(format!("{}%",(s.inline_audio.volume*100.0).round())).size(16.0,72.0).radius(8.0).fill(t.rule).focus_ring(2.0,3.0,t.ink)
-                .child(el().pin(Some(0.0),None,Some(0.0),Some(0.0)).h(72.0*s.inline_audio.volume as f32).radius(8.0).fill(t.accent))
+            .child(el().key("inline-volume-slider").role("slider").label(format!("Volume for {name}")).orientation(Orientation::Vertical).focusable(true).range_value(settings.volume,0.0,1.0).a11y_value(format!("{}%",(settings.volume*100.0).round())).size(16.0,72.0).radius(8.0).fill(t.rule).focus_ring(2.0,3.0,t.ink)
+                .child(el().pin(Some(0.0),None,Some(0.0),Some(0.0)).h(72.0*settings.volume as f32).radius(8.0).fill(t.accent))
                 .on_drag(|s:&mut State,drag:&mut Drag,_:&mut Tx|{if drag.h>0.0{volume(s,1.0-(drag.y/drag.h)as f64);}})
-                .on_step(|s:&mut State,step,_|volume(s,s.inline_audio.volume+step as f64*0.05)).on_set_value(|s:&mut State,value,_|volume(s,value))
+                .on_step(|s:&mut State,step,_|volume(s,s.inline_audio.settings(&s.inline_audio.volume_key).volume+step as f64*0.05))
+                .on_step_limit(|s:&mut State,end,_|volume(s,if end{1.0}else{0.0})).on_set_value(|s:&mut State,value,_|volume(s,value))
                 .on_key(|s:&mut State,event,tx|{if event.key==rune::Key::Escape{s.inline_audio.volume_open=false;tx.focus(format!("{}-volume",s.inline_audio.volume_key),true);true}else{false}}))
-            .child(button(s,"inline-mute".into(),if s.inline_audio.volume==0.0{"Unmute"}else{"Mute"},if s.inline_audio.volume==0.0{"VolumeX"}else{"Volume2"},false,false,|s,_|{let next=if s.inline_audio.volume==0.0{s.inline_audio.last_volume}else{0.0};volume(s,next);} ).size(22.0,22.0).min_w(22.0)));
+            .child(button(s,"inline-mute".into(),&format!("{} {name}",if settings.volume==0.0{"Unmute"}else{"Mute"}),if settings.volume==0.0{"VolumeX"}else{"Volume2"},false,false,move|s,_|volume(s,if settings.volume==0.0{settings.last_volume}else{0.0})).size(22.0,22.0).min_w(22.0)));
     }
     controls=controls.child(volume_group).child(forward);
     let mut out=col().key(key.to_owned()).role("group").label("Audio playback").w_full().gap(4.0).child(controls);
@@ -146,13 +180,17 @@ pub fn player(s:&State,key:&str,initial_duration:f64,peaks:&[f32],forward:El,pla
     use super::*;
     #[test]fn mounted_players_do_not_fetch_or_start_audio(){
         let mut s=crate::initial();s.demo=true;
-        let mut rt=rune::Runtime::new(s,|s:&State,_|player(s,"fixture",12.0,&[],el(),|_,_|{}),(500.0,240.0),rune::Env::new(true,1.0));rt.frame(0.0);
+        let mut rt=rune::Runtime::new(s,|s:&State,_|player(s,"fixture","sample.wav",12.0,&[],el(),|_,_|{}),(500.0,240.0),rune::Env::new(true,1.0));rt.frame(0.0);
         assert!(rt.state.inline_audio.key.is_empty());assert!(rt.state.inline_audio.player.is_none());
         assert!(rt.find("fixture-play").is_some());assert!(rt.find("fixture-seek").is_some());
         let(x,y)=rt.find("fixture-speed").unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);
-        assert_eq!(rt.state.inline_audio.speed,1.5);assert!(rt.state.inline_audio.key.is_empty());
+        assert_eq!(rt.state.inline_audio.settings("fixture").speed,1.5);assert!(rt.state.inline_audio.key.is_empty());
+        assert_eq!(rt.state.inline_audio.settings("other").speed,1.0);
         let(x,y)=rt.find("fixture-volume").unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);
         assert!(rt.find("inline-volume-slider").is_some());
+        rt.key(rune::Key::Down.into());rt.frame(0.0);
+        assert_eq!(rt.state.inline_audio.settings("fixture").volume,0.95);
+        assert_eq!(rt.state.inline_audio.settings("other").volume,1.0);
         rt.key(rune::KeyEvent{key:rune::Key::Escape,mods:Default::default()});rt.frame(0.0);
         assert!(!rt.state.inline_audio.volume_open);
     }
