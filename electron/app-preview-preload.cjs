@@ -1,4 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
+ipcRenderer.on('window-state', (_event, { maximized, fullscreen }) => {
+  document.documentElement?.toggleAttribute('data-windowed', !maximized && !fullscreen)
+})
 contextBridge.exposeInMainWorld('appPreview', {
   state: () => ipcRenderer.invoke('app-preview-state'),
   action: (action, value) => {

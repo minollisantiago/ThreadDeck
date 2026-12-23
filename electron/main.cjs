@@ -48,6 +48,11 @@ const initialState = () => ({ stages: {
 const notifyStartup = () => { if (window && !window.isDestroyed()) window.webContents.send('startup-progress', startupState) }
 app.setName('ThreadDeck')
 app.setAppUserModelId(appId)
+app.on('browser-window-created', (_event, target) => {
+  const notify = () => target.webContents.send('window-state', { maximized: target.isMaximized(), fullscreen: target.isFullScreen() })
+  for (const event of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen', 'restore']) target.on(event, notify)
+  target.webContents.on('did-finish-load', notify)
+})
 app.on('before-quit', () => { quitting = true; attempt++; reviewAbort?.abort(); tray?.stop(); tray = null; void controller?.stop() })
 const lease = process.argv.find(arg => arg.startsWith('--supervisor-lease='))?.slice('--supervisor-lease='.length)
 if (lease) {
@@ -149,8 +154,6 @@ app.whenReady().then(async () => {
     target.webContents.on('will-redirect', navigate)
     target.webContents.on('will-attach-webview', event => event.preventDefault())
     installDownloadNotifications({ window: target, origin, Notification, shell, icon: appIcon(__dirname), preferences: () => tray?.preferences() })
-    const notify = () => target.webContents.send('window-maximized', target.isMaximized())
-    target.on('maximize', notify); target.on('unmaximize', notify); target.webContents.on('did-finish-load', notify)
   }
   windows = threadWindows({ BrowserWindow, origin, configure: configureWindow, options: () => ({
     minWidth: 430, minHeight: 400, frame: false, backgroundColor: colors[appearance], title: 'ThreadDeck — Thread', icon: appIcon(__dirname),

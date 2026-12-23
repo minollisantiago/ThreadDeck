@@ -1,4 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron')
+ipcRenderer.on('window-state', (_event, { maximized, fullscreen }) => {
+  document.documentElement?.toggleAttribute('data-windowed', !maximized && !fullscreen)
+})
 // Custom schemes do not reliably emit will-navigate. Cancel their default
 // navigation in the isolated preload and let the main process validate handoffs.
 function openLink(event) {
@@ -73,8 +76,8 @@ contextBridge.exposeInMainWorld('threaddeckDesktop', {
   },
   control: action => { if (['minimize', 'maximize', 'close'].includes(action)) ipcRenderer.send('window-control', action) },
   onMaximized: callback => {
-    const listener = (_event, maximized) => callback(maximized)
-    ipcRenderer.on('window-maximized', listener)
-    return () => ipcRenderer.removeListener('window-maximized', listener)
+    const listener = (_event, { maximized }) => callback(maximized)
+    ipcRenderer.on('window-state', listener)
+    return () => ipcRenderer.removeListener('window-state', listener)
   },
 })
