@@ -43,6 +43,40 @@ async function setup(history: PublishedMessage[] = [], recovered?: { id: string;
   }, publish: async (message: PublishedMessage) => { await act(async () => { publish!(message) }) } }
 }
 
+it('can save a default then override its effort for the first prompt without publishing controls', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  const model = { providerID: 'test', id: 'one' }, submissions: unknown[] = []
+  let preference: typeof model | null = null
+  vi.stubGlobal('fetch', vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.endsWith('/info')) return Response.json({ protocol: 1, kimakiVersion: 'test', actor: 'local-operator', capabilities: ['initial-model', 'project-catalog'], defaultModel: preference })
+    if (path.endsWith('/catalog')) return Response.json({ entries: [] })
+    if (path.endsWith(`/projects/${project.id}/models`)) return Response.json({ current: preference, models: [{ ...model, name: 'Model One', variants: ['high'] }] })
+    if (path.endsWith('/default-model')) {
+      preference = JSON.parse(String(options?.body)).defaultModel
+      return Response.json({ defaultModel: preference })
+    }
+    if (path.endsWith('/submit')) {
+      const input = JSON.parse(String(options?.body)); submissions.push(input)
+      return Response.json({ id: input.requestId, state: 'accepted', messageIds: [], updatedAt: 1 })
+    }
+    throw new Error(`Unexpected request: ${path}`)
+  }))
+  render(<ConversationPane target={{ project }} focusRequest={1} mobileSidebar={false} sidebarOpen={false} sidebar={vi.fn()} created={vi.fn()} markRead={vi.fn()} />)
+  const button = await screen.findByRole('button', { name: 'Change session model' })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Write a prompt' }), { target: { value: 'First prompt' } })
+  fireEvent.click(button)
+  fireEvent.click(await screen.findByRole('option', { name: /Model One/ }))
+  fireEvent.click(screen.getByLabelText('Default for all new threads'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save default' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Change session variant' }))
+  fireEvent.click(await screen.findByRole('option', { name: 'high' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Use once' }))
+  expect(preference).toEqual(model)
+  expect(submissions).toEqual([])
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(submissions).toMatchObject([{ projectId: project.id, text: 'First prompt', initialModel: { ...model, variant: 'high' } }]))
+})
+
 it('preserves a manual unread marker in the visible thread until explicitly reopened', async () => {
   vi.spyOn(document, 'hasFocus').mockReturnValue(true)
   const frames = new Map<number, FrameRequestCallback>()

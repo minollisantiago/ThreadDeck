@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { z } from 'zod'
-import { chatFileSchema } from '../../shared/chat'
+import { chatFileSchema, modelChoiceSchema } from '../../shared/chat'
 import { chatRequest, jsonRequest } from './api'
 
 export const draftFileSchema = chatFileSchema.extend({ available: z.boolean().optional(), size: z.number().int().nonnegative().optional() })
-const schema = z.object({ text: z.string(), anchor: z.number().int().nonnegative(), head: z.number().int().nonnegative(), revision: z.string(), files: z.array(draftFileSchema) })
+const schema = z.object({ text: z.string(), anchor: z.number().int().nonnegative(), head: z.number().int().nonnegative(), revision: z.string(), files: z.array(draftFileSchema), initialModel: modelChoiceSchema.nullable().optional() })
 export type Draft = z.infer<typeof schema>
 const cache = new Map<string, Draft>()
 const syncedOwners = new Set<string>()
@@ -28,7 +28,7 @@ export function useDraft(id: string) {
   function save(patch: Partial<Draft>, force = false) {
     const next = { ...current.current, ...patch }
     if (!force && Object.entries(patch).every(([field, value]) => current.current[field as keyof Draft] === value)) return
-    if (!force && next.text === current.current.text && next.files === current.current.files) {
+    if (!force && next.text === current.current.text && next.files === current.current.files && next.initialModel === current.current.initialModel) {
       // The DOM/editor owns the active selection. Keep it available to submit,
       // expansion and navigation without invalidating React or writing per key.
       current.current = next; cache.set(key, next); selectionDirty.current = true

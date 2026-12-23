@@ -46,6 +46,29 @@ it('gates model discovery on adapter support and linked threads', async () => {
   expect(await enabled.call('models', { threadId: '100000000000000099' })).toMatchObject({ data: { ok: false, error: { code: 'unlinked' } } })
   expect(models).toHaveBeenCalledTimes(1)
 })
+it('persists the starting model across projects and applies it before the first prompt only', async () => {
+  const choice = { providerID: 'test', id: 'one', variant: 'high' }
+  const list = vi.fn(async () => [{ ...choice, name: 'One', variants: ['high'] }])
+  const order: string[] = []
+  const apply = vi.fn(async () => { order.push('switch') })
+  const { call, restart, adapter } = await setup({ initialModels: { list, apply }, dispatch: vi.fn(async () => { order.push('dispatch') }) })
+  await call('set-default-model', { projectId: id, defaultModel: choice })
+  await restart()
+  expect(await call('info')).toMatchObject({ data: { value: { defaultModel: choice, capabilities: expect.arrayContaining(['initial-model']) } } })
+  const prompt = { requestId: crypto.randomUUID(), projectId: mid, text: 'First prompt', delivery: 'send' }
+  expect(await call('submit', { ...prompt, initialModel: { ...choice, variant: 'invalid' } })).toMatchObject({ data: { error: { code: 'model_unavailable' } } })
+  expect(adapter.publish).not.toHaveBeenCalled()
+  await call('submit', prompt)
+  await vi.waitFor(() => expect(order).toEqual(['switch', 'dispatch']))
+  expect(list).toHaveBeenLastCalledWith(mid)
+  expect(apply).toHaveBeenCalledWith('ses_new', choice)
+  await call('submit', { ...prompt, requestId: crypto.randomUUID(), initialModel: null })
+  await call('submit', { requestId: crypto.randomUUID(), threadId: id, text: 'Follow-up', delivery: 'send' })
+  await call('set-default-model', { projectId: mid, defaultModel: null })
+  expect(await call('submit', prompt)).toMatchObject({ data: { value: { state: 'submitted' } } })
+  await vi.waitFor(() => expect(adapter.dispatch).toHaveBeenCalledTimes(3))
+  expect(apply).toHaveBeenCalledTimes(1)
+})
 it('advertises schedules only for capable adapters and exposes typed scheduler routes', async () => {
   const disabled = await setup()
   expect(await disabled.call('schedules')).toMatchObject({ data: { ok: false, error: { code: 'unsupported' } } })

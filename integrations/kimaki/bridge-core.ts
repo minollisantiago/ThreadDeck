@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { z, ZodError } from 'zod'
-import { ChatError, submitSchema, publishedMessageSchema, threadIdSchema, type ChatSubmission, type PublishedMessage, type MessageChange, type OperationReceipt } from '../../shared/chat.ts'
+import { ChatError, defaultModelSchema, submitSchema, publishedMessageSchema, threadIdSchema, type ChatSubmission, type PublishedMessage, type MessageChange, type OperationReceipt, type ModelCatalog, type ModelChoice } from '../../shared/chat.ts'
 import { discordUserIdSchema, profileResponseSchema } from '../../shared/profile.ts'
 import { createScheduleOperations, type ScheduleAdapter } from './schedules-core.ts'
 import { schedulesCapability, scheduleNamesCapability } from '../../shared/schedules.ts'
@@ -24,6 +24,10 @@ export interface BridgeAdapter {
   catalog(threadId: string): Promise<unknown>
   projectCatalog?(projectId: string): Promise<unknown>
   models?(threadId: string): Promise<unknown>
+  initialModels?: {
+    list(projectId: string): Promise<ModelCatalog['models']>
+    apply(sessionId: string, model: ModelChoice): Promise<void>
+  }
   file(input: unknown): Promise<unknown>
   abort(threadId: string): Promise<void>
 }
@@ -34,6 +38,17 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, hash TEXT NOT NULL, receipt TEXT NOT NULL)')
   const select = db.prepare('SELECT hash, receipt FROM operations WHERE id = ?')
   const save = db.prepare('UPDATE operations SET receipt = ? WHERE id = ?')
+  db.exec('CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+  const savedModel = db.prepare("SELECT value FROM preferences WHERE key = 'defaultModel'").get()
+  let defaultModel = savedModel ? defaultModelSchema.parse(JSON.parse(String(savedModel.value))).defaultModel : null
+  async function projectModels(projectId: string, choice?: ModelChoice | null) {
+    if (!adapter.initialModels) throw new ChatError('unsupported', 'Update the Kimaki bridge to choose a starting model')
+    const models = await adapter.initialModels.list(projectId)
+    if (choice && !models.some(model => model.providerID === choice.providerID && model.id === choice.id && (choice.variant === undefined || model.variants.includes(choice.variant)))) {
+      throw new ChatError('model_unavailable', 'This model or variant is unavailable in this project. Choose another model or Automatic.')
+    }
+    return models
+  }
   const schedules = adapter.schedules ? createScheduleOperations(adapter.schedules, db) : null
   for (const row of db.prepare('SELECT id, receipt FROM operations').all()) {
     const receipt = JSON.parse(String(row.receipt)) as OperationReceipt
@@ -108,6 +123,10 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
     }
     if (pending >= 32) throw new ChatError('busy', 'Too many pending local submissions')
     if (input.threadId) target(input.threadId)
+    // Resolve only after checking the original request hash: a later change of
+    // default must not change the identity of a retried operation.
+    const initialModel = input.initialModel === undefined ? defaultModel : input.initialModel
+    if (input.projectId && initialModel) await projectModels(input.projectId, initialModel)
     await adapter.validate(input)
     // Validation can await. Recheck so concurrent retries cannot insert twice.
     const raced = select.get(input.requestId)
@@ -123,7 +142,12 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
     const work = (workers.get(key) || Promise.resolve()).then(async () => {
       try {
         if (stopped) { update(receipt, { state: 'unknown', error: 'Bridge stopped before submission' }); return }
-        if (!receipt.threadId) { update(receipt, { state: 'creating' }); update(receipt, await adapter.create(input)) }
+        if (!receipt.threadId) {
+          update(receipt, { state: 'creating' })
+          const created = await adapter.create(input)
+          update(receipt, created)
+          if (initialModel) await adapter.initialModels!.apply(created.sessionId, initialModel)
+        }
         const threadId = target(receipt.threadId)
         update(receipt, { state: 'publishing' })
         await adapter.publish(input, threadId, id => update(receipt, { messageIds: [...receipt.messageIds, id] }))
@@ -153,7 +177,16 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
           const userId = input.userId === undefined ? undefined : discordUserIdSchema.parse(input.userId)
           value = profileResponseSchema.parse(await adapter.profile(userId)); break
         }
-        case 'info': value = { protocol: 1, kimakiVersion: '1.4.0', actor: 'local-operator', ready: adapter.ready?.() ?? false, capabilities: ['history', 'changes', 'prompt', 'queue', 'create', 'files', 'catalog', 'abort', ...(schedules ? [schedulesCapability, scheduleNamesCapability] : []), ...(adapter.transcribe ? ['audio-prompt'] : []), ...(adapter.projectCatalog ? ['project-catalog', 'initial-invocation'] : []), ...(adapter.models ? ['model-controls'] : [])] }; break
+        case 'info': value = { protocol: 1, kimakiVersion: '1.4.0', actor: 'local-operator', ready: adapter.ready?.() ?? false, defaultModel, capabilities: ['history', 'changes', 'prompt', 'queue', 'create', 'files', 'catalog', 'abort', ...(schedules ? [schedulesCapability, scheduleNamesCapability] : []), ...(adapter.transcribe ? ['audio-prompt'] : []), ...(adapter.projectCatalog ? ['project-catalog', 'initial-invocation'] : []), ...(adapter.models ? ['model-controls'] : []), ...(adapter.initialModels ? ['initial-model'] : [])] }; break
+        case 'project-models': value = { models: await projectModels(threadIdSchema.parse(input.projectId)), current: defaultModel }; break
+        case 'set-default-model': {
+          const preference = defaultModelSchema.parse(input)
+          await projectModels(threadIdSchema.parse(input.projectId), preference.defaultModel)
+          db.prepare("INSERT OR REPLACE INTO preferences VALUES ('defaultModel', ?)").run(JSON.stringify(preference))
+          defaultModel = preference.defaultModel
+          value = preference
+          break
+        }
         case 'schedules':
         case 'schedule-submit':
         case 'schedule-operation': {

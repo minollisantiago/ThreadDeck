@@ -61,6 +61,11 @@ it('routes project catalogs and session model discovery through narrow endpoints
   const id = '100000000000000001'
   expect((await fetch(`${url}/api/chat/projects/${id}/catalog`)).status).toBe(200)
   expect(call).toHaveBeenLastCalledWith('project-catalog', { projectId: id }, expect.any(AbortSignal))
+  expect((await fetch(`${url}/api/chat/projects/${id}/models`)).status).toBe(200)
+  expect(call).toHaveBeenLastCalledWith('project-models', { projectId: id }, expect.any(AbortSignal))
+  const preference = { defaultModel: { providerID: 'test', id: 'one' } }
+  expect((await fetch(`${url}/api/chat/projects/${id}/default-model`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(preference) })).status).toBe(200)
+  expect(call).toHaveBeenLastCalledWith('set-default-model', { projectId: id, ...preference }, expect.any(AbortSignal))
   expect((await fetch(`${url}/api/chat/threads/${id}/models`)).status).toBe(200)
   expect(call).toHaveBeenLastCalledWith('models', { threadId: id }, expect.any(AbortSignal))
   expect((await fetch(`${url}/api/chat/projects/invalid/catalog`)).status).toBe(404)

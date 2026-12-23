@@ -11,7 +11,7 @@
 .model-picker > header, .model-picker > p, .model-picker > input, .model-picker > footer { flex-shrink: 0; }
 .model-picker header { min-height: 28px; padding: 0 8px; align-items: center; }
 .model-picker header strong { font-size: 11px; font-weight: 500; }
-.model-picker input { width: 100%; height: 34px; padding: 8px; margin: 0 0 6px; background: var(--row); color: var(--text); border: 1px solid var(--rule); border-radius: 6px; font: 12px/1.55 var(--font); }
+.model-picker > input { width: 100%; height: 34px; padding: 8px; margin: 0 0 6px; background: var(--row); color: var(--text); border: 1px solid var(--rule); border-radius: 6px; font: 12px/1.55 var(--font); }
 .model-picker input:focus-visible { outline: 1px solid color-mix(in srgb, var(--accent) 28%, var(--rule)); outline-offset: -1px; }
 .model-picker .model-selection-summary { margin: 0 0 8px; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); font-size: 10px; }
 .model-picker-scroll { min-height: 0; max-height: 180px; overflow: auto; overscroll-behavior: contain; }
@@ -23,6 +23,8 @@
 .model-picker small, .model-picker p { color: var(--subtle); font-size: 10px; }
 .model-picker footer { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--rule); padding-top: 8px; margin-top: 8px; }
 .model-picker footer > span { flex: 1; min-width: 0; color: var(--subtle); font-size: 10px; }
+.model-picker footer label { flex: 1; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.model-picker footer input { accent-color: var(--accent); margin: 0; }
 .model-picker footer button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: auto; min-height: 32px; padding: 7px 10px; border: 0; border-radius: 6px; font: 11px/1.55 var(--font); }
 .model-picker footer .model-picker-apply { background: var(--accent); border-color: var(--accent); color: #261c2a; font-weight: 600; }
 .model-picker footer .model-picker-apply:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 85%, white); }

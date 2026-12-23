@@ -93,6 +93,12 @@ with a lightweight Node.js backend. Node 24+ is required.
   `/model-variant` open session model/variant pickers on the updated bridge.
   Other bot-management commands and interaction answers still require Discord. Both
   help sections keep a stable dialog size; longer content scrolls inside it.
+- In **New conversation**, choose a model and optional thinking effort before
+  sending the first prompt. **Use once** keeps the choice with this draft.
+  Check **Default for all new threads** and **Save default** to use it across
+  ThreadDeck projects. Save **Automatic** to restore Kimaki's own selection.
+  Existing threads keep their models. If the project's enabled models don't
+  include your choice, pick another before creating the thread.
 - Type `/` in either composer to search the complete project command/skill catalog
   by name, description or fuzzy spelling. ↑/↓ navigate, Tab/Enter insert without
   sending, and Escape dismisses (Vim Normal mode retains its keys). MCP prompts
