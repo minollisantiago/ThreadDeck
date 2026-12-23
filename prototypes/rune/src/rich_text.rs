@@ -30,11 +30,11 @@ fn copy(s: &mut State, tx: &mut Tx, key: String, source: String) {
     });
 }
 fn control(t: Theme, key: String, phase: Phase, source: String, icon: El) -> El {
-    el().key(key.clone()).role("button").label(if phase == Phase::Copied { "Copied!" } else { "Copy published Markdown" })
+    let button = el().key(key.clone()).role("button").label("Copy Markdown")
         .help(if phase == Phase::Copied { "Copied!" } else { "Copy published Markdown" }).focusable(true)
         .size(30.0, 30.0).radius(8.0).center().hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
-        .child(icon).disabled(phase == Phase::Pending)
-        .on_press(move |s: &mut State, tx: &mut Tx| copy(s, tx, key.clone(), source.clone()))
+        .child(icon).disabled(phase == Phase::Pending);
+    crate::dialogs::press(button, move |s, tx| copy(s, tx, key.clone(), source.clone()))
 }
 fn phase(s: &State, key: &str) -> Phase { if s.clipboard.key == key { s.clipboard.phase } else { Phase::Idle } }
 
@@ -93,13 +93,18 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
     let id = key.to_owned(); let copied_key = s.clipboard.key.clone(); let active = s.clipboard.phase;
     let copy_icon = shell::icon(s, "Copy", 16.0, t.subtle); let check_icon = shell::icon(s, "CheckCheck", 16.0, t.accent);
     let reduced = s.transcript_reduced_motion.get();
-    let code_frame = move |card: El, block: usize, source: &str| {
-        let key = format!("copy-code-{id}-{block}"); let p = if copied_key == key { active } else { Phase::Idle };
+    // Rune numbers ordinary and diff fences independently, starting at zero.
+    let code_frame = move |card: El, kind: &str, block: usize, source: &str| {
+        let key = format!("copy-code-{id}-{kind}{block}"); let p = if copied_key == key { active } else { Phase::Idle };
         let icons = code_icons(&key, p == Phase::Copied, copy_icon.clone(), check_icon.clone(), reduced);
         let name = if p == Phase::Copied { "Code copied" } else { "Copy code" };
-        let button = control(t, key, p, source.into(), icons).size(36.0,36.0).label(name).help(name)
+        // Rune's frame source omits the final line break React Markdown puts
+        // inside <pre>. Restore it for the clipboard without changing layout.
+        let mut code = source.to_owned();
+        if !code.is_empty() { code.push('\n'); }
+        let button = control(t, key, p, code, icons).size(36.0,36.0).label(name).help(name)
             .pin(None, Some(10.0), Some(10.0), None);
-        let mut frame = el().w_full().child(card.key(format!("code-card-{id}-{block}")).pt(52.0).pb(26.0)).child(button);
+        let mut frame = el().w_full().child(card.key(format!("code-card-{id}-{kind}{block}")).pt(52.0).pb(26.0)).child(button);
         if p == Phase::Failed { frame = col().w_full().child(frame).child(text("Could not copy code. Try again.").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger)); }
         frame
     };
@@ -108,8 +113,8 @@ fn render(s: &State, key: &str, source: &str, streaming: bool, stream: Option<(u
         .quote_frame(move|quote,_|crate::accent_card::frame("",8.0,t.surface,t.accent).px(17.0).py(12.0).child(quote))
         .streaming_motion(false).tasks_read_only().scroll_wide(true).wrap_anywhere(true)
         .code_frame_key((key, &s.clipboard.key, s.clipboard.phase, t.accent, reduced, s.preferences.mode == Mode::Dark))
-        .code_frame(move |card, c| code_frame(card, c.index, c.source))
-        .diff_frame(move |card, c| diff_frame(card, c.index, c.source))
+        .code_frame(move |card, c| code_frame(card, "", c.index, c.source))
+        .diff_frame(move |card, c| diff_frame(card, "diff-", c.index, c.source))
         .link_targets(|value| markdown_link(value).is_some())
         .on_link_tx(open_link).render_str(&style(s), source).key(format!("markdown-{key}")).w_full()
 }
@@ -137,6 +142,30 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn cross_block_selection_and_code_clipboard_keep_text_boundaries() {
+        let mut rt = rune::Runtime::new(crate::initial(), |s, _| col().w_full().child(fragment(s,"sample",
+            "## Heading\n\nCafé **東京**\n\n> Quoted\n\n```rust\nlet x = 42;\n  run();\n```\n\nAfter",false)),
+            (500.0, 600.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.select_all_text("markdown-sample"));
+        rt.frame(0.016);
+        let selection = rt.selected_text().unwrap();
+        assert_eq!(selection, "Heading\n\nCafé 東京\n\nQuoted\n\nlet x = 42;\n  run();\n\nAfter");
+        rt.click("copy-code-sample-0");
+        assert_eq!(rt.take_copy_request().as_deref(), Some("let x = 42;\n  run();\n"));
+    }
+    #[test] fn keyboard_copy_targets_the_right_fence_and_keeps_blank_lines() {
+        let mut rt = rune::Runtime::new(crate::initial(), |s, _| col().w_full().child(fragment(s,"sample",
+            "```txt\nfirst\n```\n\n```diff\n- old\n+ café\n\n```", false)),
+            (500.0, 600.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus("copy-code-sample-diff-0", true));
+        rt.frame(0.016);
+        assert!(rt.find("copy-code-sample-0").is_some());
+        rt.key(rune::Key::Enter.into());
+        rt.frame(0.016);
+        assert_eq!(rt.take_copy_request().as_deref(), Some("- old\n+ café\n\n"));
+    }
     #[test] fn wrapped_markdown_selection_preserves_unicode_and_inert_link_labels() {
         assert!(markdown_link("http://example.com").is_none());
         assert!(markdown_link("https://user@example.com").is_none());
