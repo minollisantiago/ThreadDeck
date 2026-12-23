@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ThreadDeck · Voice motion studies</title>
+<style>
+@font-face{font-family:JetBrains;src:url(../../../public/fonts/JetBrainsMono-Regular.woff2)}
+*{box-sizing:border-box}body{background:#19191e;color:#f4f4f6;margin:0;font:12px JetBrains,monospace}main{width:min(100%,840px);margin:auto;padding:24px 32px 32px}h1{font:500 17px JetBrains;margin:0 0 18px}h2{font:400 12px JetBrains;margin:0 0 10px;color:#c1becd}b{color:#ff86a4;margin-right:12px;font-weight:400}article+article{margin-top:22px}
+.record{background:#2d2d36;padding:6px 10px;gap:13px;display:flex;align-items:center;border-radius:32px;height:56px;color:#d4d1df}.record canvas{flex:1;min-width:0;height:44px}svg{width:17px;height:17px;flex:none}.bin{margin-left:6px}.send{background:#f77c9d;color:#19191e;border-radius:50%;padding:7px;width:30px;height:30px}.time{font-size:11px;color:#ff97af}
+.box{position:relative;border:1px solid #46464f;background:#222229;border-radius:15px;height:100px;padding:17px 18px;color:#aaa7b8}.tools,.foot{display:flex;align-items:center;gap:15px;color:#a4a1b2;font-size:10px}.tools{position:absolute;bottom:9px;left:16px;right:10px}.space{flex:auto}.tools .send{opacity:.38}.foot{height:34px;gap:8px}.foot span{margin-left:auto}kbd{border:1px solid #46464f;border-radius:4px;padding:2px 5px}.prompt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.status{position:absolute;display:flex;align-items:center;height:30px;gap:9px;font-size:11px;color:#f0e9f1;white-space:nowrap;pointer-events:none}.status img{width:48px;height:26px;image-rendering:pixelated}.status em{color:#ff8bab;font-style:normal}.v1{left:18px;top:-16px;padding:0 10px;background:#222229;border-radius:8px}.v2{left:50%;transform:translateX(-50%);bottom:9px}.v3{right:0;bottom:-33px}.v4{right:17px;top:-16px;border:1px solid #604254;border-radius:9px;background:#352933;padding:0 10px}.v5{left:18px;top:11px}.h3 .foot span{display:none}.h5 .prompt{visibility:hidden}.hush article+article{margin-top:14px}.hush h2{margin-bottom:18px}.hush article{position:relative}.hush .foot span{color:#8e8b9b}
+nav{position:sticky;bottom:8px;display:flex;justify-content:center;gap:4px}button{font:inherit;color:inherit;border:1px solid #474750;background:#222229;padding:8px;border-radius:6px}button[aria-pressed=true]{color:#ff86a4}
+@media(max-width:660px){main{padding:22px 14px}.model,.foot span{display:none}.v2{left:48px;transform:none}.status{font-size:10px;gap:5px}.status em{display:none}.record{gap:8px}.h3 .foot{font-size:0}.h3 kbd{display:none}}
+</style>
+<main></main><nav><button data-mode="waves">Recording</button><button data-mode="hush">Transcribing</button><button id="toggle">Pause</button></nav>
+<script src="motion.js"></script></html>
