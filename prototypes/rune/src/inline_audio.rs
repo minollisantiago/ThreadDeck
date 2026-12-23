@@ -50,7 +50,7 @@ pub fn play_recording(s:&mut State,recording:crate::audio_recording::Recording){
 }
 pub fn poll(s:&mut State,tx:&mut Tx)->bool{
     let mut changed=false;
-    if !s.inline_audio.key.is_empty()&&(s.draft_key()!=s.inline_audio.owner.as_ref()||s.plugins.visible||s.proposals.visible||s.schedules.visible||s.catch_up.tab_open){s.inline_audio.stop();return true;}
+    if !s.inline_audio.key.is_empty()&&(s.draft_key()!=s.inline_audio.owner.as_ref()||!s.conversation_visible()){s.inline_audio.stop();return true;}
     if let Some((revision,result))=s.inline_audio.worker.take(){
         if revision==s.inline_audio.revision&&!s.inline_audio.key.is_empty(){
             changed=true;
@@ -155,6 +155,13 @@ pub fn player(s:&State,key:&str,initial_duration:f64,peaks:&[f32],forward:El,pla
         assert!(rt.find("inline-volume-slider").is_some());
         rt.key(rune::KeyEvent{key:rune::Key::Escape,mods:Default::default()});rt.frame(0.0);
         assert!(!rt.state.inline_audio.volume_open);
+    }
+    #[test]fn audio_survives_an_inactive_review_tab_but_stops_on_navigation(){
+        let mut s=crate::initial();s.catch_up.tab_open=true;s.catch_up.visible=false;
+        s.inline_audio.begin("fixture".into(),s.draft_key().cloned(),"audio/wav");
+        let mut rt=rune::Runtime::new(s,|_:&State,_|el(),(500.0,240.0),rune::Env::default());
+        rt.update(|s,tx|{poll(s,tx);});assert!(rt.state.inline_audio.waiting);
+        rt.update(|s,tx|{s.catch_up.visible=true;poll(s,tx);});assert!(!rt.state.inline_audio.waiting);
     }
     #[test]fn stopping_invalidates_late_downloads_and_never_submits(){
         let mut audio=Audio::default();audio.begin("fixture".into(),Some("draft".into()),"audio/wav");let revision=audio.revision;

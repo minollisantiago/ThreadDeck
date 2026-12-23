@@ -82,7 +82,7 @@ fn launch(light: bool) -> Result<Host, String> {
     }
 }
 pub fn can_start(s: &State) -> bool {
-    cfg!(windows) && crate::composer::can_attach(s) && s.controls.supports("audio-prompt") && !s.composer.recording.pending()
+    cfg!(windows) && s.conversation_visible() && crate::composer::can_attach(s) && s.controls.supports("audio-prompt") && !s.composer.recording.pending()
         && s.draft_key().is_some_and(|key| !s.composer.blocked(key) && !s.composer.drafts.get(key).is_some_and(|d| d.files.iter().any(|f| f.audio_prompt)))
 }
 pub fn start(s: &mut State, _: &mut rune::Tx) {
@@ -127,16 +127,22 @@ pub fn preview(s: &mut State, _: &mut rune::Tx) {
 }
 pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
     let mut changed = false;
-    if let Some(host)=&mut s.composer.recording.host{
+    // Revalidate before dispatching Start: an idle handshake can arrive in the
+    // same frame as navigation. A background review tab is not a navigation.
+    if capturing(s) && (s.draft_key() != s.composer.recording.target.as_ref() || !s.conversation_visible() || !s.controls.supports("audio-prompt") || s.composer_stale()) {
+        s.composer.recording.host = None; s.composer.recording.status = Some("Recording cancelled after navigation or connection/capability change".into()); changed = true;
+    } else if let Some(host)=&mut s.composer.recording.host{
         if let Some(snapshot)=host.updates.take(){
             if !host.started && snapshot.state=="idle"{host.started=true;if let Some(send)=&host.input{let _=send.send(crate::audio_bridge::Command::Start);}}
             s.composer.recording.live=snapshot;changed=true;
         }
     }
-    // Never leave a hidden recording active after switching drafts or losing the
-    // capability. Completed local bytes and in-flight uploads keep their target.
-    if s.composer.recording.host.is_some() && (s.draft_key() != s.composer.recording.target.as_ref() || s.plugins.visible || s.proposals.visible || s.schedules.visible || s.catch_up.tab_open || !s.controls.supports("audio-prompt") || s.composer_stale()) {
-        s.composer.recording.host = None; s.composer.recording.status = Some("Recording cancelled after navigation or connection/capability change".into()); changed = true;
+    if capturing(s) && s.composer.recording.live.state=="failed" {
+        let error=s.composer.recording.live.error.take().unwrap_or_else(||"Recording failed. Check your microphone and try again.".into());
+        s.composer.recording.host=None;
+        s.composer.error=Some(error);
+        tx.focus("record-audio",true);
+        changed=true;
     }
     if s.composer.recording.attached_id.as_ref().is_some_and(|id|s.composer.recording.target.as_ref().and_then(|key|s.composer.drafts.get(key)).is_none_or(|draft|!draft.files.iter().any(|f|&f.id==id))){
         s.composer.recording.preview_recording=None;s.composer.recording.attached_id=None;
@@ -210,6 +216,27 @@ pub fn view(s:&State)->rune::El{
         let bytes=[(state.len()as u64).to_le_bytes().as_slice(),&state,&packet(br#"{"mime":"audio/webm"}"#,b"local recording")].concat();
         let result=receive_live(&mut bytes.as_slice(),Some(&updates)).unwrap().unwrap();
         assert_eq!(result.bytes.as_slice(),b"local recording");assert_eq!(updates.take().unwrap().state,"paused");
+    }
+    #[test] fn microphone_handshake_checks_the_visible_draft_before_starting() {
+        for hidden in [true,false] {
+            let mut s=crate::initial();s.thread=Some("fixture".into());s.transcript_stale=false;
+            s.catch_up.tab_open=true;s.catch_up.visible=hidden;
+            s.controls.info=Some(serde_json::from_value(serde_json::json!({"protocol":1,"actor":"local-operator","capabilities":["audio-prompt"]})).unwrap());
+            let(send,commands)=mpsc::channel();let(_,result)=mpsc::channel();
+            let updates=crate::audio_bridge::Updates::default();
+            updates.publish(crate::audio_bridge::Snapshot{state:"idle".into(),..Default::default()});
+            s.composer.recording=Recorder{target:s.draft_key().cloned(),host:Some(Host{child:None,input:Some(send),result,completed:None,updates:updates.clone(),started:false}),..Default::default()};
+            let mut rt=rune::Runtime::new(s,|s:&State,_|view(s),(700.0,250.0),rune::Env::default());
+            rt.update(|s,tx|{poll(s,tx);});
+            assert_eq!(capturing(&rt.state),!hidden);
+            assert_eq!(matches!(commands.try_recv(),Ok(crate::audio_bridge::Command::Start)),!hidden);
+            if !hidden {
+                updates.publish(crate::audio_bridge::Snapshot{state:"failed".into(),error:Some("Permission denied".into()),..Default::default()});
+                rt.update(|s,tx|{poll(s,tx);});
+                assert_eq!(rt.state.composer.error.as_deref(),Some("Permission denied"));
+            }
+            assert!(!rt.state.composer.recording.pending());assert!(rt.state.composer.outgoing.is_empty());
+        }
     }
     #[test] fn native_capture_buttons_only_control_local_media() {
         use rune::{Env,Runtime};
