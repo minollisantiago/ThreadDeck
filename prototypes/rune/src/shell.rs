@@ -141,8 +141,13 @@ pub(crate) fn unread(s: &State, session: &crate::client::Session) -> bool {
     crate::catch_up::unread(s, session)
 }
 fn status(s: &State, label: &str, state: &str) -> El {
-    let (ink, fill) = s.preferences.badge(state);
+    let (mut ink, fill) = s.preferences.badge(state);
     let mut pill = row().key(format!("badge-{state}")).gap(6.0).center_y().px(6.0).py(4.0).radius(10.0).fill(fill);
+    if state == "idle" && s.preferences.mode == Mode::Light {
+        let card = s.preferences.light_cards();
+        ink = card.neutral_ink;
+        pill = pill.fill(card.neutral).border(1.0, card.neutral_edge);
+    }
     if state != "unread" { pill = pill.child(el().size(4.0, 4.0).radius(2.0).fill(ink)); }
     pill.child(text(label).font(TextStyle::new(10.0, if state == "unread" { 600.0 } else { 500.0 }).lh(15.5)).color(ink))
 }
@@ -203,7 +208,8 @@ fn filter_tab(s: &State, filter: Filter, label: &str) -> El {
 }
 fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) -> El {
     let session = &s.projects[project].sessions[index]; let t = s.preferences.theme();
-    let selected = s.thread == session.thread_id; let is_unread = unread(s, session);
+    let selected = s.thread.is_some() && s.thread == session.thread_id; let is_unread = unread(s, session);
+    let selection = (selected && s.preferences.mode == Mode::Light).then(|| s.preferences.light_cards());
     let label = match session.status.as_str() { "working" => "Working", "input" => "Input requested", "permission" => "Permission needed", "error" => "Error", _ => "Idle" };
     let session = session.clone();
     let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
@@ -223,7 +229,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
     }
     let menu_session = session.clone(); let menu_anchor = format!("thread-{flat}");
     let attention = is_unread || ["input", "permission", "error"].contains(&session.status.as_str());
-    let marker = el().absolute(0.0, 11.0).size(3.0, 20.0).radius(2.0).fill(if selected { t.accent } else { t.surface.alpha(0.0) });
+    let marker = el().absolute(6.0, 11.0).size(3.0, 20.0).radius(2.0).fill(if selected { selection.as_ref().map_or(t.accent, |c| c.selection_ink) } else { t.surface.alpha(0.0) });
     let mut flags = row().gap(5.0).center_y();
     if is_unread { flags = flags.child(status(s, "Unread", "unread")); }
     if session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)) { flags = flags.child(status(s, "Later", "idle")); }
@@ -232,8 +238,8 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(42.0).gap(6.0).center_y()
         .child(col().grow(1.0).min_w(0.0).pl(6.0).pr(58.0)
             .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(12.0, if attention { 600.0 } else { 400.0 }).lh(19.8))
-                .color(if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
-                .group_color(t.text).w_full().truncate()))
+                .color(if selection.is_some() { t.text } else if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
+                .group_color(t.text).w_full().truncate().help_when_truncated(session.title.clone())))
         .child(flags)
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
@@ -242,10 +248,13 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .child(el().key(format!("thread-elbow-{flat}")).absolute(-2.0, 0.0).size(22.0, 21.0).transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
         .border_sides([0.0, 0.0, 2.0, 2.0], connector).corners([0.0, 0.0, 0.0, 5.0]));
     if !last { branch = branch.child(el().key(format!("thread-stem-{flat}")).absolute(-2.0, 21.0).size(2.0, 21.0).frame_motion(rune::Anim::INSTANT).fill(connector)); }
+    let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(42.0).gap(6.0).px(6.0).center_y().radius(7.0);
+    let content = match selection {
+        Some(card) => content.fill(card.selection).border(1.0, card.neutral_edge),
+        None => content.fill(if selected { t.row } else { t.surface }),
+    };
     row().key(format!("thread-row-{flat}")).w_full().min_h(42.0)
-        .child(branch)
-        .child(row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(42.0).gap(6.0).px(6.0).center_y().radius(7.0)
-            .fill(if selected { t.row } else { t.surface }).child(body).child(actions).child(marker))
+        .child(branch).child(content.child(body).child(actions).child(marker))
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();
@@ -284,8 +293,13 @@ pub fn browser(s: &State) -> El {
             let mut pills = row().gap(6.0).center_y();
             if !s.preferences.state_groups { pills = pills.child(project_activity(s, working, &name)); }
             let total_label = format!("{total} {}", if total == 1 { "session" } else { "sessions" });
-            pills = pills.child(el().min_w(total_label.len() as f32 * 7.0 + 14.0).center().px(7.0).py(2.0).radius(10.0).fill(s.preferences.badge("idle").1)
-                .child(text(total_label).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(if s.preferences.mode == Mode::Light { t.muted } else { t.subtle })));
+            let light = (s.preferences.mode == Mode::Light).then(|| s.preferences.light_cards());
+            let total_pill = el().min_w(total_label.len() as f32 * 7.0 + 14.0).center().px(7.0).py(2.0).radius(10.0);
+            let (total_pill, ink) = match &light {
+                Some(card) => (total_pill.fill(card.neutral).border(1.0, card.neutral_edge), card.neutral_ink),
+                None => (total_pill.fill(t.row), t.subtle),
+            };
+            pills = pills.child(total_pill.child(text(total_label).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(ink)));
             if !s.preferences.state_groups && attention > 0 {
                 let (ink, fill) = s.preferences.badge("input");
                 pills = pills.child(row().gap(5.0).px(9.0).py(2.0).center_y().radius(10.0).fill(fill)
@@ -299,6 +313,7 @@ pub fn browser(s: &State) -> El {
                     .child(pills)
                     .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| { if !s.preferences.state_groups { crate::read_actions::project_menu(s, project_index, project_anchor.clone(), tx); } }))
                     .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); });
+            let heading = if light.is_some() { heading.hover_fill(t.row) } else { heading };
             let mut header = row().key(format!("project-heading-{name}")).w_full().px(14.0).gap(6.0).center_y().child(heading);
             if !s.preferences.state_groups && unread_count > 0 {
                 let (ink, fill) = s.preferences.badge("unread"); let sessions = project.sessions.clone();
@@ -313,8 +328,9 @@ pub fn browser(s: &State) -> El {
                     move |s, tx| crate::project_create::open(s, &id, tx)).size(26.0, 26.0).disabled(s.demo || !crate::identity::valid_id(&project.id)));
             }
             if !collapsed { header = header.child(el().key(format!("project-stem-{name}")).absolute(42.0, 39.0).size(2.0, 15.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(t.subtle.alpha(0.4))); }
-            let mut group = col().key(format!("group-{name}")).w_full().radius(15.0)
-                .border(if s.preferences.mode == Mode::Light { 1.0 } else { 0.0 }, t.rule).child(header);
+            let mut group = col().key(format!("group-{name}")).w_full().radius(15.0);
+            if let Some(card) = light { group = group.padding(1.0).fill(t.surface).border(1.0, card.edge); }
+            group = group.child(header);
             if !collapsed {
                 let mut children = col().key(format!("rows-{name}")).w_full().pl(44.0).pr(14.0).pb(16.0);
                 let count = rows.len();

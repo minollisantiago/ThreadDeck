@@ -69,6 +69,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_json({'error': 'No mutations allowed in visual acceptance'}, 403)
 
 
+class SidebarHandler(Handler):
+    def do_POST(self):
+        # A session selection registers protected drafts. Stub that sync only.
+        if self.path == '/api/retention':
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if body.get('action') == 'sync':
+                self.send_json({})
+                return
+        super().do_POST()
+
+
 def flatten(value):
     if isinstance(value, dict):
         yield value
@@ -88,7 +99,7 @@ def main():
     local = subprocess.check_output([PS, '-NoProfile', '-NonInteractive', '-Command', '$env:LOCALAPPDATA'], text=True).strip()
     installed = Path(subprocess.check_output(['wslpath', '-u', local + '\\ThreadDeckRunePrototype'], text=True).strip())
     build = ROOT / 'target/x86_64-pc-windows-gnu/preview'
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), SidebarHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     (OUT / 'sidebar-reference-fixture.json').write_text(json.dumps(snapshot()))
     try:
@@ -122,6 +133,20 @@ exit $p.ExitCode"""
                     assert receipts['100000000000000003'] == 1000
                 return list(flatten(json.loads((case / 'tree.json').read_text())))
 
+            if '--visual' in sys.argv:
+                for mode in ['dark', 'light']:
+                    nodes = capture('selected-' + mode, [tap(.8, 'thread-2'),
+                        {'t': 1.5, 'type': 'move', 'key': 'rail-threads'}], mode=mode)
+                    rects = {n['key']: n['rect'] for n in nodes if n.get('key') and 'rect' in n}
+                    assert rects['rail-threads'] == [26, 252, 36, 36]
+                    inset = int(mode == 'light')
+                    for i in range(3):
+                        row = rects[f'thread-content-{i}']
+                        assert row == [169 + inset, 368 + 42*i + inset, 318 - 2*inset, 42], row
+                        assert rects[f'thread-title-{i}'][0] == row[0] + 12
+                    assert not Handler.mutations, Handler.mutations
+                    print('PASS: selected session and hovered Threads rail geometry:', mode)
+                return
             for mode, dark in [('dark', 'charcoal'), ('dark', 'original'), ('light', 'original')]:
                 name = f'{"before" if baseline else "after"}-{mode}-{dark}'
                 nodes = capture(name, mode=mode, dark=dark)
