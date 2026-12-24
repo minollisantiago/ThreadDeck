@@ -142,7 +142,7 @@ pub fn open(s: &mut State, index: usize, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     if s.shell.popup.is_some() { return false; }
     if shortcuts(s,event,tx){return true;}
-    if !s.finder.active { return false; }
+    if !s.finder.active || s.finder.query.is_composing() { return false; }
     if event.mods.cmd && event.key == Key::Enter { return true; }
     let count = if s.finder.mode == Mode::Titles { s.finder.hits.len() } else { s.search.hits().len().min(100) };
     match event.key {
@@ -160,15 +160,27 @@ pub fn input_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-/// Preview-phase app shortcut routing: Ctrl+K works even inside native text/Vim
-/// fields. Rune stops ancestor previews at active modal/IME boundaries.
+// Rune reserves Enter and Escape during preedit, but modified shortcuts can
+// still reach both the ancestor preview and the window's fallback handler.
+pub fn composing(s: &State) -> bool {
+    if s.finder.active { return s.finder.query.is_composing(); }
+    s.draft_key().and_then(|key| s.composer.drafts.get(key))
+        .is_some_and(|draft| draft.text.is_composing())
+        || s.composer.vim_editor.as_ref().and_then(|(_, editor)| editor.command.as_ref())
+            .is_some_and(|command| command.text.is_composing())
+}
+
+/// Preview-phase app shortcut routing: Ctrl+K works even inside native text/Vim fields.
 pub fn shortcuts(s:&mut State,event:&KeyEvent,tx:&mut Tx)->bool{
     if s.retention.settings { s.finder.space_prefix=None; return false; }
     if s.startup.configured{let status=s.startup.status();if !status.ready||status.error.is_some(){s.finder.space_prefix=None;return false;}}
     if s.pins.limit_open||s.shell.popup.is_some()||s.preview.open||s.controls.stop_thread.is_some()||s.models.open||s.commands.open||s.project_browser.open||s.rename.open||s.choosing_project||s.schedules.editor.is_some()||s.schedules.confirmation.is_some()||crate::workspace_rail::modal_open(s){s.finder.space_prefix=None;return false;}
     let k=event.is_command('k')&&!event.mods.alt;
     let desktop=event.mods.cmd&&!event.mods.alt&&event.key==Key::Tab;
-    if tx.key_repeat(){s.finder.space_prefix=None;return k||desktop;}
+    if tx.key_repeat() || ((k || desktop) && composing(s)) {
+        s.finder.space_prefix = None;
+        return k || desktop;
+    }
     if k||desktop{
         s.finder.space_prefix=None;
         if desktop&&s.finder.active{crate::search_workspace::cycle_scope(s,tx);}

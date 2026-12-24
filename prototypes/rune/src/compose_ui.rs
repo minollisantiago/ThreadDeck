@@ -335,6 +335,85 @@ pub fn outgoing(s: &State) -> El {
 #[cfg(test)] mod tests {
     use super::*;
     use rune::{Env, Runtime, TextEdit};
+    const THREAD: &str = "1580548865910898688";
+    fn input_runtime(expanded: bool, vim: bool) -> Runtime<State> {
+        let mut s = crate::initial();
+        s.demo = false;
+        s.replay_mode = false;
+        s.thread = Some(THREAD.into());
+        s.composer = composer::Composer::new(true);
+        s.composer.expanded = expanded;
+        s.preferences.vim = Some(vim);
+        s.composer.drafts.insert(THREAD.into(), composer::Draft {
+            text: TextEdit::new("one café tail"), ..Default::default()
+        });
+        let mut rt = Runtime::new(s, crate::ui::view, (960.0, 800.0), Env::new(true, 1.0));
+        rt.on_key = Some(crate::shell::input_key);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus(format!("composer-{THREAD}"), true));
+        rt.frame(0.0);
+        if expanded && vim { press(&mut rt, rune::Key::Text("i".into()), false); }
+        rt.update(|s, _| s.composer.drafts.get_mut(THREAD).unwrap().text.set_selection(9, 4));
+        rt.frame(0.0);
+        rt
+    }
+    fn press(rt: &mut Runtime<State>, key: rune::Key, ctrl: bool) {
+        rt.key(rune::KeyEvent { key, mods: rune::Mods { cmd: ctrl, ctrl, ..Default::default() } });
+        rt.frame(0.0);
+    }
+    #[test] fn clipboard_replaces_only_selected_text_in_all_editors() {
+        for (expanded, vim) in [(false, false), (true, false), (true, true)] {
+            let mut rt = input_runtime(expanded, vim);
+            let board = rune::clipboard::memory();
+            rt.use_clipboard(&board);
+            press(&mut rt, rune::Key::Command('c'), true);
+            assert_eq!(board.text().unwrap().as_str(), "café");
+            press(&mut rt, rune::Key::Command('x'), true);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, "one  tail");
+            board.set_text("日本語\n🦉");
+            // Request the native field paste directly: the headless runtime
+            // has no OS event loop to service queued Ctrl+V reads.
+            rt.update(|_, tx| tx.request_paste());
+            rt.frame(0.0);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, "one 日本語\n🦉 tail");
+            press(&mut rt, rune::Key::Command('a'), true);
+            press(&mut rt, rune::Key::Command('c'), true);
+            assert_eq!(board.text().unwrap().as_str(), "one 日本語\n🦉 tail");
+            assert!(rt.state.composer.outgoing.is_empty());
+        }
+    }
+    #[test] fn ime_composition_owns_shortcuts_and_commits_once_over_selection() {
+        for (expanded, vim) in [(false, false), (true, false), (true, true)] {
+            let mut rt = input_runtime(expanded, vim);
+            rt.ime(rune::Ime::Preedit("nihon".into(), Some((0, 5)), vec![]));
+            rt.frame(0.0);
+            press(&mut rt, rune::Key::Enter, true);
+            assert!(rt.state.composer.error.is_none());
+            press(&mut rt, rune::Key::Command('k'), true);
+            press(&mut rt, rune::Key::Tab, true);
+            press(&mut rt, rune::Key::Command('p'), true);
+            assert!(!rt.state.finder.active, "search stole IME focus");
+            assert!(rt.state.composer.editor_prefix.is_none());
+            let edit = &rt.state.composer.drafts[THREAD].text;
+            assert!(edit.is_composing());
+            assert_eq!(edit.text, "one café tail");
+            rt.ime(rune::Ime::Commit("日本".into()));
+            rt.frame(0.0);
+            press(&mut rt, rune::Key::Text("!".into()), false);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, "one 日本! tail");
+            assert!(rt.state.composer.outgoing.is_empty());
+        }
+    }
+    #[test] fn escape_leaves_plain_editor_but_stays_in_vim() {
+        for (expanded, vim) in [(false, false), (true, false), (true, true)] {
+            let mut rt = input_runtime(expanded, vim);
+            press(&mut rt, rune::Key::Escape, false);
+            let edit = &rt.state.composer.drafts[THREAD].text;
+            assert_eq!(edit.focused, vim);
+            assert_eq!(edit.text, "one café tail");
+            assert_eq!(rt.state.composer.expanded, expanded);
+        }
+    }
     #[test] fn insert_native_selection_replacement_stays_in_the_native_field() {
         let mut state = crate::initial(); state.demo = false; state.replay_mode = false;
         state.composer = composer::Composer::new(true); state.composer.expanded = true;

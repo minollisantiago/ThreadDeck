@@ -87,6 +87,17 @@ creating a duplicate. The placement probe uses UI Automation and GetForegroundWi
 to verify the restored editor has keyboard focus. Leaving a window cancels partial
 Ctrl+P and double-Space chords. The drawer routes Ctrl+K, Ctrl+Shift+K and Ctrl+Tab
 through the desktop search handler; Escape returns to the current layout's opener.
+The probe writes Unicode to a disposable draft via UI Automation ValuePattern,
+selects a substring using TextPattern character ranges, and checks selection
+after restoring the window. It does not touch the Windows clipboard.
+
+Rune runtime tests use a memory clipboard for copy/cut, multiline paste and
+select-all in the compact, expanded and Vim Insert editors. Synthetic IME tests
+verify that search shortcuts don't steal composition, candidate navigation
+doesn't change the selected result and commit replaces the selection once.
+Real input methods, system clipboard interoperability and screen-reader speech
+still need hands-on checks.
+
 Unlike Electron's
 main-window-close teardown, closing one native window intentionally leaves other
 native conversation windows alive, preserving the established native contract.

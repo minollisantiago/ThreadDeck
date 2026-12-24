@@ -183,6 +183,25 @@ mod tests {
     fn focused(rt: &Runtime<State>, key: &str) -> bool {
         rt.elements().iter().any(|e| e.key.as_deref()==Some(key) && e.focused && !e.inert)
     }
+    #[test] fn ime_candidate_navigation_keeps_search_scope_and_selection() {
+        let mut rt = runtime(false, false);
+        rt.on_key = Some(crate::shell::input_key);
+        rt.update(|_, tx| tx.focus("thread-search", true));
+        rt.frame(0.0);
+        assert!(rt.state.finder.hits.len() > 1);
+        rt.ime(rune::Ime::Preedit("ni".into(), Some((0, 2)), vec![]));
+        rt.frame(0.0);
+        key(&mut rt, rune::Key::Down, false, false);
+        key(&mut rt, rune::Key::Command('k'), true, true);
+        key(&mut rt, rune::Key::Enter, false, false);
+        assert!(rt.state.finder.active && rt.state.finder.mode == Mode::Titles);
+        assert_eq!(rt.state.finder.selected, 0);
+        rt.ime(rune::Ime::Commit("你".into()));
+        rt.frame(0.0);
+        assert_eq!(rt.state.finder.query.text, "你");
+        key(&mut rt, rune::Key::Command('k'), true, false);
+        assert!(rt.state.finder.mode == Mode::History);
+    }
     #[test]fn drawer_search_shortcuts_return_to_a_visible_opener_after_resize(){
         for (shortcut,shift) in [(rune::Key::Command('k'),false),(rune::Key::Command('k'),true),(rune::Key::Tab,false)] {
             let mut rt=runtime(false,false);rt.on_key=Some(crate::shell::input_key);
