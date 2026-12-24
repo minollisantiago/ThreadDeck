@@ -1,4 +1,4 @@
-import ready from '../assets/favicon.svg'
+import ready from '../assets/hush/ready.png'
 import asleep from '../assets/hush/asleep.png'
 import reading from '../assets/hush/reading.png'
 import thinking from '../assets/hush/thinking.png'

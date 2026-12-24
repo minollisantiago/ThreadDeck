@@ -790,8 +790,8 @@ for (const width of [430, 1440]) test(`author avatars have their own rail with a
     expect(avatar!.width).toBe(size)
     await expect(group.locator('.chat-avatar')).toHaveCSS('border-radius', '50%')
     if (await group.evaluate(element => element.classList.contains('assistant'))) {
-      await expect(group.locator('.chat-avatar')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      expect((await group.locator('.chat-hush-avatar').boundingBox())!.width).toBeCloseTo(size - 6, 0)
+      await expect(group.locator('.chat-avatar')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+      expect(await group.locator('.chat-hush-avatar').boundingBox()).toEqual(avatar)
     }
     expect(Math.abs(content!.x - avatar!.x - avatar!.width - gap)).toBeLessThan(1)
     expect(name!.x).toBeCloseTo(content!.x, 0)

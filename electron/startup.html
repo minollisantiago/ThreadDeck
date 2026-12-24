@@ -13,7 +13,17 @@
 </head>
 <body>
   <canvas id="startup-loom" aria-hidden="true"></canvas>
-  <header><span class="drag">ThreadDeck <small>LOCAL</small></span><div class="window-controls"><button aria-label="Minimize window" data-control="minimize">−</button><button aria-label="Maximize window" data-control="maximize">□</button><button aria-label="Close window" data-control="close">×</button></div></header>
+  <header class="desktop-titlebar">
+    <div class="desktop-drag"><img src="brand.png" width="14" height="14" alt=""><span>ThreadDeck</span><span class="desktop-local">LOCAL</span></div>
+    <div class="desktop-window-controls">
+      <button aria-label="Minimize window" title="Minimize" data-control="minimize"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button aria-label="Maximize window" title="Maximize" data-control="maximize">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+        <svg aria-hidden="true" viewBox="0 0 24 24" hidden><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>
+      </button>
+      <button aria-label="Close window" title="Close" data-control="close"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+    </div>
+  </header>
   <div class="startup-shell">
   <div class="startup-plane" aria-hidden="true"></div>
   <main>

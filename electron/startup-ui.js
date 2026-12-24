@@ -26,5 +26,7 @@ desktop.startupState().then(render)
 desktop.onMaximized(maximized => {
   const button = document.querySelector('[data-control="maximize"]')
   button.setAttribute('aria-label', maximized ? 'Restore narrow window' : 'Maximize window')
-  button.textContent = maximized ? '▣' : '□'
+  button.title = maximized ? 'Restore narrow window' : 'Maximize'
+  button.firstElementChild.toggleAttribute('hidden', maximized)
+  button.lastElementChild.toggleAttribute('hidden', !maximized)
 })
