@@ -192,7 +192,13 @@
 .chat-preview-permission button { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 8px; color: var(--accent-ink); }
 .chat-load-earlier { display: block; margin: 0 auto 24px; color: var(--accent-ink) !important; font-size: 12px; }
 .chat-scroll-anchor { position: relative; height: 0; flex-shrink: 0; z-index: 2; }
-.chat-jump-latest { display: flex; align-items: center; justify-content: center; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: 36px; height: 36px; padding: 0; border: 1px solid var(--rule) !important; border-radius: 50%; background: var(--surface); color: var(--accent-ink) !important; box-shadow: 0 3px 12px #0002; }
+.chat-pane .chat-jump-latest {
+  display: flex; align-items: center; justify-content: center; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: 36px; height: 36px; padding: 0;
+  color: color-mix(in srgb, var(--accent-ink) 85%, var(--text));
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface));
+  border: 1px solid color-mix(in srgb, currentColor 87%, var(--surface));
+  box-shadow: 0 0 0 2px var(--surface), 0 4px 12px #0006;
+}
 .chat-pane { --chat-composer-width: 930px; --chat-composer-gutter: 34px; }
 .chat-pane:has(.chat-composer.expanded) { --chat-composer-width: 100%; }
 .chat-composer { width: 100%; max-width: var(--chat-composer-width); margin: 0 auto; padding: 0 var(--chat-composer-gutter) 14px; flex-shrink: 0; position: relative; }
