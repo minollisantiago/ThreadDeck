@@ -24,6 +24,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
         .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
         .child(crate::schedule_editor::modal(s,viewport)).child(crate::proposal_actions::modal(s,viewport)).child(crate::proposal_launch::modal(s,viewport))
+        .child(crate::proposals::empty::modal(s,viewport))
         .child(crate::retention::settings_dialog(s, viewport))
         .child(crate::attachment_preview::permission(s))
         .child(crate::keyboard_reference::view(s, viewport))

@@ -62,7 +62,7 @@ def fixture():
             'inventory': {'proposals': proposals, 'reviewedAt': reviewed}}
 
 
-class Handler(support['Handler']):
+class Handler(support['SidebarHandler']):
     mode, reads = 'normal', 0
 
     def do_GET(self):
@@ -70,15 +70,22 @@ class Handler(support['Handler']):
         if path == '/api/snapshot':
             self.send_json(fixture()['snapshot'])
         elif path == '/api/chat/info':
-            self.send_json({'protocol': 1, 'actor': 'local-operator', 'capabilities': ['history']})
+            self.send_json({'protocol': 1, 'actor': 'local-operator', 'capabilities': ['history', 'schedules-v1']})
+        elif path == '/api/schedules':
+            data = runpy.run_path(str(ROOT / 'scripts/verify-schedule-ui.py'))['fixture']()['inventory']
+            if self.mode == 'discovery':
+                data['schedules'][4].update(name='Proposal discovery', prompt='Read routines/daily-proposal-discovery.md')
+            self.send_json(data)
         elif path == '/api/proposals':
             Handler.reads += 1
             if self.mode == 'error' or self.mode == 'cached-error' and self.reads > 1:
                 self.send_json({'error': 'Synthetic proposal inventory outage'}, 503)
             else:
                 data = fixture()['inventory']
-                if self.mode == 'empty':
+                if self.mode in ('empty', 'first', 'discovery'):
                     data['proposals'] = []
+                if self.mode == 'first':
+                    data['reviewedAt'] = None
                 if self.mode == 'unregistered':
                     data['proposals'][0]['projectId'] = '100000000000000099'
                 if self.mode == 'long':
@@ -105,18 +112,19 @@ def main():
             shutil.copy2(installed / 'libunwind.dll', root)
             win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
-            def capture(name, events=(), light=False, mode='normal', scale=1):
+            def capture(name, events=(), light=False, mode='normal', scale=1, size='1440x940'):
                 Handler.mode, Handler.reads = mode, 0
                 case = root / name
                 state = case / 'state/ThreadDeckRunePrototype'
                 state.mkdir(parents=True)
                 (state / 'preferences.json').write_text(json.dumps({'mode': 'light' if light else 'dark', 'dark': 'charcoal', 'filter': 'all'}))
-                (case / 'input.json').write_text(json.dumps({'events': [tap(.7, 'rail-proposals'), *events]}))
+                opening = [tap(.7, 'rail-proposals')] if size == '1440x940' else [tap(.6, 'workspace-menu'), tap(1.1, 'rail-proposals'), tap(1.7, 'browser-close')]
+                (case / 'input.json').write_text(json.dumps({'events': [*opening, *events]}))
                 path = win + '\\' + name
                 command = f"""$ErrorActionPreference='Stop';
 $env:LOCALAPPDATA='{path}\\state'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
 $env:THREADDECK_RUNE_GPU_REPORT='{path}\\gpu.json';
-$p=Start-Process -FilePath '{win}\\Proposal-Verify.exe' -WorkingDirectory '{win}' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','4','--size','1440x940','--scale','{scale}','--script','{path}\\input.json','--tree','{path}\\tree.json','--snap','{path}\\screen.png') -RedirectStandardError '{path}\\stderr.log' -Wait -PassThru;
+$p=Start-Process -FilePath '{win}\\Proposal-Verify.exe' -WorkingDirectory '{win}' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','4','--size','{size}','--scale','{scale}','--script','{path}\\input.json','--tree','{path}\\tree.json','--snap','{path}\\screen.png') -RedirectStandardError '{path}\\stderr.log' -Wait -PassThru;
 exit $p.ExitCode"""
                 result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=60)
                 assert result.returncode == 0, (result.stdout, result.stderr, (case / 'stderr.log').read_text())
@@ -130,6 +138,30 @@ exit $p.ExitCode"""
 
             def has(nodes, key):
                 assert any(n.get('key') == key for n in nodes), key
+
+            if '--empty' in sys.argv:
+                for i, scene in enumerate(('inspector', 'fishing', 'coffee', 'bugs')):
+                    events = [tap(1.3 + j*.35, key) for j, key in enumerate(['rail-threads', 'rail-proposals'] * i)]
+                    nodes = capture(scene, events, light=i%2 == 1, mode='first' if not i else 'empty')
+                    has(nodes, 'proposal-scene-' + scene)
+                    has(nodes, 'proposal-scan')
+                    title = 'No new proposals' if i else 'No proposals yet'
+                    assert any(n.get('key') == 'proposal-empty-heading' and n.get('text') == title for n in nodes)
+                nodes = capture('compact', size='430x900', mode='first')
+                has(nodes, 'proposal-browse'); has(nodes, 'proposal-scan')
+                nodes = capture('details', [tap(1.7, 'proposal-scan-details')], mode='first')
+                has(nodes, 'proposal-scan-dialog'); has(nodes, 'proposal-scan-close')
+                nodes = capture('filtered', [tap(1.7, 'proposal-filter-progress')], mode='empty')
+                has(nodes, 'proposal-clear-filters')
+                nodes = capture('missing-scan', [tap(1.7, 'proposal-scan')], mode='first')
+                has(nodes, 'proposal-scan-error'); has(nodes, 'proposal-open-schedules')
+                nodes = capture('handoff', [tap(1.7, 'proposal-scan')], mode='discovery')
+                assert any(n.get('key') == 'schedule-title' and n.get('text') == 'Proposal discovery' for n in nodes)
+                assert not any(n.get('key') == 'schedule-confirm-cancel' for n in nodes)
+                nodes = capture('unavailable', mode='error')
+                has(nodes, 'proposal-empty-refresh')
+                print('PASS: 10 Windows DX12 empty proposal scenarios; no mutations.')
+                return
 
             scroll = [{'t': 1.5, 'type': 'wheel', 'key': 'proposals-document', 'dy': -2500}]
             for light in (False, True):

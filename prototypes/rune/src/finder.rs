@@ -172,7 +172,7 @@ pub fn composing(s: &State) -> bool {
 
 /// Preview-phase app shortcut routing: Ctrl+K works even inside native text/Vim fields.
 pub fn shortcuts(s:&mut State,event:&KeyEvent,tx:&mut Tx)->bool{
-    if s.retention.settings { s.finder.space_prefix=None; return false; }
+    if s.retention.settings || s.proposals.empty.details { s.finder.space_prefix=None; return false; }
     if s.startup.configured{let status=s.startup.status();if !status.ready||status.error.is_some(){s.finder.space_prefix=None;return false;}}
     if s.pins.limit_open||s.shell.popup.is_some()||s.preview.open||s.controls.stop_thread.is_some()||s.models.open||s.commands.open||s.project_browser.open||s.rename.open||s.choosing_project||s.schedules.editor.is_some()||s.schedules.confirmation.is_some()||crate::workspace_rail::modal_open(s){s.finder.space_prefix=None;return false;}
     let k=event.is_command('k')&&!event.mods.alt;
