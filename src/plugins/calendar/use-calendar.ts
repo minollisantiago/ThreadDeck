@@ -36,7 +36,8 @@ export function useCalendar(request: CalendarRequest, savedId: string | null) {
       const today = dateInZone(request.timezone)
       const ttl = request.to >= today ? 120_000 : 86_400_000
       if (force || !cached.error && (!cached.report || Date.now() - cached.report.generatedAt > ttl)) {
-        update(cached, !cached.report)
+        // Keep the toolbar busy through the handoff from cache read to refresh.
+        update({ ...cached, error: null }, true)
         await poll(await calendarOperation('refresh', request, controller.signal))
       } else await poll(cached)
     })().catch(fail)

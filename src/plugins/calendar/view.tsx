@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { CalendarRange, ChevronLeft, ChevronRight, Copy, MessageSquare, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
+import { CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Copy, MessageSquare, RefreshCw, SlidersHorizontal, X } from 'lucide-react'
+import working from '../../chat/voice-ui/hush-working.apng'
+import still from '../../chat/voice-ui/hush-working.png'
 import { calendarRequestSchema, currentWeek, dateInZone, shiftDate, type CalendarReport, type CalendarRequest, type CalendarSession } from '../../../shared/calendar'
 import type { Session } from '../../../shared/model'
 import { Button } from '../../components/ui/button'
@@ -56,6 +58,31 @@ function ActivityDetails({ session, block, report, projects, open, close }: { se
       <SessionChanges session={session} />
       <h3>First recorded request</h3><p className="calendar-excerpt">{session.prompt}</p><h3>Recorded outcome</h3><p className="calendar-excerpt">{session.outcome}</p><h3>Confirmed commits</h3>{session.commits.length ? <ul className="calendar-detail-commits">{session.commits.map(commit => <li key={commit.hash}><strong>{commit.subject}</strong><code>{commit.hash.slice(0, 7)}</code><DiffStats stats={commit.stats || {}} /><pre>{commit.files.join('\n')}</pre></li>)}</ul> : <p>No linked commits. This does not imply unfinished work.</p>}{session.possible.length > 0 && <p>{session.possible.length} repository/time-only matches are possible, not confirmed.</p>}<details><summary>Source details</summary><p>{session.directory}<br />{session.id}<br />Collected {new Date(report.generatedAt).toLocaleString()}</p><p>Outcomes describe retained evidence at the reporting cutoff, not a current completion audit.</p></details></div>
     <footer>{conversation ? <Button onClick={() => { close(); open(conversation) }}><MessageSquare size={14} />Open thread</Button> : discord ? <a href={discord} target="_blank" rel="noreferrer">Open original Discord thread ↗</a> : <span>Conversation unavailable in the local inventory.</span>}<Button variant="outline" onClick={close}>Close</Button></footer></dialog>
+}
+
+const refreshLabels = {
+  busy: ['Updating calendar…', 'Updating…'], ready: ['Calendar updated', 'Updated'],
+  error: ['Update failed', 'Failed'], saved: ['Saved snapshot', 'Saved'], empty: ['No report yet', 'No report'],
+}
+
+function CalendarRefresh({ state, saved, status }: { state: ReturnType<typeof useCalendar>; saved: boolean; status: string }) {
+  const busy = state.loading || state.refreshing
+  const phase = busy ? 'busy' : state.error ? 'error' : saved ? 'saved' : state.report ? 'ready' : 'empty'
+  const retry = phase === 'error' && !saved
+  const [label, compact] = refreshLabels[phase]
+  return <div className="calendar-refresh" data-state={phase} title={state.error || status}>
+    <picture aria-hidden="true">
+      {busy && <source media="(prefers-reduced-motion: no-preference)" srcSet={working} />}
+      <img src={still} alt="" width="48" height="26" />
+    </picture>
+    {(phase === 'ready' || phase === 'error') && <svg className="calendar-monitor" aria-hidden="true" viewBox="0 0 21 13" shapeRendering="crispEdges">
+      <path fill="currentColor" d={phase === 'ready' ? 'M4 6h3v2h2V6h2V4h2V2h3v3h-2v2h-2v2h-2v2H7V9H4Z' : 'M6 2h3v2h3V2h3v3h-2v3h2v3h-3V9H9v2H6V8h2V5H6Z'} />
+    </svg>}
+    <span aria-hidden="true">{label}</span><span aria-hidden="true">{compact}</span>
+    <Button variant="ghost" aria-label={retry ? 'Retry' : 'Refresh calendar'} disabled={busy || saved} onClick={state.refresh}>
+      {retry ? 'Retry' : <RefreshCw aria-hidden="true" size={14} />}
+    </Button>
+  </div>
 }
 
 export default function CalendarView({ projects, open, timezone, sidebarHost }: PluginViewProps) {
@@ -116,16 +143,19 @@ export default function CalendarView({ projects, open, timezone, sidebarHost }: 
     <header className="calendar-toolbar" aria-label="Calendar controls">
       <h1 className="calendar-title">Calendar</h1>
       <nav className="calendar-week-nav" aria-label="Calendar week"><Button variant="ghost" size="icon" aria-label="Previous week" onClick={() => browse({ ...range, from: shiftDate(range.from, -7), to: shiftDate(range.to, -7) })}><ChevronLeft aria-hidden="true" size={16} /></Button><Button className="calendar-range-trigger" variant="ghost" aria-label={`Choose dates, ${dateLabel(range.from)} – ${dateLabel(range.to)}`} popoverTarget={settingsId} aria-haspopup="dialog" aria-expanded={settingsOpen} aria-controls={settingsId}>{dateLabel(range.from)} – {dateLabel(range.to)}<span className="calendar-range-year">{range.from.slice(0, 4)}{range.to.slice(0, 4) !== range.from.slice(0, 4) ? `–${range.to.slice(0, 4)}` : ''}</span></Button><Button variant="ghost" size="icon" aria-label="Next week" onClick={() => browse({ ...range, from: shiftDate(range.from, 7), to: shiftDate(range.to, 7) })}><ChevronRight aria-hidden="true" size={16} /></Button><Button variant="outline" className="calendar-this-week" onClick={() => browse({ ...range, ...currentWeek(displayZone), timezone: displayZone })}>This week</Button></nav>
-      <label className="calendar-project-filter"><span className="sr-only">Filter calendar project</span><select aria-label="Filter calendar project" value={project} onChange={event => setProject(event.target.value)}><option value="">All report projects</option>{data?.projects.map(p => <option key={p.directory} value={p.directory}>{p.name}</option>)}</select></label>
-      <div className="calendar-toolbar-actions"><span className="calendar-status-dot" data-state={state.error ? 'error' : state.loading || state.refreshing ? 'busy' : savedId ? 'saved' : report ? 'ready' : 'empty'} aria-hidden="true" title={state.error || status} /><Button variant="ghost" size="icon" aria-label="Refresh calendar" disabled={state.loading || state.refreshing || Boolean(savedId)} onClick={state.refresh}><RefreshCw aria-hidden="true" size={15} /></Button><Button className="calendar-settings-trigger" variant="ghost" size="icon" aria-label="Dates and reporting timezone" title="Dates and reporting timezone" popoverTarget={settingsId} aria-haspopup="dialog" aria-expanded={settingsOpen} aria-controls={settingsId}><SlidersHorizontal aria-hidden="true" size={16} /></Button></div>
+      <label className="calendar-project-filter"><span className="sr-only">Filter calendar project</span><select aria-label="Filter calendar project" value={project} onChange={event => setProject(event.target.value)}><option value="">All report projects</option>{data?.projects.map(p => <option key={p.directory} value={p.directory}>{p.name}</option>)}</select><ChevronDown aria-hidden="true" size={14} /></label>
+      <div className="calendar-toolbar-actions">
+        <CalendarRefresh state={state} saved={Boolean(savedId)} status={status} />
+        <Button className="calendar-settings-trigger" variant="ghost" size="icon" aria-label="Dates and reporting timezone" title="Dates and reporting timezone" popoverTarget={settingsId} aria-haspopup="dialog" aria-expanded={settingsOpen} aria-controls={settingsId}><SlidersHorizontal aria-hidden="true" size={16} /></Button>
+      </div>
     </header>
     <div ref={settings} id={settingsId} popover="auto" role="dialog" aria-labelledby={`${settingsId}-title`} className="calendar-range-picker" onToggle={event => { setSettingsOpen(event.newState === 'open'); if (event.newState === 'open') event.currentTarget.querySelector('input')?.focus({ preventScroll: true }) }}>
       <header><h2 id={`${settingsId}-title`}>Dates and reporting timezone</h2><Button variant="ghost" size="icon" aria-label="Close calendar settings" popoverTarget={settingsId} popoverTargetAction="hide"><X aria-hidden="true" size={16} /></Button></header>
       <form onSubmit={apply}><label>From<input type="date" required autoFocus value={form.from} aria-invalid={Boolean(formError)} aria-describedby="calendar-range-help calendar-range-error" onChange={event => setForm({ ...form, from: event.target.value })} /></label><label>To<input type="date" required value={form.to} aria-invalid={Boolean(formError)} aria-describedby="calendar-range-help calendar-range-error" onChange={event => setForm({ ...form, to: event.target.value })} /></label><label className="calendar-timezone-field">Reporting timezone<input required value={form.timezone} aria-invalid={Boolean(formError)} aria-describedby="calendar-range-help calendar-range-error" onChange={event => setForm({ ...form, timezone: event.target.value })} /></label><p id="calendar-range-help">1–7 inclusive calendar days. Default week: Sunday–Saturday.</p><p id="calendar-range-error" role={formError ? 'alert' : undefined}>{formError}</p><p className="calendar-report-status">{status}{savedId && ' · Use This week or choose dates to return to browsing.'}{savedId && ' Refresh is unavailable for saved snapshots.'}</p><Button variant="outline" type="submit">Show range</Button></form>
     </div>
-    <span className="calendar-status sr-only" role="status">{status}</span>
+    <span className="calendar-status sr-only" role="status">{!state.error && status}</span>
     {showLoader && <CalendarLoading from={range.from} to={range.to} collecting={state.refreshing} saved={Boolean(savedId)} />}
-    {state.error && <div className="calendar-error" role="alert">{state.error} {report && 'Showing the last collected report.'}<Button variant="outline" disabled={state.refreshing || Boolean(savedId)} onClick={state.refresh}>Retry</Button></div>}
+    {state.error && <div className="calendar-error" role="alert">{state.error} {report && 'Showing the last collected report.'}</div>}
     {data && report && <div className="calendar-body"><TooltipProvider delayDuration={250}><section className="calendar-schedule" aria-label="Recorded activity calendar"><div className="calendar-scroll" ref={scroll} tabIndex={0} aria-label="Scrollable activity timeline"><div className="calendar-grid" style={{ '--calendar-days': data.dates.length } as CSSProperties}><div className="calendar-time-heading" />{data.dates.map((date, index) => {
       const day = dateInZone(displayZone, date), weekday = new Intl.DateTimeFormat(undefined, { timeZone: displayZone, weekday: 'short' }).format(date)
       const activity = project ? `${new Set(shown.filter(block => block.day === index).map(block => block.session)).size} sessions` : hours(data.daily[index])
