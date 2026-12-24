@@ -1,5 +1,5 @@
-//! Persist OS-confirmed placement through Rune's supported restore API. Do not
-//! infer restore bounds from maximized geometry or implement monitor/DPI math.
+//! Persist OS-confirmed placement through Rune. Fit only at startup: Windows
+//! owns live resize, Snap, and maximize/restore transitions.
 use crate::State;
 use rune::{App, Tx, WindowHandle, WindowPlacement};
 use serde::{Deserialize, Serialize};
@@ -61,13 +61,58 @@ impl Store {
         self.dirty = false; self.due = None; Ok(())
     }
 }
-pub fn restore(app: App<State>, key: &str) -> App<State> {
+pub const MIN_SIZE: (f32, f32) = (430.0, 400.0);
+
+// Match Electron's mobileBounds / fitWindowBounds. Rune stores physical pixels,
+// so only scale the size and local offsets, never the global monitor origin.
+fn fit_windows(saved: Option<WindowPlacement>, displays: &[rune::Display]) -> Option<WindowPlacement> {
+    let primary = displays.iter().find(|d| d.primary).or_else(|| displays.first())?;
+    let bounds = saved.map(|p| p.restore.unwrap_or((p.position, p.content_size)));
+    let display = bounds.and_then(|((x,y),(w,h))| {
+        let overlap = |a:i32, len:u32, b:i32, size:u32| {
+            let right = (i64::from(a)+i64::from(len)).min(i64::from(b)+i64::from(size));
+            (right-i64::from(a.max(b))).max(0)
+        };
+        displays.iter().filter_map(|d| {
+            let area = overlap(x,w,d.position.0,d.size.0) * overlap(y,h,d.position.1,d.size.1);
+            (area > 0).then_some((area,d))
+        }).max_by_key(|(area,d)| (*area,d.primary)).map(|(_,d)| d)
+    }).unwrap_or(primary);
+    let ((left,top),(width,height)) = display.work_area();
+    let scale = display.scale;
+    if width == 0 || height == 0 || !(0.25..=8.0).contains(&scale) { return None; }
+    let min_w = (f64::from(MIN_SIZE.0)*scale).round() as u32;
+    let min_h = (f64::from(MIN_SIZE.1)*scale).round() as u32;
+    let mut p = saved.unwrap_or_default();
+    let (position, size) = if let Some(((x,y),(w,h))) = bounds {
+        let ratio = scale / p.scale;
+        let w = ((f64::from(w)*ratio).round() as u32).max(min_w).min(width);
+        let h = ((f64::from(h)*ratio).round() as u32).max(min_h).min(height);
+        let origin = p.display.map(|(pos,_)| pos).unwrap_or(display.position);
+        let fit = |v:i32, old:i32, new:i32, start:i32, room:u32| {
+            let offset = (f64::from(v)-f64::from(old))*ratio;
+            (f64::from(new)+offset).round().clamp(f64::from(start),f64::from(start)+f64::from(room)) as i32
+        };
+        ((fit(x,origin.0,display.position.0,left,width-w),fit(y,origin.1,display.position.1,top,height-h)),(w,h))
+    } else { ((left,top),(min_w.min(width),height)) };
+    if p.restore.is_some() { p.restore = Some((position,size)); }
+    p.position = position; p.content_position = position; p.content_size = size;
+    p.scale = scale; p.display = Some((display.position,display.size)); p.work_area = Some(((left,top),(width,height)));
+    p.minimized = false; p.full_screen = false;
+    Some(p)
+}
+
+pub fn restore(app: App<State>, key: &str, displays: &[rune::Display]) -> App<State> {
     if !enabled() { return app; }
-    match path(key).and_then(|path| load(&path)) {
-        Ok(Some(saved)) => app.window_placement(saved.placement),
-        Ok(None) => app,
-        Err(error) => { eprintln!("Window placement ignored: {error}"); app }
+    let saved = match path(key).and_then(|path| load(&path)) {
+        Ok(value) => value.map(|s| s.placement),
+        Err(error) => { eprintln!("Window placement ignored: {error}"); None }
+    };
+    if cfg!(windows) && (saved.is_some() || key == "main")
+        && let Some(fitted) = fit_windows(saved, displays) {
+        return app.window_placement(fitted);
     }
+    match saved { Some(p) => app.window_placement(p), None => app }
 }
 pub fn observe(s: &mut State, placement: WindowPlacement, tx: &mut Tx) -> bool {
     if enabled() { s.window_state.observe(placement); if s.window_state.dirty { tx.wake_after(Duration::from_millis(350)); } } false
@@ -86,6 +131,27 @@ pub fn flush(s: &mut State) {
 }
 #[cfg(test)] mod tests {
     use super::*;
+    fn display(x: i32, scale: f64) -> rune::Display {
+        rune::Display { id: None, name: None, position: (x,0), size: (1920,1080), scale, primary: x == 0 }
+    }
+    #[test] fn restore_scales_local_offsets_on_a_negative_origin_and_keeps_maximized_bounds() {
+        let screens = [display(0,1.0), display(-1920,1.5)];
+        let p = WindowPlacement { position: (-1920,0), content_size: (1920,1080), scale: 1.25,
+            display: Some(((-1920,0),(1920,1080))), maximized: true, restore: Some(((-1820,50),(1000,750))), ..Default::default() };
+        let fitted = fit_windows(Some(p), &screens).unwrap();
+        assert!(fitted.maximized);
+        assert_eq!(fitted.restore, Some(((-1800,60),(1200,900))));
+        assert_eq!(fit_windows(Some(fitted), &screens).unwrap(), fitted);
+    }
+    #[test] fn first_launch_and_disconnected_monitor_fit_the_remaining_screen() {
+        let screens = [display(0,1.25)];
+        assert_eq!(fit_windows(None, &screens).unwrap().content_size, (538,1080));
+        let p = WindowPlacement { position: (2040,120), content_size: (3000,1500), scale: 1.0,
+            display: Some(((1920,0),(3840,2160))), ..Default::default() };
+        let fitted = fit_windows(Some(p), &screens).unwrap();
+        assert_eq!((fitted.position,fitted.content_size), ((0,0),(1920,1080)));
+        assert_eq!(fit_windows(Some(p), &[]), None);
+    }
     #[test] fn placements_keep_os_restore_geometry_and_reject_unusable_data() {
         let p = WindowPlacement { position: (-1920, 0), content_size: (1920, 1080), scale: 1.25, maximized: true, restore: Some(((-1800, 30), (1200, 800))), ..Default::default() };
         let bytes = serde_json::to_vec(&Saved { version: 1, placement: p }).unwrap(); let restored: Saved = serde_json::from_slice(&bytes).unwrap(); assert_eq!(restored.placement, p);

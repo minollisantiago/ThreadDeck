@@ -180,6 +180,44 @@ mod tests {
     fn key(rt:&mut Runtime<State>,key:rune::Key,cmd:bool,shift:bool){
         rt.key(rune::KeyEvent{key,mods:rune::Mods{cmd,shift,..Default::default()}});rt.frame(0.0);
     }
+    fn focused(rt: &Runtime<State>, key: &str) -> bool {
+        rt.elements().iter().any(|e| e.key.as_deref()==Some(key) && e.focused && !e.inert)
+    }
+    #[test]fn drawer_search_shortcuts_return_to_a_visible_opener_after_resize(){
+        for (shortcut,shift) in [(rune::Key::Command('k'),false),(rune::Key::Command('k'),true),(rune::Key::Tab,false)] {
+            let mut rt=runtime(false,false);rt.on_key=Some(crate::shell::input_key);
+            click(&mut rt,"search-close");
+            rt.set_viewport((960.0,800.0),1.0);for _ in 0..3{rt.frame(0.016);}
+            rt.update(crate::responsive::toggle);rt.frame(0.016);
+            assert!(focused(&rt,"sidebar-search"));
+            key(&mut rt,shortcut,true,shift);
+            assert!(focused(&rt,"thread-search") && !rt.state.responsive.drawer);
+            assert_eq!(rt.state.finder.mode==Mode::History,shift);
+            rt.set_viewport((480.0,800.0),1.0);for _ in 0..3{rt.frame(0.016);}
+            key(&mut rt,rune::Key::Escape,false,false);
+            assert!(focused(&rt,"workspace-menu"));
+            assert!(rt.state.composer.outgoing.is_empty());
+        }
+    }
+    #[test]fn switching_windows_cancels_partial_chords_and_preserves_draft_focus(){
+        for detached in [false,true] {
+            let mut rt=runtime(true,detached);rt.on_key=Some(crate::shell::input_key);
+            click(&mut rt,"search-close");
+            key(&mut rt,rune::Key::Command('p'),true,false);
+            assert!(rt.state.composer.editor_prefix.is_some());
+            rt.update(|s,tx|crate::window_focus(s,false,tx));rt.frame(0.0);
+            rt.update(|s,tx|crate::window_focus(s,true,tx));rt.frame(0.0);
+            key(&mut rt,rune::Key::Text("p".into()),false,false);
+            assert!(!rt.state.composer.expanded);
+            assert_eq!(rt.state.composer.drafts[A].text.text,"Keep my unsent café draftp");
+            rt.update(|_,tx|tx.blur());rt.frame(0.0);
+            key(&mut rt,rune::Key::Text(" ".into()),false,false);
+            rt.update(|s,tx|crate::window_focus(s,false,tx));rt.frame(0.0);
+            rt.update(|s,tx|crate::window_focus(s,true,tx));rt.frame(0.0);
+            key(&mut rt,rune::Key::Text(" ".into()),false,false);
+            assert!(!rt.state.finder.active && rt.state.composer.outgoing.is_empty());
+        }
+    }
     #[test]fn ctrl_k_cycles_session_titles_and_published_history_from_the_composer(){
         let mut rt=runtime(true,false);rt.on_key=Some(crate::shell::input_key);click(&mut rt,"search-close");
         key(&mut rt,rune::Key::Command('k'),true,false);assert!(rt.state.finder.active&&rt.state.finder.mode==Mode::Titles);
