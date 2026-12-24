@@ -20,7 +20,7 @@ pub fn observe(s:&mut State,[_,_,w,h]:[f32;4],tx:&mut Tx){
     if before!=narrow(s){s.responsive.drawer=false;}
     tx.request_poll();
 }
-fn trigger(s:&State)->&'static str{if mobile(s){"workspace-menu"}else{"sidebar-toggle"}}
+pub fn trigger(s:&State)->&'static str{if mobile(s){"workspace-menu"}else{"sidebar-toggle"}}
 pub fn close(s:&mut State,tx:&mut Tx){s.responsive.drawer=false;if !mobile(s)||has_document(s){tx.focus(trigger(s),true);}}
 pub fn toggle(s:&mut State,tx:&mut Tx){
     if narrow(s){s.responsive.drawer=!is_open(s);if s.responsive.drawer{tx.focus("sidebar-search",true);}else{tx.focus(trigger(s),true);}}
@@ -30,7 +30,12 @@ pub fn reveal(s:&mut State,tx:&mut Tx){if narrow(s){s.responsive.drawer=true;tx.
 pub fn input_key(s:&mut State,e:&KeyEvent,tx:&mut Tx)->bool{
     if !is_open(s){return false;}
     if e.key==Key::Escape{close(s,tx);return true;}
-    if e.mods.cmd&&!e.mods.alt&&(matches!(e.key,Key::Command('k'))||matches!(&e.key,Key::Text(k)if k.eq_ignore_ascii_case("k"))){s.responsive.drawer=false;crate::finder::activate(s,tx);return true;}
+    // The modal stops ancestor previews. Route search through the same scope
+    // and repeat handling as the desktop rail, including Ctrl+Shift+K and Ctrl+Tab.
+    if e.mods.cmd && !e.mods.alt && (e.is_command('k') || e.key==Key::Tab) {
+        crate::finder::shortcuts(s,e,tx);
+        return true;
+    }
     // Never forward a hidden composer's Send/Queue or editor chord through a drawer.
     e.mods.cmd||e.mods.alt
 }

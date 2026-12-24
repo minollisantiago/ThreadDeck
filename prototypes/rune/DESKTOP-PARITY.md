@@ -63,8 +63,8 @@ minimize/restore and WM_CLOSE. D3D12 checks cover the 38-point strip, light them
 fractional rendering scale, app-modal caption presence and native fallback. Unit
 tests cover fullscreen layout and restoration. Windows 11 Snap-hover, Aero Snap
 gestures, Alt+Space interaction, mixed-monitor DPI changes and screen-reader
-speech remain unverified. Existing 1080/680-point minimum widths still restrict
-some Snap zones; this feature does not silently change the content layout policy.
+speech remain unverified. Both main and detached windows have a 430×400-point
+minimum. See Window placement for verification at Snap-sized widths.
 
 ## Separate conversation windows
 
@@ -82,8 +82,12 @@ cross-window conflicts and close behavior remain intact.
 
 Native GPU fixtures verify cross-window reuse, guarded close/reopen and sidebar
 context-menu opening, alongside the existing independent draft/finder checks.
-Window show/focus uses Rune's supported unminimize path; an actual minimized
-detached-window reactivation still needs a human OS check. Unlike Electron's
+On Windows, reopening a minimized thread restored the same HWND without
+creating a duplicate. The placement probe uses UI Automation and GetForegroundWindow
+to verify the restored editor has keyboard focus. Leaving a window cancels partial
+Ctrl+P and double-Space chords. The drawer routes Ctrl+K, Ctrl+Shift+K and Ctrl+Tab
+through the desktop search handler; Escape returns to the current layout's opener.
+Unlike Electron's
 main-window-close teardown, closing one native window intentionally leaves other
 native conversation windows alive, preserving the established native contract.
 
@@ -197,15 +201,21 @@ each detached thread use independent Rust-owned `window-placements/*.json` files
 Updates are debounced, locked and atomically replaced; close/quit samples and
 flushes the latest available placement. Minimized/fullscreen frames do not
 overwrite the previous normal/maximized state, so restart always opens visibly.
-Rune drops positions with no grabbable title strip on a connected display.
-Invalid/version-mismatched files fall back to a usable default, not an invisible
-window. Scripted captures/demo mode never read/write placement preferences.
+On Windows the main window initially opens at the primary work area's upper
+left, 430 logical points wide and as tall as the work area, matching Electron's
+`mobileBounds`. A valid saved placement takes precedence. Before showing the
+window, Rune reports the connected displays; the app fits the saved normal frame
+to the display with the greatest overlap, falling back to the primary display.
+Scale changes apply to the content size and monitor-local offsets. Invalid files
+use first-launch defaults. Scripted captures/demo mode ignore placement files.
 
 Verified on Windows 10: normal bounds across process restart, detached close/reopen
 without changing main geometry, maximized restart, minimize safety, restoring the
 normal frame after maximizing, off-screen recovery and corrupt-file fallback.
-The native probe matches settled conversation HWNDs (not transient startup
-windows). Mixed-monitor DPI/hot-unplug still needs testing on suitable hardware.
+`scripts/verify-window-state.py` exercised two 1920×1080 displays at 96 DPI,
+430×1040 first launch, 960/640/480-pixel resize zones with reachable navigation
+and Send actions, and a simulated DPI change using a disposable saved frame.
+Physical mixed-DPI movement, hot-unplug and actual Snap gestures remain manual.
 
 ## Windows taskbar identity
 

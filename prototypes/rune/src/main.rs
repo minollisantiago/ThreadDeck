@@ -554,10 +554,23 @@ fn initial() -> State {
     }
 }
 
+fn window_focus(s: &mut State, focused: bool, tx: &mut Tx) {
+    s.window_focused = focused;
+    if focused {
+        catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s);
+    } else {
+        // A second key after switching windows starts a new gesture. Leave the
+        // focused control, draft selection, and open search local to this window.
+        s.composer.editor_prefix = None;
+        s.finder.space_prefix = None;
+        s.startup_loom.release_pointer(tx.t());
+    }
+}
+
 fn application(detached: bool) -> App<State> {
     let title = "ThreadDeck · Rust client";
     let mut spec = AppSpec::new(title, (if detached { 960.0 } else { 1440.0 }, if detached { 800.0 } else { 940.0 }), initial, ui::view);
-    spec.min_size = Some((430.0,400.0));
+    spec.min_size = Some(window_state::MIN_SIZE);
     spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
     spec.families = ("JetBrains Mono", "JetBrains Mono");
     spec.setup = Some(|s: &mut State, waker| {
@@ -599,7 +612,7 @@ fn application(detached: bool) -> App<State> {
     spec.poll = Some(poll);
     spec.on_key = Some(shell::input_key);
     let app = App::new(spec).args(std::env::args().skip(1).filter(|arg| !arg.starts_with("--launch-services=") && arg != "--native-chrome").collect::<Vec<_>>()).srgb_blend(true).compositor(gpu::Probe::default())
-        .on_focus(|s, focused, tx| { s.window_focused = focused; if !focused { s.startup_loom.release_pointer(tx.t()); } if focused { catch_up::sync(s); pins::sync(s); later::sync(s); read_actions::sync(s); } })
+        .on_focus(window_focus)
         .on_visibility(|s, visible, tx| { s.window_visible = visible; if !visible { s.startup_loom.release_pointer(tx.t()); } })
         .on_placement(window_state::observe)
         .on_close_request(|s, tx| if proposal_actions::can_close(s, tx) && schedule_editor::can_close(s, tx) && draft_store::flush(s) { catch_up::flush(s); window_state::flush(s); if desktop::close_to_tray(s) { rune::CloseResponse::Defer } else { rune::CloseResponse::Close } } else { rune::CloseResponse::Defer })
@@ -626,7 +639,15 @@ fn main() {
     if std::env::args().any(|arg| arg == "--desktop-self-test") {
         if let Err(error) = desktop::native_smoke_test() { eprintln!("Desktop self-test failed: {error}"); std::process::exit(1); } return;
     }
-    window_state::restore(application(false), "main").run();
+    if cfg!(windows) && window_state::enabled() {
+        // The display factory runs after DPI-aware monitor discovery, before the
+        // first visible frame. application() supplies the filtered CLI arguments.
+        rune::run_windows_with_args(Default::default(), [], |displays| {
+            [rune::WindowSpec::from_app("main", window_state::restore(application(false), "main", displays))]
+        });
+    } else {
+        window_state::restore(application(false), "main", &[]).run();
+    }
 }
 
 fn detach(s: &mut State, session: Session) {

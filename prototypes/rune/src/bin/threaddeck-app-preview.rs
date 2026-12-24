@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(target_os="windows",windows_subsystem="windows")]
 #[path="../appearance.rs"] mod appearance;
+#[cfg(windows)] #[path="../window_edge.rs"] mod window_chrome;
 #[path="../app_preview/mod.rs"] mod app_preview;
 fn main(){
     #[cfg(windows)]if let Err(error)=app_preview::run(){eprintln!("Local app preview: {error}");std::process::exit(1);}

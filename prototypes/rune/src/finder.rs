@@ -86,7 +86,6 @@ fn score(query: &str, label: &str) -> f64 {
 }
 
 pub fn activate(s: &mut State, tx: &mut Tx) {
-    s.responsive.drawer=false;
     remember_focus(s,tx);
     s.finder.space_prefix=None;
     if !s.finder.active || s.finder.mode != Mode::Titles { crate::route_history::checkpoint(s); }
@@ -101,13 +100,31 @@ pub fn activate(s: &mut State, tx: &mut Tx) {
 pub fn close(s: &mut State, tx: &mut Tx) {
     let restore=s.finder.return_focus.take();
     s.finder.clear();
-    if let Some(key)=restore{tx.focus(key,true);}else{focus_conversation(s, tx);}
+    // The drawer and its opener can both disappear during search (e.g. Snap).
+    match restore.as_deref() {
+        Some("sidebar-toggle" | "workspace-menu") => tx.focus(crate::responsive::trigger(s),true),
+        Some("sidebar-search") if crate::responsive::narrow(s) && !crate::responsive::is_open(s) => {
+            tx.focus(crate::responsive::trigger(s),true);
+        }
+        Some(key) => tx.focus(key,true),
+        None => focus_conversation(s,tx),
+    }
 }
-pub fn remember_focus(s:&mut State,tx:&Tx){if !s.finder.active{s.finder.return_focus=tx.focused().map(str::to_owned);}}
+pub fn remember_focus(s:&mut State,tx:&Tx){
+    if !s.finder.active {
+        s.finder.return_focus = if s.responsive.drawer {
+            Some(crate::responsive::trigger(s).into())
+        } else { tx.focused().map(str::to_owned) };
+    }
+    s.responsive.drawer=false;
+    s.composer.editor_prefix=None;
+}
 pub fn focus_conversation(s: &State, tx: &mut Tx) {
     if s.conversation_visible()
         && let Some(key) = s.draft_key() { tx.focus(format!("composer-{key}"), true); }
-    else if !s.detached && !s.preferences.sidebar_hidden { tx.focus("sidebar-search", true); }
+    else if !s.detached && crate::responsive::is_open(s) { tx.focus("sidebar-search",true); }
+    else if !s.detached && (crate::responsive::narrow(s) || s.preferences.sidebar_hidden) { tx.focus(crate::responsive::trigger(s),true); }
+    else if !s.detached { tx.focus("sidebar-search", true); }
     else { tx.blur(); }
 }
 
