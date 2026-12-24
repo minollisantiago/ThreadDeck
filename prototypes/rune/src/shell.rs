@@ -8,12 +8,10 @@ pub enum Popup { Interface, Profile, Threads, Shortcuts, Desktop, Storage }
 pub struct Shell {
     pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, pub cache: Option<ImageCache>,
     pub rail: crate::workspace_rail::Rail,
-    pub composer_hovered: bool, pub latest_hovered: bool, pub latest_focused: bool,
-    pub attachment_hovered: bool, pub attachment_focused: bool,
     pub sidebar_resizing: bool,
 }
 impl Shell {
-    pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None, rail: Default::default(), composer_hovered:false, latest_hovered:false, latest_focused:false, attachment_hovered:false, attachment_focused:false, sidebar_resizing:false } }
+    pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None, rail: Default::default(), sidebar_resizing:false } }
     pub fn load_icons(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         let cache = ImageCache::new(waker);
         macro_rules! icon { ($name:literal) => { self.icons.insert($name, cache.load(include_bytes!(concat!("../assets/icons/", $name, ".png")) as &[u8])); }; }
@@ -167,12 +165,17 @@ pub(crate) fn summary_pill(s: &State, count: Option<usize>, name: &str, state: &
         .child(text(count).key(format!("overview-{name}-count")).font(TextStyle::new(11.0, 600.0).lh(17.05)).color(ink))
         .child(text(name).font(font(11.0)).color(ink))
 }
+// src/styles.css --motion-fast, CSS ease. Only animate paint, never geometry.
+fn sidebar_motion() -> rune::Anim {
+    rune::Curve::tween(0.12, rune::Easing::cubic(0.25, 0.1, 0.25, 1.0)).into()
+}
 // Sidebar tools use the same 30px boxes / 16px Lucide strokes as Electron.
 pub(crate) fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, outlined: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
     el().key(key).role("button").label(label).help(label).focusable(true).size(30.0, 30.0).center().radius(if outlined { 8.0 } else { 7.0 })
         .border(if outlined { 1.0 } else { 0.0 }, t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+        .hover_motion(sidebar_motion(), sidebar_motion())
         .child(icon(s, name, 16.0, if outlined { t.text } else { t.muted })).on_press(callback)
 }
 fn toggle_groups(s: &mut State) {
@@ -239,7 +242,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .child(col().grow(1.0).min_w(0.0).pl(6.0).pr(58.0)
             .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(12.0, if attention { 600.0 } else { 400.0 }).lh(19.8))
                 .color(if selection.is_some() { t.text } else if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
-                .group_color(t.text).w_full().truncate().help_when_truncated(session.title.clone())))
+                .group_color(t.text).group_motion(sidebar_motion(), sidebar_motion()).w_full().truncate().help_when_truncated(session.title.clone())))
         .child(flags)
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
@@ -313,7 +316,8 @@ pub fn browser(s: &State) -> El {
                     .child(pills)
                     .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| { if !s.preferences.state_groups { crate::read_actions::project_menu(s, project_index, project_anchor.clone(), tx); } }))
                     .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); });
-            let heading = if light.is_some() { heading.hover_fill(t.row) } else { heading };
+            let heading = heading.hover_fill(if light.is_some() { t.row } else { appearance::mix(t.row, t.surface, 0.35) })
+                .hover_motion(sidebar_motion(), sidebar_motion());
             let mut header = row().key(format!("project-heading-{name}")).w_full().px(14.0).gap(6.0).center_y().child(heading);
             if !s.preferences.state_groups && unread_count > 0 {
                 let (ink, fill) = s.preferences.badge("unread"); let sessions = project.sessions.clone();
@@ -355,7 +359,7 @@ pub fn browser(s: &State) -> El {
     let caption = if s.preferences.state_groups { "STATES" } else { "PROJECTS" };
     let project_names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| selection.visible(s, session))).map(|p| &p.name).collect();
     let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
-    let has_unread = s.projects.iter().flat_map(|p| &p.sessions).any(|session| unread(s, session));
+    let unread_count = s.projects.iter().flat_map(|p| &p.sessions).filter(|session| unread(s, session)).count();
     col().key("thread-sidebar").role("navigation").label("Conversations").w(430.0).h_full().px(17.0).pt(23.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
         .child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text))
         .child(el().h(24.0))
@@ -370,8 +374,10 @@ pub fn browser(s: &State) -> El {
         .child(row().w_full().h(30.0).px(2.0).center_y().child(text(format!("{caption}  {group_count:02}")).font(font(11.0).tracking(1.4)).color(t.subtle).grow(1.0))
             .child(row().gap(3.0)
                 .child(if !s.preferences.state_groups { sidebar_tool(s, "toggle-projects", if all_collapsed { "Expand all projects" } else { "Collapse all projects" }, if all_collapsed { "ChevronsUpDown" } else { "ChevronsDownUp" }, false, |s, _| toggle_groups(s)).expanded(!all_collapsed && !project_names.is_empty()).controls("thread-projects").disabled(project_names.is_empty()) } else { el() })
-                .child(sidebar_tool(s, "mark-all-read-toolbar", "Mark all as read", "CheckCheck", false, |s, _| crate::read_actions::all(s)).disabled(!has_unread))
+                .child(sidebar_tool(s, "mark-all-read-toolbar", "Mark all as read", "CheckCheck", false, |s, _| crate::read_actions::all(s))
+                    .help(if unread_count == 1 { "Mark 1 unread response as read".into() } else { format!("Mark all {unread_count} unread responses as read") }).disabled(unread_count == 0))
                 .child(sidebar_tool(s, "thread-options", "Group threads", "Group", false, |s, tx| toggle_popup(s, Popup::Threads, tx))
+                    .fill(if s.shell.popup == Some(Popup::Threads) { t.row } else { t.surface })
                     .help(if s.preferences.state_groups { "Group threads by state" } else { "Group threads by project" })
                     .expanded(s.shell.popup == Some(Popup::Threads)).controls("dock-popup")
                     .on_key(|s: &mut State, e, tx| {

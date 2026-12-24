@@ -136,8 +136,7 @@ pub fn view(s: &State) -> El {
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
     let small=crate::responsive::small(s);
-    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(if small{12.0}else{34.0}).pb(if small{12.0}else{14.0})
-        .on_hover_change(|s:&mut State,inside,_|s.shell.composer_hovered=inside);
+    let mut panel = col().key("composer-panel").role("region").label("Prompt composer").w_full().max_w(930.0).px(if small{12.0}else{34.0}).pb(if small{12.0}else{14.0});
     if s.composer.expanded {
         panel = panel.max_w(f32::MAX).grow(1.0).min_h(0.0).h_full().label("Expanded prompt editor")
             .child(row().key("expanded-editor-heading").w_full().py(22.0).justify_end()

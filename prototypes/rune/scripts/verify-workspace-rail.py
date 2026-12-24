@@ -16,7 +16,7 @@ support = runpy.run_path(str(ROOT / 'scripts/verify-thread-sidebar.py'))
 PS, OUT, tap, flatten = (support[k] for k in ('PS', 'OUT', 'tap', 'flatten'))
 
 
-class Handler(support['Handler']):
+class Handler(support['SidebarHandler']):
     calendar = True
 
     def do_GET(self):
@@ -71,6 +71,20 @@ exit $p.ExitCode"""
                 cases += 1
                 return tree, list(flatten(tree))
 
+            if '--workspace-help' in sys.argv:
+                for mode in ['dark', 'light']:
+                    tree, nodes = capture('handoff-' + mode, [move(2, 'rail-schedules'), move(3.85, 'thread-options')], light=mode == 'light')
+                    tip = tree.get('tooltip', {})
+                    assert tip.get('text') == 'Group threads by project', tip
+                    anchor = next(n['rect'] for n in nodes if n.get('key') == 'thread-options' and 'rect' in n)
+                    x, y, w, h = tip['rect']
+                    assert y+h < anchor[1] and 35 <= h <= 39 and abs(x+w/2-anchor[0]-anchor[2]/2) < 1, tip
+                tree, _ = capture('cold-sidebar', [move(3.8, 'thread-options')])
+                assert not tree.get('tooltip'), tree.get('tooltip')
+                tree, _ = capture('unread-help', [move(2, 'mark-all-read-toolbar')], unread=True)
+                assert tree.get('tooltip', {}).get('text') == 'Mark 1 unread response as read', tree.get('tooltip')
+                print('PASS: dark/light rail-to-sidebar handoff, cold delay, and unread action scope.')
+                return
             for light in (False, True):
                 tree, nodes = capture('light' if light else 'dark', light=light)
                 for key, y in [('sidebar-toggle', 125), ('catch-up-trigger', 181), ('rail-threads', 252), ('rail-schedules', 302), ('rail-proposals', 352), ('rail-calendar', 402), ('rail-plugins', 673), ('theme-toggle', 723), ('settings-trigger', 773), ('rail-preview', 823), ('profile-trigger', 873)]:

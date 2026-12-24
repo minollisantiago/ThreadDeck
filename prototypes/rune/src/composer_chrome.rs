@@ -45,8 +45,6 @@ pub fn latest(s:&State)->El {
             .fill(appearance::mix(t.accent,t.surface,0.11)).border(1.0,appearance::mix(ink,t.surface,0.87))
             .outline(2.0,0.0,t.surface).shadow(4.0,12.0,rune::Color::BLACK.alpha(0.4))
             .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
-            .on_hover_change(|s:&mut State,inside,_|s.shell.latest_hovered=inside)
-            .on_focus_change(|s:&mut State,inside,_|s.shell.latest_focused=inside)
             .child(symbol("ArrowDown",16.0,ink)).on_press(crate::compose_ui::jump_latest))
 }
 pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
