@@ -46,6 +46,9 @@ impl Shell {
 }
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
+    if name == "Archive" {
+        return rune::icon(&rune::Icon { name: "Archive", view: 24.0, body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></g>"# }, size).color(tint).a11y_hidden();
+    }
     let base = el().size(size, size).a11y_hidden();
     let name = if name == "Hush" { "Brand" } else { name };
     let Some(image) = s.shell.icons.get(name) else { return base; };
@@ -338,12 +341,12 @@ pub fn browser(s: &State) -> El {
     let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
     let has_unread = s.projects.iter().flat_map(|p| &p.sessions).any(|session| unread(s, session));
     col().key("thread-sidebar").role("navigation").label("Conversations").w(430.0).h_full().px(17.0).pt(23.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(row().w_full().center_y().child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text)).child(el().grow(1.0))
-            .child(crate::dialogs::action(s,"manage-conversations","Manage",false,false,crate::retention::open).min_h(25.0).h(25.0).disabled(s.demo)))
+        .child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text))
         .child(el().h(24.0))
-        .child(row().w_full().h(30.0).gap(6.0).center_y()
+        .child(row().w_full().h(30.0).gap(4.0).center_y()
             .child(overview(s, working, "working", "working")).child(overview(s, attention, "attention", "input")).child(overview(s, active_projects, "active", "unread"))
             .child(el().grow(1.0)).child(row().gap(4.0)
+                .child(sidebar_tool(s, "manage-conversations", "Manage conversations and automatic cleanup", "Archive", true, crate::retention::open).disabled(s.demo))
                 .child(sidebar_tool(s, "search-titles", "Advanced search · Ctrl+K", "SearchCode", true, finder::activate))
                 .child(sidebar_tool(s, "new-conversation", "New thread / OpenCode session", "Plus", true, crate::project_create::choose).disabled(s.demo || s.projects.iter().all(|p| !crate::identity::valid_id(&p.id))))
                 .child(sidebar_tool(s, "discover-projects", "New channel / discover projects", "FolderPlus", true, crate::project_browser::open))))
@@ -433,7 +436,7 @@ mod thread_sidebar_tests {
         assert_eq!(rect("new-conversation")[1], rect("search-titles")[1]);
         assert_eq!(rect("discover-projects")[1], rect("search-titles")[1]);
         assert_eq!(rect("toggle-projects")[1], rect("thread-options")[1]);
-        for key in ["search-titles", "new-conversation", "discover-projects", "toggle-projects", "mark-all-read-toolbar", "thread-options"] {
+        for key in ["manage-conversations", "search-titles", "new-conversation", "discover-projects", "toggle-projects", "mark-all-read-toolbar", "thread-options"] {
             let r = rect(key); assert_eq!([r[2], r[3]], [30.0, 30.0]); assert!(r[0] >= 17.0 && r[0] + r[2] <= 413.0, "{key}: {r:?}");
         }
         assert_eq!(rect("sidebar-search")[1], 118.0);
