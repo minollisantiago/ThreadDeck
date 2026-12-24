@@ -99,6 +99,29 @@ exit $p.ExitCode"""
             def move(at, key): return {'t': at, 'type': 'move', 'key': key}
             def typed(at, value): return {'t': at, 'type': 'type', 'text': value, 'every': .04}
             def key(at, name, **mods): return {'t': at, 'type': 'key', 'name': name, **mods}
+            if '--compact' in sys.argv:
+                last = MESSAGES['messages'][-1]['id']
+                for mode in ['dark', 'light', 'busy']:
+                    busy = mode == 'busy'
+                    _, nodes, _ = capture('compact-' + mode, light=mode == 'light', busy=busy, size='430x940')
+                    meta = rect(nodes, 'message-meta-' + last)
+                    body = rect(nodes, 'markdown-' + last)
+                    # Electron fixture: avatar 26 + gap 12, 14px below metadata.
+                    assert meta[0] == body[0] == 66 and body[2] == 336, (meta, body)
+                    assert abs(body[1] - meta[1] - meta[3] - 14) < .1, (meta, body)
+                    tools = rect(nodes, 'composer-tools')
+                    assert tools[3] == 54, tools
+                    controls = ['attach-files', 'select-session-model', 'select-thinking-effort', 'toggle-composer']
+                    if busy: controls.append('stop-turn')
+                    edge = tools[0]
+                    for name in [*controls, 'record-audio', 'send-message']:
+                        x, y, w, h = rect(nodes, name)
+                        assert x >= edge and w >= 28 and abs(y + h/2 - tools[1] - 27) < .1, (name, x, y, w, h)
+                        edge = x + w
+                    assert edge == tools[0] + tools[2] - 10, (edge, tools)
+                    assert any(n.get('key') == 'send-message' and n.get('label') == ('Queue' if busy else 'Send') for n in nodes)
+                    print('PASS: compact Windows transcript and toolbar', mode, meta, body, tools)
+                return
             if '--headers' in sys.argv:
                 for light in [False, True]:
                     mode = 'light' if light else 'dark'
