@@ -40,8 +40,8 @@ pub fn latest(s:&State)->El {
     let t=s.preferences.theme();
     let ink=appearance::mix(t.ink,t.text,0.85);
     el().pin(Some(0.0),None,Some(0.0),Some(12.0)).center()
-        .child(el().key("jump-latest").role("button").label("Scroll to latest message").help("Scroll to latest message").help_side(Side::Top).help_delay(0.35)
-            .focusable(true).size(36.0,36.0).center().radius(18.0)
+        .child(el().key("jump-latest").role("button").label("Scroll to latest message").help("Scroll to latest message").help_side(Side::Top).help_delay(0.0)
+            .focusable(true).cursor(rune::Cursor::Pointer).size(36.0,36.0).center().radius(8.0)
             .fill(appearance::mix(t.accent,t.surface,0.11)).border(1.0,appearance::mix(ink,t.surface,0.87))
             .outline(2.0,0.0,t.surface).shadow(4.0,12.0,rune::Color::BLACK.alpha(0.4))
             .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)

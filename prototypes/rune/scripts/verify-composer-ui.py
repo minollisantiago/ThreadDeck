@@ -152,8 +152,12 @@ exit $p.ExitCode"""
             _, nodes, state = capture('slash-select', [*slash, key(2.6, 'Tab')]); assert not any(n.get('key') == 'inline-slash-picker' for n in nodes)
             saved = json.loads((state / f'drafts/{THREAD}.json').read_text()); assert saved['data']['text'] == '/review ', saved
             _, nodes, _ = capture('slash-escape', [*slash, key(2.6,'Escape')]); assert not any(n.get('key') == 'inline-slash-picker' for n in nodes)
-            away = [{'t':1.6,'type':'wheel','x':980,'y':400,'dy':-2200}]
-            tree, nodes, _ = capture('latest', [*away,move(2.6,'jump-latest')]); assert tree.get('tooltip',{}).get('text') == 'Scroll to latest message'; assert rect(nodes,'jump-latest')[2:] == [36,36]
+            away = [{'t':1.6,'type':'wheel','x':980,'y':400,'dy':2200}]
+            tree, nodes, _ = capture('latest', [*away,move(2.6,'jump-latest')], at=2.8)
+            jump = next(n for n in nodes if n.get('key') == 'jump-latest' and 'rect' in n)
+            assert jump['rect'][2:] == [36,36] and jump['radius'] == 8, jump
+            assert tree['pointer']['cursor'] == 'pointer', tree['pointer']
+            assert tree.get('tooltip',{}).get('text') == 'Scroll to latest message', tree.get('tooltip')
             _, nodes, _ = capture('latest-click', [*away,tap(2.6,'jump-latest')]); assert not any(n.get('key') == 'jump-latest' for n in nodes)
             _, nodes, _ = capture('stop-review', [tap(1.8,'stop-turn')],busy=True); assert any(n.get('key') == 'stop-confirmation' for n in nodes)
             _, nodes, _ = capture('model-open', [tap(1.8,'select-session-model')]); assert any(n.get('key') == 'session-model-dialog' for n in nodes)
