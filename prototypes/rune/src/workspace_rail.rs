@@ -4,7 +4,7 @@ use crate::{State, appearance::{self, Mode}, shell::{self, Popup}};
 use rune::{Anim, Cursor, Cx, Curve, Easing, El, HelpLook, Icon, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 
 #[derive(Default)]
-pub struct Rail { hovered: bool, focused: bool, pub open: bool }
+pub struct Rail { hovered: bool, focused: bool, pub open: bool, pub settings_bottom: Option<f32> }
 pub fn modal_open(s: &State)->bool {s.shell.rail.open && crate::responsive::mobile(s)}
 
 fn dismiss(s: &mut State, tx: &mut Tx) {
@@ -122,7 +122,7 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
         .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
         .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, 30.0))
         .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx)) }
-        .on_screen_layout(|s:&mut State,rect|s.profile_popup.anchor=Some(rect));
+        .on_drawn_layout(|s:&mut State,rect|s.profile_popup.anchor=Some(rect));
     let rail = col().key("workspace-rail").role("navigation").label("Workspace controls").h_full().fill(t.surface).scroll(ScrollSpec::default());
     let rail = if small {
         let count = crate::catch_up::unseen(s);
@@ -156,7 +156,8 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
                 s.preferences.mode = if s.preferences.mode == Mode::Dark { Mode::Light } else { Mode::Dark }; s.save_preferences();
             }))
             .child(button(s, "settings-trigger", "Settings", "App controls", false, true, |s, tx| shell::toggle_popup(s, Popup::Interface, tx))
-                .help("Customize interface").expanded(s.shell.popup == Some(Popup::Interface)).controls("dock-popup"))
+                .help("Customize interface").expanded(s.shell.popup == Some(Popup::Interface)).controls("dock-popup")
+                .on_drawn_layout(|s: &mut State, [_, y, _, h]| s.shell.rail.settings_bottom = Some(y + h)))
             .child(button(s,"rail-preview","Monitor","Open local app preview",false,false,crate::local_preview::open)
                 .help("Local app preview (experimental)"))
             .child(profile))
