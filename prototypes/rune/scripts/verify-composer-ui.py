@@ -38,6 +38,16 @@ def snapshot(busy=False):
 class Handler(support['Handler']):
     busy = False
 
+    def do_POST(self):
+        # A window registers protected drafts on startup. Stub only that sync;
+        # never forward a request or accept any retention edits in this fixture.
+        if self.path == '/api/retention':
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if body.get('action') == 'sync':
+                self.send_json({})
+                return
+        super().do_POST()
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
         if path == '/api/snapshot': self.send_json(snapshot(self.busy))
@@ -89,6 +99,18 @@ exit $p.ExitCode"""
             def move(at, key): return {'t': at, 'type': 'move', 'key': key}
             def typed(at, value): return {'t': at, 'type': 'type', 'text': value, 'every': .04}
             def key(at, name, **mods): return {'t': at, 'type': 'key', 'name': name, **mods}
+            if '--headers' in sys.argv:
+                for light in [False, True]:
+                    mode = 'light' if light else 'dark'
+                    _, nodes, _ = capture('header-' + mode, light=light, size='430x940')
+                    header = rect(nodes, 'chat-header')
+                    status = rect(nodes, 'chat-thread-status')
+                    actions = rect(nodes, 'chat-session-actions')
+                    assert abs(header[3] - 123.15) < 1.1, header
+                    assert status[0] + status[2] < actions[0] and actions[0] + actions[2] <= 430
+                    assert abs(status[1] + status[3]/2 - actions[1] - actions[3]/2) < 1
+                    print('PASS: narrow Windows header', mode, header, status, actions)
+                return
             for light in [False, True]:
                 _, nodes, _ = capture('light' if light else 'dark', light=light)
                 print('GEOMETRY:', {key: rect(nodes,key) for key in ['composer-box','composer-tools','attach-files','select-session-model','select-thinking-effort','toggle-composer','record-audio','send-message','composer-foot']}, flush=True)

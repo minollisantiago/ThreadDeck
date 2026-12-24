@@ -82,7 +82,7 @@ fn status_label(state: &str, verified: bool) -> (&'static str, &'static str) {
 }
 fn action(s: &State, key: &str, label: &str, icon: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
-    el().key(key).role("button").label(label).help(label).focusable(true).size(30.0, 30.0).min_w(30.0).min_h(30.0).radius(8.0).center()
+    el().key(key).role("button").label(label).help(label).focusable(true).size(36.0, 36.0).min_w(36.0).min_h(36.0).radius(8.0).center()
         .hover_fill(t.row).focus_ring(2.0, 3.0, t.ink).child(shell::icon(s, icon, 15.0, t.muted)).on_press(callback)
 }
 pub fn view(s: &State) -> El {
@@ -92,40 +92,46 @@ pub fn view(s: &State) -> El {
     let project = current.map_or(if s.replay_mode { "Streaming replay" } else { draft_project.map_or("ThreadDeck", |p| p.name.as_str()) }, |c| c.0);
     let title = current.map_or(s.title.as_str(), |c| c.1.title.as_str());
     let small=crate::responsive::small(s);
-    let mut header = row().key("chat-header").label("Conversation header").w_full().px(if small{12.0}else{24.0}).py(if small{14.0}else{18.0}).gap(if small{10.0}else{16.0}).center_y()
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
-        .child(row().gap(2.0).min_w(62.0)
+    // The CSS breakpoint also applies to detached windows without a rail.
+    let stacked = s.responsive.width <= crate::responsive::MOBILE_MAX;
+    let navigation = row().gap(2.0).min_w(74.0)
             .child(action(s, "navigate-back", "Back · Alt+Left", "ArrowLeft", |s, tx| crate::route_history::go(s, false, tx)).disabled(!s.routes.can_back()))
-            .child(action(s, "navigate-forward", "Forward · Alt+Right", "ArrowRight", |s, tx| crate::route_history::go(s, true, tx)).disabled(!s.routes.can_forward())))
-        .child(col().grow(1.0).min_w(if small{130.0}else{0.0}).gap(6.0)
+            .child(action(s, "navigate-forward", "Forward · Alt+Right", "ArrowRight", |s, tx| crate::route_history::go(s, true, tx)).disabled(!s.routes.can_forward()));
+    let heading = col().grow(1.0).min_w(0.0).gap(6.0)
             .child(row().w_full().gap(7.0).center_y()
                 .child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center()
                     .child(text("#").font(TextStyle::new(14.0, 400.0)).color(t.ink)).a11y_hidden())
-                .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(11.0, 400.0).lh(17.05)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
-            .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(if small{13.0}else{14.0}, 500.0).lh(21.7)).color(t.text).w_full().truncate()));
-    if small{header=header.flex_wrap();}
+                .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(if small{10.0}else{11.0}, 400.0).lh(if small{15.5}else{17.05})).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
+            .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(if small{13.0}else{14.0}, 500.0).lh(if small{20.15}else{21.7})).color(t.text).w_full().truncate());
+    let mut header = if stacked {
+        col().gap(8.0).child(row().w_full().gap(8.0).center_y().child(heading).child(navigation))
+    } else {
+        row().gap(16.0).center_y().child(navigation).child(heading)
+    }.key("chat-header").label("Conversation header").w_full().px(if small{12.0}else{24.0}).py(if small{14.0}else{18.0})
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.rule);
     if let Some((_, session, verified)) = current {
-        if crate::rename::available(s) { header = header.child(action(s, "rename-session", "Rename conversation", "Pencil", crate::rename::open)); }
+        let mut actions = row().key("chat-session-actions").gap(4.0).center_y();
+        if crate::rename::available(s) { actions = actions.child(action(s, "rename-session", "Rename conversation", "Pencil", crate::rename::open)); }
         if !s.demo {
-            let session = session.clone(); header = header.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
+            let session = session.clone(); actions = actions.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
         }
         let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
-        header = header.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", crate::pins::toggle)
+        actions = actions.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", crate::pins::toggle)
             .checked(pinned).fill(if pinned { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }));
-        header = header.child(action(s, "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, tx| {
+        actions = actions.child(action(s, "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, tx| {
             s.navigation.open = !s.navigation.open;
             if s.navigation.open { tx.focus("message-find", true); }
         }));
         let (label, state) = status_label(&session.status, verified);
         let (ink, fill) = s.preferences.badge(state);
-        header = header.child(row().key("chat-thread-status").role("status").label(format!("Thread status: {label}"))
-            .min_w(if small{label.len()as f32*6.0+21.0}else{0.0})
+        let status = row().key("chat-thread-status").role("status").label(format!("Thread status: {label}"))
+            .min_w(label.len() as f32 * 6.0 + if small {21.0} else {25.0})
             .help(if verified { label } else { "Status unavailable: waiting for fresh backend metadata" })
-            .gap(5.0).center_y().px(6.0).py(4.0).radius(10.0).fill(fill)
+            .gap(5.0).center_y().px(if small {6.0} else {8.0}).py(4.0).radius(10.0).fill(fill)
             .child(el().size(4.0, 4.0).radius(2.0).fill(ink).a11y_hidden())
-            .child(text(label).font(TextStyle::new(10.0, 500.0).lh(15.5)).color(ink)));
+            .child(text(label).font(TextStyle::new(10.0, 500.0).lh(15.5)).color(ink));
         if discord_link(session).is_some() {
-            header = header.child(row().gap(4.0).center_y().min_w(64.0)
+            actions = actions.child(row().gap(4.0).center_y().min_w(76.0)
                 .child(action(s, "copy-session-link", if s.chat_header.copy == CopyState::Copied { "Session link copied" } else { "Copy session link" },
                     if s.chat_header.copy == CopyState::Copied { "Check" } else { "Link" }, |s, tx| {
                         let Some(link) = context(s).and_then(|c| discord_link(c.1)) else { return; };
@@ -145,6 +151,11 @@ pub fn view(s: &State) -> El {
                     }) { s.chat_header.open_error = Some(format!("Could not open Discord: {error}")); }
                 })));
         }
+        header = if stacked {
+            header.child(row().w_full().center_y().child(status).child(el().grow(1.0)).child(actions))
+        } else {
+            header.child(status).child(actions)
+        };
     }
     let mut out = col().w_full().child(header);
     if let Some(error) = &s.pins.error { out = out.child(text(error.clone()).key("pin-error").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).px(24.0).w_full().wrap()); }
@@ -167,6 +178,36 @@ mod tests {
         assert!(discord_link(&session(None, "1580548865910898688")).is_none());
         assert!(discord_link(&session(Some("../other"), "1580548865910898688")).is_none());
         assert!(discord_link(&session(Some("100000000000000999"), "../../other")).is_none());
+    }
+    #[test] fn long_status_and_all_actions_fit_the_electron_header_breakpoints() {
+        for width in [430.0, 600.0, 601.0, 760.0, 761.0, 1440.0] {
+            for detached in [false, true] {
+                let mut s = crate::initial();
+                s.demo = false; s.replay_mode = false; s.detached = detached;
+                s.responsive.width = width;
+                s.chat_header.verified_until = Some(60.0);
+                let mut item = session(Some("100000000000000999"), "1580548865910898688");
+                item.id = "fixture".into(); item.title = "Long conversation title ".repeat(12);
+                item.status = "permission".into(); s.thread = item.thread_id.clone();
+                s.projects = vec![crate::client::Project { id: "fixture".into(), name: "Long project ".repeat(10), sessions: vec![item] }];
+                let pane = if detached { width } else if width <= 760.0 { width - 16.0 } else { width - 102.0 };
+                let mut rt = rune::Runtime::new(s, |s, _| col().w_full().h_full().child(view(s)), (pane, 400.0), rune::Env::new(true, 1.0));
+                rt.frame(0.0);
+                let rect = |key: &str| rt.presented(key).unwrap().0;
+                let header = rect("chat-header");
+                let expected = if width <= 600.0 { 123.15 } else if width <= 760.0 { 132.7 } else { 88.7 };
+                assert!((header[3] - expected).abs() < 1.1, "{width}: {header:?}");
+                let title = rect("chat-title"); let status = rect("chat-thread-status");
+                assert!(title[2] > 60.0 && status[2] >= 123.0, "{width}: {title:?} {status:?}");
+                assert_eq!(status[1] > title[1] + title[3], width <= 760.0);
+                let mut edge = status[0] + status[2];
+                for key in ["rename-session", "detach-session", "pin-session", "find-conversation", "copy-session-link", "open-thread-discord"] {
+                    let r = rect(key);
+                    assert!(r[0] >= edge && r[2] >= 36.0 && r[0] + r[2] <= pane, "{width}: {key} {r:?}");
+                    edge = r[0] + r[2];
+                }
+            }
+        }
     }
     #[test] fn status_is_never_inferred_from_http_polling_activity() {
         assert_eq!(status_label("working", true), ("Working", "working"));
