@@ -140,13 +140,14 @@ pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
     if let Some(controls)=controls {content=content.child(controls);}
     content=content.child(field);
     if let Some((x,y,block))=cursor {content=content.child(block.absolute(16.0+gutter_width+fold_width+x,20.0+y));}
-    if active{if let Some(line)=line{
-        // Insert behind the editable text. Source geometry shares its wrap width,
-        // font and line breaker, including empty lines and soft continuations.
-        content=el().w_full().child(el().key("editor-active-line").absolute(12.0+gutter_width+fold_width,20.0+line.y).w(s.composer.editor_layout.wrap_width+8.0).h(line.height).fill(t.row.alpha(0.35)).a11y_hidden()).child(content);
-    }}
+    // Keep the field's ancestor path stable throughout a drag. Removing the
+    // whole wrapper on the first selected character drops Rune's input capture.
+    let mut layer=el().w_full();
+    if let Some(line)=line.filter(|_|active){
+        layer=layer.child(el().key("editor-active-line").absolute(12.0+gutter_width+fold_width,20.0+line.y).w(s.composer.editor_layout.wrap_width+8.0).h(line.height).fill(t.row.alpha(0.35)).a11y_hidden());
+    }
     col().key("composer-grow").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default())
-        .on_layout_tx(|s:&mut State,[_,_,_,h],tx|{if(s.composer.editor_layout.height-h).abs()>0.1{s.composer.editor_layout.height=h.max(0.0);tx.request_poll();}}).child(content)
+        .on_layout_tx(|s:&mut State,[_,_,_,h],tx|{if(s.composer.editor_layout.height-h).abs()>0.1{s.composer.editor_layout.height=h.max(0.0);tx.request_poll();}}).child(layer.child(content))
 }
 
 #[cfg(test)]mod tests{

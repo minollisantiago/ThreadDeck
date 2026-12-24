@@ -1125,6 +1125,32 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert not state['submits'] and not state['uploads']
                 print('PASS: review tabs follow session and draft targets; closing review returns to the intact unsent draft.')
                 return
+            if '--vim-selection' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
+                sample = 'one two three'
+                opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, sample),
+                          tap(1.8, 'toggle-composer'), {'t': 2.2, 'type': 'key', 'name': '0'}]
+                reset()
+                nodes, _ = capture('vim-native-drag-start', opened, 2.9)
+                x, y, w, h = next(n['rect'] for n in nodes if n.get('key') == 'vim-cursor-block' and 'rect' in n)
+                for a, b in [(4, 7), (7, 4)]:
+                    drag = opened + [{'t': 2.6, 'type': 'drag', 'x': x + a*w, 'y': y + h/2,
+                                      'dx': (b-a)*w, 'dy': 0, 'dur': .35}]
+                    for keys, expected in [([], sample), (['x'], 'one  three'), (['d'], 'one  three'),
+                                           (['d', 'u'], sample), (['y', 'p'], 'one ttwowo three'), (['Escape'], sample)]:
+                        reset()
+                        events = drag + [{'t': 3.3 + i*.15, 'type': 'key', 'name': key} for i, key in enumerate(keys)]
+                        nodes, folder = capture(f'vim-native-drag-{a}-' + (''.join(keys) or 'selected'), events, 4.3)
+                        saved = json.loads((folder / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                        assert saved['text'] == expected, (a, b, keys, saved)
+                        mode = 'NORMAL' if keys else 'VISUAL'
+                        assert any(n.get('key') == 'vim-mode' and n.get('text') == mode for n in nodes), (a, b, keys)
+                        if not keys:
+                            assert (saved['anchor'], saved['head']) == (a, b), saved
+                            block = next(n['rect'] for n in nodes if n.get('key') == 'vim-cursor-block' and 'rect' in n)
+                            assert abs(block[0] - (x + (6 if a < b else 4)*w)) < 1, block
+                        assert not state['submits'] and not state['uploads']
+                print('PASS: forward and reverse Visual drags persist exact ranges; x, d, undo, yank/paste and Escape stay local.')
+                if '--vim-selection' in sys.argv: return
             if '--cursor-only' in sys.argv:
                 sample = 'Check the cursor (normal mode)'
                 opened = [tap(.6,'thread-0'),tap(.9,f'composer-{A}'),typing(1,sample),tap(1.8,'toggle-composer')]

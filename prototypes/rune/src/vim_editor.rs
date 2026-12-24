@@ -137,7 +137,9 @@ impl Editor {
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
         Self { visual_head: None, operator_pending: false, keys: default_vim_keys(), buffer, group, store: Store::default(),
-            exported: (edit.text.clone(), edit.carets()), command: None, status: None,
+            // The engine currently has only a location. Import a pre-existing
+            // native selection even when this is the first key after expansion.
+            exported: (edit.text.clone(), vec![Caret::caret(edit.focus)]), command: None, status: None,
             search_history: vec![], ex_history: vec![], search_visible: true,
             search_paint: RefCell::new(SearchPaint::default()) }
     }
@@ -201,14 +203,25 @@ impl Editor {
         }
     }
     pub fn mode(&self) -> VimMode { self.keys.mode() }
-    /// Visual line/block selection endpoints in TextEdit are half-open and can
-    /// differ from the engine's moving cursor by an entire line.
-    pub fn cursor_byte(&self, edit: &TextEdit) -> usize {
-        if let Some(head)=self.visual_head
-            && self.exported.1.first() == edit.carets().first() && self.exported.0 == edit.text {
-            return head;
+    /// Reflect native drags immediately, before the next key imports the range.
+    /// Engine-owned line/block selections keep their actual moving cursor.
+    pub fn native_visual(editor: Option<&Self>, edit: &TextEdit) -> (&'static str, usize) {
+        let label = editor.map_or("NORMAL", Self::label);
+        if edit.anchor == edit.focus && !editor.is_some_and(|e| e.visual_head.is_some()) {
+            return (label, edit.focus);
         }
-        edit.focus
+        let carets = edit.carets();
+        if let Some(e) = editor {
+            if e.mode() == VimMode::Insert || e.command.is_some() { return (label, edit.focus); }
+            if e.exported.1 == carets && e.exported.0 == edit.text {
+                return (label, e.visual_head.unwrap_or(edit.focus));
+            }
+        }
+        if carets.len() == 1 && edit.anchor != edit.focus {
+            let head = if edit.anchor < edit.focus { edit.text.floor_char_boundary(edit.focus - 1) } else { edit.focus };
+            return ("VISUAL", head);
+        }
+        (if editor.is_some_and(|e| e.visual_head.is_some()) { "NORMAL" } else { label }, edit.focus)
     }
     pub fn label(&self) -> &'static str {
         if self.operator_pending {return "OPERATOR";}
@@ -343,6 +356,28 @@ impl Editor {
         }
         Ok(())
     }
+    fn import_native_selection(&mut self, edit: &TextEdit) {
+        use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        // A pointer gesture supersedes a pending operator or previous Visual
+        // shape. Keep the machine (and dot history), buffer and registers. The
+        // transition's automatic cursor motions are replaced by the exact range.
+        self.keys.reset_mode();
+        if edit.anchor != edit.focus {
+            self.keys.input_key(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE).into());
+        }
+        while self.keys.pop().is_some() {}
+        let leader = if edit.anchor == edit.focus {
+            CursorState::Location(cursor(&edit.text, edit.focus))
+        } else {
+            // Rune's upper byte boundary is exclusive, Vim's is inclusive.
+            // Shrink only the high end, including when it is the fixed anchor.
+            let low = cursor(&edit.text, edit.anchor.min(edit.focus));
+            let high = cursor(&edit.text, edit.text.floor_char_boundary(edit.anchor.max(edit.focus) - 1));
+            let (head, anchor) = if edit.anchor < edit.focus { (high, low) } else { (low, high) };
+            CursorState::Selection(head, anchor, TargetShape::CharWise)
+        };
+        self.buffer.set_group(self.group, CursorGroup::new(leader, vec![]));
+    }
     fn import(&mut self, edit: &TextEdit, viewport: &ViewportContext<Cursor>) -> Result<(), String> {
         let old = self.text();
         if old != edit.text {
@@ -379,6 +414,9 @@ impl Editor {
             // it must neither delete selected text nor retain old block followers.
             let location = |caret: &Caret| CursorState::Location(cursor(&edit.text, caret.focus));
             self.buffer.set_group(self.group, CursorGroup::new(location(&carets[0]), carets[1..].iter().map(location).collect()));
+        } else if self.command.is_none() && carets.len() == 1 && (edit.anchor != edit.focus
+            || matches!(self.mode(), VimMode::Visual | VimMode::Select)) {
+            self.import_native_selection(edit);
         } else {
             self.buffer.set_leader(self.group, cursor(&edit.text, edit.focus));
         }
@@ -532,6 +570,53 @@ impl Editor {
             if ch != '\u{1b}' && ch != '\n' && let Some(command) = &mut editor.command { command.text.insert(&ch.to_string()); continue; }
             let code = if ch == '\u{1b}' { KeyCode::Esc } else if ch == '\n' { KeyCode::Enter } else { KeyCode::Char(ch) };
             editor.key(KeyEvent::new(code, KeyModifiers::NONE).into(), edit);
+        }
+    }
+    #[test] fn native_selection_deletes_only_the_selected_bytes_and_undo_restores_them() {
+        for (text, start, end) in [("one two three", 4, 7), ("aé🦉尾z", 1, 10), ("a\nb\nc", 1, 4), ("last", 0, 4)] {
+            for (anchor, focus) in [(start, end), (end, start)] {
+                for op in ["x", "d"] {
+                    let mut edit = TextEdit::new(text);
+                    let mut editor = Editor::new(&edit);
+                    edit.set_selection(anchor, focus);
+                    run(&mut editor, &mut edit, op);
+                    assert_eq!(edit.text, format!("{}{}", &text[..start], &text[end..]), "{op} {anchor}→{focus}");
+                    assert_eq!(editor.label(), "NORMAL");
+                    run(&mut editor, &mut edit, "u");
+                    assert_eq!(edit.text, text);
+                }
+            }
+        }
+    }
+    #[test] fn native_selection_preserves_direction_escape_and_registers() {
+        for (anchor, focus, head) in [(4,7,6), (7,4,4)] {
+            let mut edit = TextEdit::new("one two three");
+            edit.set_selection(anchor, focus);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, "\u{1b}");
+            assert_eq!((edit.anchor, edit.focus), (head, head));
+            assert_eq!(edit.text, "one two three");
+            edit.set_selection(anchor, focus);
+            run(&mut editor, &mut edit, "yp");
+            assert_eq!(edit.text, "one ttwowo three");
+            run(&mut editor, &mut edit, "u");
+            edit.set_selection(anchor, focus);
+            run(&mut editor, &mut edit, "\"ay");
+            assert_eq!(editor.store.registers.get(&Register::Named('a')).unwrap().value.to_string(), "two");
+        }
+    }
+    #[test] fn native_selection_supersedes_pending_operations_and_stale_visual_ranges() {
+        for prefix in ["d", "f", "g", "V", "vl", "3"] {
+            let mut edit = TextEdit::new("one two three"); edit.set_caret(0);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, prefix);
+            edit.set_selection(7,4);
+            run(&mut editor, &mut edit, "cX\u{1b}");
+            assert_eq!(edit.text, "one X three", "{prefix}");
+            run(&mut editor, &mut edit, "u0V");
+            edit.set_caret(4);
+            run(&mut editor, &mut edit, "x");
+            assert_eq!(edit.text, "one wo three");
         }
     }
     #[test] fn grammar_operators_counts_text_objects_registers_and_dot_are_engine_owned() {

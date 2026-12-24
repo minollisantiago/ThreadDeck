@@ -265,7 +265,10 @@ pub fn view(s: &State) -> El {
         tools=tools.border_sides([1.0,0.0,0.0,0.0],t.rule);
         if s.preferences.vim_enabled() {
             let current = s.composer.vim_editor.as_ref().filter(|(key, _)| Some(key) == s.draft_key()).map(|(_, editor)| editor);
-            if !small{tools = tools.child(text(current.map_or("NORMAL", |editor| editor.label())).key("vim-mode").role("status").label("Vim mode").font(font(10.0).tracking(0.6)).color(t.ink));}
+            if !small {
+                let mode = draft.map_or("NORMAL", |d| crate::vim_editor::Editor::native_visual(current, &d.text).0);
+                tools = tools.child(text(mode).key("vim-mode").role("status").label("Vim mode").font(font(10.0).tracking(0.6)).color(t.ink));
+            }
             if let Some(status) = current.and_then(|editor| editor.status.as_ref()) {
                 panel = panel.child(text(status).key("vim-status").role("status").font(font(10.0)).color(t.warning).w_full().wrap());
             }
@@ -363,6 +366,40 @@ pub fn outgoing(s: &State) -> El {
     fn press(rt: &mut Runtime<State>, key: rune::Key, ctrl: bool) {
         rt.key(rune::KeyEvent { key, mods: rune::Mods { cmd: ctrl, ctrl, ..Default::default() } });
         rt.frame(0.0);
+    }
+    #[test] fn native_visual_drag_keeps_capture_across_frames_and_deletes_the_word() {
+        for reverse in [false, true] {
+            let mut rt = input_runtime(true, false);
+            rt.add_font(&include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")[..]);
+            rt.set_font_families("JetBrains Mono", "JetBrains Mono");
+            rt.set_system_reduced_motion(true);
+            rt.update(|s, _| {
+                s.preferences.vim = Some(true);
+                let edit = &mut s.composer.drafts.get_mut(THREAD).unwrap().text;
+                edit.replace_text("one two three");
+                edit.set_caret(0);
+            });
+            rt.frame(0.6);
+            let [x,y,w,h] = rt.presented("vim-cursor-block").unwrap().0;
+            let (a,b) = if reverse { (7,4) } else { (4,7) };
+            let y = y + h / 2.0;
+            let start = x + w * a as f32;
+            let end = x + w * b as f32;
+            rt.pointer_move(start,y);
+            rt.pointer_down(start,y);
+            for step in 1..=6 {
+                rt.pointer_move(start + (end-start)*step as f32/6.0,y);
+                rt.frame(0.016);
+            }
+            rt.pointer_up(end,y);
+            rt.frame(0.016);
+            let edit = &rt.state.composer.drafts[THREAD].text;
+            assert_eq!((edit.anchor,edit.focus), (a,b));
+            assert_eq!(crate::vim_editor::Editor::native_visual(None, edit), ("VISUAL", if reverse {4} else {6}));
+            press(&mut rt, rune::Key::Text("x".into()), false);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, "one  three");
+            assert!(rt.state.composer.outgoing.is_empty());
+        }
     }
     #[test] fn clipboard_replaces_only_selected_text_in_all_editors() {
         for (expanded, vim) in [(false, false), (true, false), (true, true)] {

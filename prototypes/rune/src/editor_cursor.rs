@@ -10,13 +10,13 @@ fn position(s:&State, edit:&TextEdit)->Option<(usize,Shape)> {
     if !s.preferences.vim_enabled() || edit.is_composing() || edit.is_masked() {return None;}
     let thread=s.draft_key()?;
     let editor=s.composer.vim_editor.as_ref().filter(|(key,_)|key==thread).map(|(_,e)|e);
-    let shape=match editor.map_or("NORMAL",|e|e.label()) {
+    let (label,at)=crate::vim_editor::Editor::native_visual(editor,edit);
+    let shape=match label {
         "INSERT"=>return None,
         "REPLACE"=>Shape::Replace,
         "OPERATOR"=>Shape::Half,
         _=>Shape::Block,
     };
-    let at=editor.map_or(edit.focus,|e|e.cursor_byte(edit));
     Some((edit.display_index(at),shape))
 }
 
