@@ -155,12 +155,35 @@ try {
  Wait-For { $null -ne (Prompt) } 'Detached editor did not appear'
  (Prompt).SetFocus()
  Wait-For { (Prompt).Current.HasKeyboardFocus } 'Detached editor could not take keyboard focus'
+ # Work through UI Automation on the disposable draft, never the system clipboard.
+ function EditorText { (Prompt).GetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern) }
+ $sample='café 日本 🦉'
+ $value=(Prompt).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+ Require (-not $value.Current.IsReadOnly) 'Prompt was exposed as read-only'
+ $value.SetValue($sample)
+ Wait-For { $value.Current.Value -ceq $sample } 'Accessible Unicode value differed from the draft'
+ Wait-For { (Prompt).GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::IsTextPatternAvailableProperty) } 'No UI Automation TextPattern on the populated draft'
+ Require ((EditorText).DocumentRange.GetText(-1) -ceq $sample) 'Accessible Unicode text differed from the draft'
+ $range=(EditorText).DocumentRange
+ $charUnit=[System.Windows.Automation.Text.TextUnit]::Character
+ $start=[System.Windows.Automation.Text.TextPatternRangeEndpoint]::Start
+ $end=[System.Windows.Automation.Text.TextPatternRangeEndpoint]::End
+ $range.MoveEndpointByUnit($start,$charUnit,5) | Out-Null
+ $range.MoveEndpointByRange($end,$range,$start)
+ $range.MoveEndpointByUnit($end,$charUnit,2) | Out-Null
+ Require ($range.GetText(-1) -ceq '日本') 'Unicode range boundaries were incorrect'
+ $range.Select()
+ Wait-For { (EditorText).GetSelection()[0].GetText(-1) -ceq '日本' } 'Could not select Unicode text through UI Automation'
  [PlacementProbe]::PostMessage($child,0x112,[IntPtr]0xF020,[IntPtr]::Zero) | Out-Null
  Wait-For { [PlacementProbe]::IsIconic($child) } 'Detached minimize failed'
  Invoke-Button $detach
  Wait-For { -not [PlacementProbe]::IsIconic($child) } 'Reopening did not unminimize the existing thread'
  Require (@(Children).Count -eq 1 -and @(Children)[0] -eq $child) 'Reopening duplicated the thread window'
  Wait-For { [PlacementProbe]::GetForegroundWindow() -eq $child -and (Prompt).Current.HasKeyboardFocus } 'Reopened conversation lost foreground or prompt focus'
+ Require ((EditorText).GetSelection()[0].GetText(-1) -ceq '日本') 'Reopening changed the draft selection'
+ $value.SetValue('')
+ Wait-For { $value.Current.Value -eq '' } 'Could not clear fixture draft'
+ Write-Output 'PASS: UI Automation exposed writable Unicode text and preserved selection through minimize/restore.'
  Write-Output 'PASS: restored the same detached HWND with keyboard focus still on its editor.'
  [PlacementProbe]::PostMessage($child,0x10,[IntPtr]::Zero,[IntPtr]::Zero) | Out-Null
  Wait-For { -not [PlacementProbe]::IsWindow($child) } 'Detached close did not complete'
