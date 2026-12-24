@@ -1,7 +1,7 @@
 //! Presentation metadata shared by independently virtualized published-message rows.
 //! Never collapse response chunks into a single giant row: message IDs remain
 //! stable reveal/selection targets, including when a group crosses a page boundary.
-use crate::{State, appearance, client::Message, shell};
+use crate::{State, client::Message, shell};
 use chrono::{DateTime, Local};
 use rune::{Beat, El, Sequence, TextStyle, col, el, row, text};
 
@@ -65,25 +65,26 @@ pub fn expression(latest: bool, stale: bool, working: bool, extended: bool) -> E
     else { Expression::Thinking }
 }
 
-fn hush(s: &State, id: &str, expression: Expression) -> El {
+fn hush(s: &State, id: &str, expression: Expression, size: f32) -> El {
     let (name, motion) = match expression {
-        Expression::Ready => ("Brand", None),
+        Expression::Ready => ("Ready", None),
         Expression::Thinking => ("Thinking", Some(TILT)),
         Expression::Reading => ("Reading", Some(READ)),
         Expression::Asleep => ("Asleep", None),
     };
-    let body = shell::icon(s, name, 26.0, rune::Color::WHITE)
+    let body = shell::icon(s, name, size, rune::Color::WHITE)
         .key(format!("hush-body-{id}")).origin(0.5, 0.8125);
     if let Some(beats) = motion { body.sequence(Sequence::new(beats).repeating()) } else { body }
 }
 pub fn avatar(s: &State, message: &Message, expression: Expression) -> El {
     let t = s.preferences.theme();
     let assistant = role(message) == Role::Assistant;
-    let small=crate::responsive::small(s);let size=if small{26.0}else{32.0};
-    let base = el().key(format!("message-avatar-{}", message.id)).size(size,size).radius(size/2.0).clip_rounded(size/2.0).center().a11y_hidden();
+    let size = if crate::responsive::small(s) { 26.0 } else { 32.0 };
+    let base = el().key(format!("message-avatar-{}", message.id)).size(size, size).center().a11y_hidden();
     if assistant {
-        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(hush(s, &message.id, expression).scale(if small{20.0/26.0}else{1.0}));
+        return base.child(hush(s, &message.id, expression, size));
     }
+    let base = base.radius(size / 2.0).clip_rounded(size / 2.0);
     if uses_profile(message, s.identity.profile.as_ref().map(|p| p.id.as_str())) {
         if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) {
             return base.key(format!("message-profile-avatar-{}", message.id)).pixels_fit(image.pixels(), rune::SurfaceFit::Fill);
@@ -147,8 +148,12 @@ mod tests {
     #[test] fn working_hush_uses_source_timing_and_reduced_motion_holds_calm_pose() {
         use rune::{Env, Runtime};
         for reduced in [false, true] {
-            let mut rt = Runtime::new(crate::initial(), |s, _| el().size(100.0, 100.0).center().child(hush(s, "fixture", Expression::Thinking)), (100.0, 100.0), Env::new(true, 1.0));
+            let mut rt = Runtime::new(crate::initial(), |s, _| {
+                let reply = message("fixture", Some("bot"), true, "Reply");
+                el().size(100.0, 100.0).center().child(avatar(s, &reply, Expression::Thinking))
+            }, (100.0, 100.0), Env::new(true, 1.0));
             rt.set_system_reduced_motion(reduced); rt.frame(0.0);
+            assert_eq!(rt.presented("hush-body-fixture").unwrap().0, rt.presented("message-avatar-fixture").unwrap().0);
             for _ in 0..90 { rt.frame(1.0 / 60.0); }
             let angle = rt.presented_pose("hush-body-fixture").unwrap().rotation();
             assert!((angle - if reduced { 0.0 } else { -0.08726646 }).abs() < 0.001, "reduced={reduced}, angle={angle}");

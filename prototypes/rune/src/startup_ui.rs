@@ -17,10 +17,7 @@ fn brand(s: &State, reduced: bool) -> El {
     let mark = crate::shell::icon(s, "Brand", 62.0, t.accent)
         .shader(ElementShader::new(include_str!("loading/startup-mark.wgsl")).clock(animate)
             .uniform_f32(offset).uniform_f32(if reduced { 1.0 } else { 0.0 }));
-    el().key("startup-brand").size(90.0, 90.0).a11y_hidden().fill(t.ground)
-        .child(el().absolute(44.5, -24.0).w(1.0).h(138.0).fill(t.rule))
-        .child(el().absolute(-24.0, 44.5).w(138.0).h(1.0).fill(t.rule))
-        .child(el().size(70.0, 70.0).absolute(10.0, 10.0).fill(t.ground).center().child(mark))
+    el().key("startup-brand").size(90.0, 90.0).a11y_hidden().center().child(mark)
 }
 fn hatch(color: Color, width: f32) -> El {
     let mut out = el().w(width).h_full().clip_rounded(0.0).a11y_hidden();

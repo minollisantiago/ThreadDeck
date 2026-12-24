@@ -22,6 +22,7 @@ impl Shell {
         icon!("Sun"); icon!("Moon"); icon!("Settings"); icon!("UserRound"); icon!("RefreshCw");
         icon!("ChevronDown"); icon!("ChevronRight"); icon!("Hash"); icon!("Ellipsis"); icon!("X"); icon!("Keyboard"); icon!("ExternalLink");
         icon!("Link"); icon!("Check");
+        self.icons.insert("Ready", cache.load(include_bytes!("../../../src/assets/hush/ready.png") as &[u8]));
         self.icons.insert("Thinking", cache.load(include_bytes!("../../../src/assets/hush/thinking.png") as &[u8]));
         self.icons.insert("Reading", cache.load(include_bytes!("../../../src/assets/hush/reading.png") as &[u8]));
         self.icons.insert("Asleep", cache.load(include_bytes!("../../../src/assets/hush/asleep.png") as &[u8]));
@@ -50,7 +51,7 @@ pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
     let Some(image) = s.shell.icons.get(name) else { return base; };
     let icon = base.pixels(image.pixels());
     match name {
-        "Brand" | "Thinking" | "Reading" | "Asleep" => icon,
+        "Brand" | "Ready" | "Thinking" | "Reading" | "Asleep" => icon,
         _ => icon.pixels_tint(tint),
     }
 }
