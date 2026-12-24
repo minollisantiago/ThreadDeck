@@ -15,6 +15,7 @@ mod appearance;
 mod identity;
 mod chat_header;
 mod transcript;
+mod regional;
 mod rich_text;
 mod rich_content;
 mod agent_choices;

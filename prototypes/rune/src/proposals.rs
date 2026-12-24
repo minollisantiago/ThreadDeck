@@ -137,7 +137,6 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 pub fn copy(s: &State, value: impl Into<String>) -> El { text(value.into()).selectable(true).font(TextStyle::new(12.0, 400.0).lh(21.0)).color(s.preferences.theme().text).w_full().wrap() }
-fn date(ms: u64) -> String { i64::try_from(ms).ok().and_then(chrono::DateTime::from_timestamp_millis).map(|d| d.with_timezone(&chrono::Local).format("%a, %b %-d %Y · %H:%M %Z").to_string()).unwrap_or_else(|| format!("Time unavailable ({ms})")) }
 fn matches(s: &State, p: &Proposal) -> bool {
     let project = s.projects.iter().find(|project| project.id == p.project_id).map_or(p.project_id.as_str(), |project| project.name.as_str());
     format!("{} {} {project}", p.title, p.summary).to_lowercase().contains(&s.proposals.query.text.trim().to_lowercase())
@@ -287,7 +286,7 @@ pub fn sidebar(s: &State) -> El {
         .child(el().h(10.0)).child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
         .child(row().key("proposal-review-stamp").w_full().pt(12.0).pb(16.0).gap(6.0).center_y()
             .child(crate::shell::icon(s, "Clock3", 11.0, t.subtle))
-            .child(text(w.data.as_ref().and_then(|d| d.reviewed_at).map_or("No discovery review yet".into(), |at| format!("Last review {}", date(at))))
+            .child(text(w.data.as_ref().and_then(|d| d.reviewed_at).map_or("No discovery review yet".into(), |at| format!("Last review {}", crate::regional::date_ms(at, true))))
                 .font(sidebar_font(9.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap()))
 }
 pub fn view(s: &State) -> El {

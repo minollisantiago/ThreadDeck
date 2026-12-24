@@ -1,7 +1,7 @@
 //! Empty proposal document. Discovery is a read-only handoff to Schedules.
 use crate::{
     State, dialogs,
-    proposal_ui::{action, date},
+    proposal_ui::action, regional::date_ms as date,
     responsive, schedules, shell,
 };
 use rune::{Align, El, TextStyle, Tx, col, el, row, text};
@@ -72,7 +72,7 @@ fn review(s: &State) -> String {
         && let Some(task) = discovery(s).filter(|t| t.status == "planned")
         && let Ok(at) = chrono::DateTime::parse_from_rfc3339(&task.next_run_at)
     {
-        return format!("Next scan: {}", at.with_timezone(&chrono::Local).format("%-m/%-d/%Y, %-I:%M:%S %p"));
+        return format!("Next scan: {}", crate::regional::date_time(at.with_timezone(&chrono::Local).naive_local()));
     }
     match s.proposals.data.as_ref().and_then(|data| data.reviewed_at) {
         Some(at) => format!("Last review: {}", date(at, true)),

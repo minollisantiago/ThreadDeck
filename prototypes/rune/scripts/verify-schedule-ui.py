@@ -7,6 +7,7 @@ from pathlib import Path
 import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -45,7 +46,7 @@ def fixture():
             'inventory': {'schedules': rows, 'checkedAt': 1797196702075, 'namesSupported': True}}
 
 
-class Handler(support['Handler']):
+class Handler(support['SidebarHandler']):
     mode, reads = 'normal', 0
 
     def do_GET(self):
@@ -108,6 +109,17 @@ exit $p.ExitCode"""
             def rows(nodes):
                 return [n for n in nodes if n.get('key', '').removeprefix('schedule-').isdigit() and 'rect' in n and not n.get('exiting')]
 
+            if '--locale' in sys.argv:
+                stamp = fixture()['inventory']['checkedAt']
+                expected = subprocess.check_output([PS, '-NoProfile', '-NonInteractive', '-Command',
+                    f'[DateTimeOffset]::FromUnixTimeMilliseconds({stamp}).LocalDateTime.ToString("T")'], text=True).strip()
+                nodes = capture('error', mode='error')
+                assert not any('Last successful refresh:' in str(n.get('text')) for n in nodes)
+                nodes = capture('cached-error', [tap(1.8, 'schedules-sidebar-refresh')], mode='cached-error')
+                assert len(rows(nodes)) == 5
+                assert any(f'Last successful refresh: {expected}. Displayed data may be stale; changes are disabled.' in str(n.get('text')) for n in nodes), expected
+                print('PASS: Windows local time on cached failure only; no mutations.')
+                return
             for light in (False, True):
                 nodes = capture('light' if light else 'dark', light=light)
                 assert len(rows(nodes)) == 5

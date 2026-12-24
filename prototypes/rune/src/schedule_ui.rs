@@ -28,7 +28,7 @@ fn local_when(task: &Schedule) -> String {
         let seconds = date.offset().local_minus_utc(); let sign = if seconds < 0 { '-' } else { '+' }; let minutes = seconds.unsigned_abs() / 60;
         format!("GMT{sign}{}{}", minutes / 60, if minutes % 60 == 0 { String::new() } else { format!(":{:02}", minutes % 60) })
     } else { abbreviation };
-    format!("{} {zone}", date.format("%b %-d, %I:%M %p"))
+    format!("{} {zone}", crate::regional::schedule(date.naive_local(), false))
 }
 fn menu(s: &mut State, task: Schedule, tx: &mut Tx) {
     let enabled = schedules::writable(s) && !s.schedules.ops.locked() && s.controls.supports("schedule-names-v1")
@@ -145,7 +145,7 @@ fn stored_when(task: &Schedule) -> String {
     if task.status == "failed" { return format!("Failed {} schedule", if task.kind == "at" { "one-time" } else { "recurring" }); }
     let Ok(date) = chrono::DateTime::parse_from_rfc3339(&task.next_run_at) else { return "Time unavailable".into(); };
     match task.timezone.parse::<chrono_tz::Tz>() {
-        Ok(zone) => format!("{} {}", date.with_timezone(&zone).format("%a, %b %-d, %-I:%M %p"), task.timezone),
+        Ok(zone) => format!("{} {}", crate::regional::schedule(date.with_timezone(&zone).naive_local(), true), task.timezone),
         Err(_) => format!("{} (invalid stored timezone)", date.to_rfc3339()),
     }
 }
@@ -173,7 +173,7 @@ fn selected(s: &State, task: &Schedule) -> El {
         .child(text(stored_when(task)).key("schedule-next-run").font(font(17.0).tracking(-0.5)).color(t.text).w_full().wrap())
         .child(text(format!("{} · {}", if task.kind == "at" { "One-time".into() } else { format!("Recurring · {}", task.expression) }, task.timezone)).font(font(10.0)).color(t.muted).w_full().wrap());
     if task.status == "planned" && let Ok(date) = chrono::DateTime::parse_from_rfc3339(&task.next_run_at) {
-        next = next.child(text(format!("Your local time: {}", date.with_timezone(&chrono::Local).format("%-m/%-d/%Y, %-I:%M:%S %p"))).key("schedule-local-time").font(font(10.0)).color(t.muted).w_full().wrap());
+        next = next.child(text(format!("Your local time: {}", crate::regional::date_time(date.with_timezone(&chrono::Local).naive_local()))).key("schedule-local-time").font(font(10.0)).color(t.muted).w_full().wrap());
     }
     let mut page = col().w_full()
         .child(row().key("schedule-kicker").w_full().gap(9.0).center_y().child(shell::icon(s, "Clock3", 14.0, t.ink))
@@ -222,7 +222,17 @@ pub fn view(s: &State) -> El {
     let mut page = col().key("schedule-page").w_full().max_w(800.0);
     if w.ops.record.is_some() || w.ops.error.is_some() || w.ops.link_error.is_some() { page = page.child(schedules::operation_notice(s).mb(24.0)); }
     if !s.controls.supports("schedules-v1") { page = page.child(error(s, "schedules-unsupported", "Schedules unavailable", "Schedules require a connected bridge with schedules-v1 support. No requests or changes are made on unsupported bridges.").mb(24.0)); }
-    if let Some(message) = &w.error { page = page.child(error(s, "schedules-error", "Schedules unavailable", &format!("{message}{}", if w.data.is_some() { "\nDisplayed data may be stale; changes are disabled." } else { "" })).mt(15.0).mb(25.0)); }
+    if let Some(message) = &w.error {
+        let mut detail = message.clone();
+        if let Some(cached) = &w.data {
+            detail.push('\n');
+            if let Some(time) = crate::regional::time_ms(cached.checked_at) {
+                detail.push_str(&format!("Last successful refresh: {time}. "));
+            }
+            detail.push_str("Displayed data may be stale; changes are disabled.");
+        }
+        page = page.child(error(s, "schedules-error", "Schedules unavailable", &detail).mt(15.0).mb(25.0));
+    }
     page = page.child(if let Some(task) = task { selected(s, task) } else {
         col().key("schedules-empty").w_full().max_w(400.0).my(70.0).gap(25.0).center()
             .child(shell::icon(s, "Clock3", 32.0, t.subtle))
@@ -283,7 +293,8 @@ mod tests {
     #[test]
     fn dates_use_stored_zone_and_explicit_failure_fallbacks() {
         let mut task = state(false).schedules.data.unwrap().schedules.remove(0);
-        assert_eq!(stored_when(&task), "Mon, Jan 4, 12:00 PM America/Bogota");
+        let noon = chrono::NaiveDate::from_ymd_opt(2027, 1, 4).unwrap().and_hms_opt(12, 0, 0).unwrap();
+        assert_eq!(stored_when(&task), format!("{} America/Bogota", crate::regional::schedule(noon, true)));
         task.timezone = "Invalid/Zone".into(); assert!(stored_when(&task).contains("invalid stored timezone"));
         task.next_run_at = "invalid".into(); assert_eq!(stored_when(&task), "Time unavailable");
         task.status = "failed".into(); assert_eq!(local_when(&task), "Failed · not scheduled");
