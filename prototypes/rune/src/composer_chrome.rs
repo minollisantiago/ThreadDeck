@@ -9,10 +9,16 @@ pub fn symbol(name:&str,size:f32,color:rune::Color)->El {
 }
 pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut State,&mut Tx)+'static)->El {
     let t=s.preferences.theme();let send=key=="send-message";let mic=key=="record-audio";
-    let(w,h,icon,size)=match key{"attach-files"=>(31.0,31.0,"Paperclip",17.0),"toggle-composer"=>(30.0,30.0,"Expand",16.0),"record-audio"=>(34.0,34.0,"Mic",17.0),_=>(34.0,34.0,"ArrowUp",14.0)};
+    let padding = if crate::responsive::small(s) { 6.0 } else { 7.0 };
+    let (side, icon, size) = match key {
+        "attach-files" => (17.0 + 2.0 * padding, "Paperclip", 17.0),
+        "toggle-composer" => (16.0 + 2.0 * padding, "Expand", 16.0),
+        "record-audio" => (34.0, "Mic", 17.0),
+        _ => (34.0, "ArrowUp", 14.0),
+    };
     let light_disabled=send&&disabled&&s.preferences.mode==Mode::Light;
     let ink=if light_disabled{t.subtle}else if send{t.ink}else{t.muted};
-    let mut button=el().key(key).role("button").label(label).focusable(true).disabled(disabled).size(w,h).min_w(w).min_h(h).center().radius(8.0)
+    let mut button=el().key(key).role("button").label(label).focusable(true).disabled(disabled).size(side,side).min_w(side).min_h(side).center().radius(8.0)
         .fill(if light_disabled{t.row}else if send{appearance::mix(t.accent,t.surface,0.14)}else{rune::Color::TRANSPARENT})
         .opacity(if disabled&&!light_disabled{0.45}else{1.0}).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT).hover_motion(Anim::INSTANT,Anim::INSTANT);
     let glyph=symbol(icon,size,ink);
@@ -23,8 +29,10 @@ pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut Sta
 }
 pub fn stop(s:&State)->El {
     let t=s.preferences.theme();
+    let padding = if crate::responsive::small(s) { 6.0 } else { 7.0 };
+    let width = (if s.controls.stopping { 81.0 } else { 46.0 }) + 2.0 * padding;
     row().key("stop-turn").role("button").label(if s.controls.stopping{"Stopping…"}else{"Stop"}).focusable(true).disabled(s.controls.stopping)
-        .w(if s.controls.stopping{95.0}else{60.0}).h(31.05).px(7.0).gap(6.0).center_y().radius(8.0).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
+        .w(width).min_w(width).h(17.05 + 2.0 * padding).px(padding).gap(6.0).center_y().radius(8.0).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
         .child(symbol("Square",12.0,t.muted)).child(text(if s.controls.stopping{"Stopping…"}else{"Stop"}).font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.muted))
         .on_press(crate::session_controls::request_stop)
 }

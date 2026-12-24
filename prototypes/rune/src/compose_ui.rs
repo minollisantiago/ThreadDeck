@@ -253,8 +253,11 @@ pub fn view(s: &State) -> El {
         }
     }
     editor=editor.child(crate::audio_recording::view(s));
-    let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(if small{5.0}else{9.0}).center_y().flex_wrap()
+    let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(if small{5.0}else{9.0}).center_y()
         .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
+    // In the compact editor let model labels shrink first so Stop and Queue
+    // stay on the same line. Extra editor/upload controls may need a second row.
+    if s.composer.expanded || s.composer.uploading { tools = tools.flex_wrap(); }
     if s.composer.uploading { tools = tools.child(text("Uploading…").role("status").font(font(11.0)).color(t.muted)); }
     if crate::model_picker::supported(s){tools=tools.child(crate::model_picker::toolbar(s));}
     // In Electron expanded controls trail the spacer; model controls stay left.
@@ -309,13 +312,14 @@ pub fn view(s: &State) -> El {
 pub fn outgoing(s: &State) -> El {
     let Some(thread) = s.draft_key().filter(|_| !s.replay_mode) else { return el(); };
     let t = s.preferences.theme();
-    let mut out = col().key("outgoing-messages").w_full().max_w(848.0).px(24.0).gap(36.0);
+    let small = crate::responsive::small(s);
+    let mut out = col().key("outgoing-messages").w_full().max_w(848.0).px(if small {20.0} else {24.0}).gap(36.0);
     for item in s.composer.outgoing.iter().filter(|o| &o.thread == thread).rev().take(5).collect::<Vec<_>>().into_iter().rev() {
         if item.state == "submitted" && !item.message_ids.is_empty() && item.message_ids.iter().all(|id| s.messages.iter().any(|m| &m.id == id)) { continue; }
         let state = match item.state.as_str() { "submitted" => if item.delivery == "queue" { "Queued" } else { "Sent" }, "failed" => "Couldn’t send", "unknown" => "Delivery uncertain", _ => "Sending…" };
         let mut body = col().grow(1.0).min_w(0.0).gap(14.0)
-            .child(row().w_full().min_h(32.0).gap(10.0).center_y()
-                .child(text("You").font(TextStyle::new(12.0, 500.0)).color(t.text))
+            .child(row().w_full().min_h(if small {26.0} else {32.0}).gap(10.0).center_y()
+                .child(text("You").font(crate::transcript::author_font(s)).color(t.text))
                 .child(text(format!("{state} · {}", item.state)).key(format!("delivery-{}", item.id)).role("status").font(font(10.0)).color(if item.state == "failed" || item.state == "unknown" { t.danger } else { t.subtle })))
             .child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(crate::rich_text::fragment(s, &format!("outgoing-{}", item.id), &item.text, false)));
         for file in &item.files { body = body.child(text(format!("{}: {}", if file.audio_prompt { "Audio prompt" } else { "Attached" }, file.name)).font(font(11.0)).color(t.muted).w_full().wrap()); }
@@ -326,7 +330,7 @@ pub fn outgoing(s: &State) -> El {
                 .child(text("Restore prompt").font(font(11.0)).color(t.ink)).disabled(!can_restore).on_press(move |s: &mut State| composer::restore(s, &id)));
         }
         let prompt = Message { id: item.id.clone(), timestamp: String::new(), author: "You".into(), author_id: None, edited_at: None, body: "**ThreadDeck · local operator**".into(), bot: true, attachments: vec![], rich: Default::default() };
-        out = out.child(row().key(format!("outgoing-{}", item.id)).role("article").label("Outgoing prompt").w_full().gap(16.0).pb(24.0)
+        out = out.child(row().key(format!("outgoing-{}", item.id)).role("article").label("Outgoing prompt").w_full().gap(if small {12.0} else {16.0}).pb(24.0)
             .child(crate::transcript::avatar(s, &prompt, crate::transcript::Expression::Ready)).child(body));
     }
     out

@@ -97,12 +97,16 @@ pub fn avatar(s: &State, message: &Message, expression: Expression) -> El {
     let author = if role(message) == Role::Operator { "You" } else { &message.author };
     base.fill(t.row).child(text(author.chars().next().unwrap_or('?').to_uppercase().to_string()).font(TextStyle::new(12.0, 400.0)).color(t.muted))
 }
+pub fn author_font(s: &State) -> TextStyle {
+    let size = if crate::responsive::small(s) { 11.0 } else { 12.0 };
+    TextStyle::new(size, 500.0).lh(size * 1.55)
+}
 pub fn metadata(s: &State, first: &Message, working: bool) -> El {
     let t = s.preferences.theme(); let (time, full) = timestamp(&first.timestamp);
     let author = if role(first) == Role::Operator { "You" } else { &first.author };
     let small=crate::responsive::small(s);
     let mut meta = row().key(format!("message-meta-{}", first.id)).w_full().min_h(if small{26.0}else{32.0}).gap(10.0).center_y()
-        .child(text(author).font(TextStyle::new(if small{11.0}else{12.0}, 500.0)).color(t.text).min_w(0.0).truncate().help_when_truncated(author));
+        .child(text(author).font(author_font(s)).color(t.text).min_w(0.0).shrink().truncate().help_when_truncated(author));
     meta = if working { meta.child(text("Working…").role("status").font(TextStyle::new(10.0, 400.0)).color(t.ink)) }
         else { meta.child(text(time).help(full).font(TextStyle::new(10.0, 400.0)).color(t.subtle)) };
     if operator(first) == Some(true) { meta = meta.child(text("Queued").font(TextStyle::new(10.0, 400.0)).color(t.subtle)); }

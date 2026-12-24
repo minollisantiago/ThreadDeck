@@ -102,7 +102,9 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     }
     // A tall placeholder starts at the top. Its scroll position must never
     // become a reading anchor or make the first real page appear scrolled up.
-    let viewport = col().w_full().grow(1.0).min_h(0.0).items_center();
+    // Rune paints the pane border inside the layout box. Match the composer's
+    // inset so transcript columns use the same content width as Chromium.
+    let viewport = col().w_full().grow(1.0).min_h(0.0).px(if s.detached {0.0} else {1.0}).items_center();
     let viewport = if failure.is_some() {viewport.key(format!("recovery-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
         else if loading {viewport.key(format!("loading-scroll-{}",s.generation)).scroll(ScrollSpec::default())}
         else {viewport.key(s.viewport_key()).scroll(ScrollSpec::stick_bottom())
