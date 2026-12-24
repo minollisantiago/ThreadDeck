@@ -40,9 +40,10 @@ pub fn uses_profile(message: &Message, profile_id: Option<&str>) -> bool {
 pub fn timestamp(value: &str) -> (String, String) {
     let Ok(date) = DateTime::parse_from_rfc3339(value) else { return ("Unknown time".into(), "Timestamp unavailable".into()); };
     let date = date.with_timezone(&Local);
-    let short = if date.date_naive() == Local::now().date_naive() { format!("Today · {}", date.format("%H:%M")) }
-        else { date.format("%d/%m/%y · %H:%M").to_string() };
-    (short, date.format("%A, %d %B %Y · %H:%M:%S %:z").to_string())
+    let day = if date.date_naive() == Local::now().date_naive() { "Today".into() }
+        else { date.format("%d/%m/%y").to_string() };
+    let at = date.naive_local();
+    (format!("{day} · {}", crate::regional::short_time(at)), crate::regional::date_time(at))
 }
 // src/chat/workspace.css: 4.6s ease-in-out, 0/15/28/52/68/84/100%.
 const TILT: &[Beat] = &[
@@ -125,7 +126,11 @@ mod tests {
     }
     #[test] fn invalid_timestamps_have_an_honest_fallback() {
         assert_eq!(timestamp("bad").0, "Unknown time");
-        assert!(timestamp("2026-12-10T12:34:56Z").1.contains("2026"));
+        let local = Local::now();
+        let (label, detail) = timestamp(&local.to_rfc3339());
+        assert_eq!(label, format!("Today · {}", crate::regional::short_time(local.naive_local())));
+        assert_eq!(detail, crate::regional::date_time(local.naive_local()));
+        assert_eq!(timestamp("2026-12-10T12:34:56Z"), timestamp("2026-12-10T09:34:56-03:00"));
     }
     #[test] fn working_hush_uses_source_timing_and_reduced_motion_holds_calm_pose() {
         use rune::{Env, Runtime};

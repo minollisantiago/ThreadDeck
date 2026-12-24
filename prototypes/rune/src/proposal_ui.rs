@@ -6,11 +6,7 @@ use rune::{El, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 fn copy(s: &State, value: impl Into<String>, size: f32) -> El { text(value.into()).selectable(true).font(font(size)).color(s.preferences.theme().text).w_full().wrap() }
 fn heading(s: &State, label: &str) -> El { text(label).font(TextStyle::new(12.0, 500.0).lh(18.6)).color(s.preferences.theme().text).w_full().wrap() }
-pub(crate) fn date(ms: u64, time: bool) -> String {
-    i64::try_from(ms).ok().and_then(chrono::DateTime::from_timestamp_millis)
-        .map(|d| d.with_timezone(&chrono::Local).format(if time { "%-m/%-d/%Y, %-I:%M:%S %p" } else { "%-m/%-d/%Y" }).to_string())
-        .unwrap_or_else(|| format!("Time unavailable ({ms})"))
-}
+use crate::regional::date_ms as date;
 fn approach(key: &str) -> &str { crate::proposal_launch::APPROACHES.iter().find(|(value, _, _)| *value == key).map_or(key, |(_, label, _)| *label) }
 pub(crate) fn action(s: &State, key: &str, label: &str, icon: Option<&str>, style: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme(); let primary = style == "primary"; let ink = if primary { t.ground } else if style == "ghost" { t.muted } else { t.text };

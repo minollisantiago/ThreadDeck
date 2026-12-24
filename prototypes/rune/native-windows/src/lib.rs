@@ -1,6 +1,8 @@
 //! Narrow safe boundary for documented Windows Shell APIs. The client keeps
 //! `forbid(unsafe_code)`; only this adapter owns native pointer/COM lifetimes.
 #![deny(unsafe_op_in_unsafe_fn)]
+#[cfg(windows)]
+pub mod regional;
 pub const ID: &str = "ThreadDeck.Rust";
 /// Validate the exact Rune-owned child container before embedding another process.
 /// This never reparents an arbitrary top-level window or changes its styles.
