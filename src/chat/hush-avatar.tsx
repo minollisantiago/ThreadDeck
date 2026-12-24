@@ -1,7 +1,19 @@
-// The approved Hush silhouette: one ink, transparent eye/beak/brow cutouts, and pupils.
-// Inherit the chat avatar's theme color rather than the study's fixed blue.
-export function HushAvatar({ working = false }: { working?: boolean }) {
-  return <svg viewBox="0 0 80 80" aria-hidden="true" focusable="false" className="chat-hush-avatar" data-working={working}>
+import ready from '../assets/favicon.svg'
+import asleep from '../assets/hush/asleep.png'
+import reading from '../assets/hush/reading.png'
+import thinking from '../assets/hush/thinking.png'
+
+const expressions = { ready, asleep, reading, thinking }
+export type HushExpression = keyof typeof expressions
+
+export function ChatHush({ expression }: { expression: HushExpression }) {
+  return <img src={expressions[expression]} alt="" draggable={false} className="chat-hush-avatar"
+    data-expression={expression} data-working={expression === 'reading' || expression === 'thinking'} />
+}
+
+// The proposal illustrations animate the individual parts of this one-ink puppet.
+export function HushAvatar() {
+  return <svg viewBox="0 0 80 80" aria-hidden="true" focusable="false" className="chat-hush-avatar">
     <g className="chat-hush-body">
     <path fill="currentColor" fillRule="evenodd" d="M8 68C18 62 17 43 22 31Q20 21 23 15Q25 13 33 19Q40 15 47 19Q55 13 57 15Q60 21 58 31C63 43 62 62 72 68Q40 77 8 68Z
       M24 21C31 19 36 22 39 29C34 24 29 22 24 21Z

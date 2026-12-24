@@ -31,16 +31,12 @@ it('replaces image loading skeletons with the decoded preview or an explicit fai
   expect(screen.queryByRole('status', { name: 'Loading Second image' })).toBeNull()
 })
 const message = publishedMessageSchema.parse({ id: '100000000000000002', channel_id: '100000000000000001', timestamp: '2026-10-24T00:00:00Z', author: { id: 'bot', username: 'Kimaki', bot: true }, content: 'Discord-visible text' })
-it('uses the theme-colored Hush mascot for agents while keeping user initials', () => {
+it('uses the resting Hush mark for past responses while keeping user initials', () => {
   const user = { ...message, id: '100000000000000003', author: { id: 'human', username: 'Sam' } }
   const { container } = render(<PublishedMessages threadId={message.channel_id} messages={[message, user]} preview={() => {}} />)
   const avatar = container.querySelector('.assistant .chat-avatar')!
   expect(avatar.textContent).toBe('')
-  const icon = avatar.querySelector('svg')!
-  expect(icon.getAttribute('aria-hidden')).toBe('true')
-  expect(icon.querySelector('path')?.getAttribute('fill-rule')).toBe('evenodd')
-  expect(icon.querySelectorAll('circle')).toHaveLength(2)
-  expect([...icon.querySelectorAll('[fill]')].map(node => node.getAttribute('fill'))).toEqual(['currentColor', 'currentColor'])
+  expect(avatar.querySelector('img')?.dataset.expression).toBe('ready')
   expect(container.querySelector('.user .chat-avatar')?.textContent).toBe('S')
 })
 it('animates only the current response while busy and restores its timestamp when complete', () => {
@@ -49,15 +45,19 @@ it('animates only the current response while busy and restores its timestamp whe
   const props = { threadId: message.channel_id, preview: () => {} }
   const { container, rerender } = render(<PublishedMessages {...props} messages={[message, prompt, reply]} busy />)
   const groups = () => container.querySelectorAll('.chat-message-group.assistant')
+  const expressions = () => [...container.querySelectorAll<HTMLElement>('.chat-hush-avatar')].map(icon => icon.dataset.expression)
+  expect(expressions()).toEqual(['ready', 'thinking'])
   expect(container.querySelectorAll('.chat-hush-avatar[data-working="true"]')).toHaveLength(1)
   expect(groups()[0].querySelector('.chat-message-meta time')).toBeTruthy()
   expect(groups()[1].querySelector('.chat-message-meta time')).toBeNull()
   expect(screen.getByText('Working…').getAttribute('role')).toBe('status')
   const continuation = { ...reply, id: '100000000000000005', content: 'More details' }
   rerender(<PublishedMessages {...props} messages={[message, prompt, reply, continuation]} busy />)
+  expect(expressions()).toEqual(['ready', 'reading'])
   expect(container.querySelectorAll('.chat-hush-avatar[data-working="true"]')).toHaveLength(1)
   expect(screen.getAllByText('Working…')).toHaveLength(1)
   rerender(<PublishedMessages {...props} messages={[message, prompt, reply, continuation]} />)
+  expect(expressions()).toEqual(['ready', 'ready'])
   expect(container.querySelectorAll('.chat-hush-avatar[data-working="true"]')).toHaveLength(0)
   expect(screen.queryByText('Working…')).toBeNull()
   expect(groups()[1].querySelector('.chat-message-meta time')?.getAttribute('datetime')).toBe(reply.timestamp)
@@ -69,6 +69,7 @@ it('does not animate a previous response while waiting for a new reply or when t
   expect(screen.queryByText('Working…')).toBeNull()
   expect(container.querySelector('.chat-hush-avatar')?.getAttribute('data-working')).toBe('false')
   rerender(<PublishedMessages {...props} messages={[message]} busy stale />)
+  expect(container.querySelector('.chat-hush-avatar')?.getAttribute('data-expression')).toBe('asleep')
   expect(screen.queryByText('Working…')).toBeNull()
   expect(container.querySelector('.chat-hush-avatar')?.getAttribute('data-working')).toBe('false')
   expect(container.querySelector('.chat-message-meta time')).toBeTruthy()

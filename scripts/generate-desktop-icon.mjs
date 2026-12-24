@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { chromium } from '@playwright/test'
 
 // Reuse the actual app favicon, with PNG-backed ICO entries for modern Windows.
@@ -28,5 +28,20 @@ try {
     offset += images[index].length
   }
   await writeFile(new URL('../electron/ThreadDeck.ico', import.meta.url), Buffer.concat([header, ...images]))
+  // Native windows, the splash and chat use the same full-colour, transparent artwork.
+  await writeFile(new URL('../electron/brand.png', import.meta.url), images[sizes.indexOf(128)])
+  const avatars = new URL('../src/assets/hush/', import.meta.url)
+  await mkdir(avatars, { recursive: true })
+  await page.setViewportSize({ width: 128, height: 128 })
+  const poses = {
+    thinking: '<g fill="#fff8d2"><circle cx="86" cy="33" r="2"/><circle cx="93" cy="28" r="3"/><circle cx="101" cy="23" r="4"/></g>',
+    reading: '<path fill="#fff8d2" d="M25 98L64 106 103 98V117L64 125 25 117Z"/><path fill="#ff5d76" d="M25 102L64 110 103 102V121L64 128 25 121Z"/><path stroke="#180f2b" stroke-width="2" d="M64 110V128"/>',
+    asleep: '<style>.lid{display:none}</style><path d="M25 73Q41 93 58 73M70 73Q87 93 103 73" fill="none" stroke="#fff8d2" stroke-width="6" stroke-linecap="round"/>',
+  }
+  for (const [pose, art] of Object.entries(poses)) {
+    const svg = source.replace('</svg>', `<g clip-path="url(#edge)">${art}</g></svg>`)
+    await page.setContent(`<style>body{margin:0}svg{display:block}</style>${svg}`)
+    await writeFile(new URL(`${pose}.png`, avatars), await page.screenshot({ omitBackground: true }))
+  }
   console.log('Generated electron/ThreadDeck.ico from the app favicon (16–256px).')
 } finally { await browser.close() }

@@ -371,7 +371,7 @@ test('the header GitHub button can open its repository from the desktop shell', 
     hasAttribute(name) { return new RegExp(`\\s${name}(?:\\s|=|>)`).test(tag) }
   }
   vm.runInNewContext(readFileSync(new URL('../electron/preload.cjs', import.meta.url), 'utf8'), {
-    require: () => ({ contextBridge: { exposeInMainWorld() {} }, ipcRenderer: { send: (...args) => sent.push(args) } }),
+    require: () => ({ contextBridge: { exposeInMainWorld() {} }, ipcRenderer: { on() {}, send: (...args) => sent.push(args) } }),
     window: { addEventListener: (name, callback) => { handlers[name] = callback } },
     Element, URL, location: { origin: 'http://127.0.0.1:43127' },
   })

@@ -10,7 +10,7 @@ import { formatMessageTime } from './message-time'
 import { TooltipHint } from '../components/ui/tooltip'
 import { CopyMessage } from './copy-message'
 import { publishedMarkdown } from './published-markdown'
-import { HushAvatar } from './hush-avatar'
+import { ChatHush, type HushExpression } from './hush-avatar'
 import { inlineAudioType } from '../../shared/audio'
 import { AudioMessage } from './audio-message'
 import { AttachmentRow } from './attachment-row'
@@ -108,10 +108,10 @@ const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuat
   </article></TooltipHint>
 })
 
-function MessageAvatar({ first, author, role, working }: { first: PublishedMessage; author: string; role: 'assistant' | 'user'; working: boolean }) {
+function MessageAvatar({ first, author, role, expression }: { first: PublishedMessage; author: string; role: 'assistant' | 'user'; expression: HushExpression }) {
   const profile = useContext(ProfileContext)?.profile ?? null
   const operator = localOperatorPrompt(first)
-  return <div className="chat-avatar-rail" aria-hidden="true">{role === 'assistant' ? <span className="chat-avatar"><HushAvatar working={working} /></span> : <ProfileAvatar profile={operator || first.author.id === profile?.id ? profile : null} className="chat-avatar" fallback={author.slice(0, 1)} />}</div>
+  return <div className="chat-avatar-rail" aria-hidden="true">{role === 'assistant' ? <span className="chat-avatar"><ChatHush expression={expression} /></span> : <ProfileAvatar profile={operator || first.author.id === profile?.id ? profile : null} className="chat-avatar" fallback={author.slice(0, 1)} />}</div>
 }
 
 const GroupCopy = memo(function GroupCopy({ messages }: { messages: PublishedMessage[] }) {
@@ -119,10 +119,19 @@ const GroupCopy = memo(function GroupCopy({ messages }: { messages: PublishedMes
   return <CopyMessage markdown={markdown} />
 })
 
-const PublishedGroupView = memo(function PublishedGroupView({ group, working, copyable, ...actions }: MessageActions & { group: PublishedMessageGroup; working: boolean; copyable: boolean }) {
+function expressionFor(group: PublishedMessageGroup, latest: boolean, busy: boolean, stale: boolean): HushExpression {
+  if (!latest || group.role !== 'assistant') return 'ready'
+  if (stale) return 'asleep'
+  if (!busy) return 'ready'
+  // Once a live response is being edited or extended, show Hush reading along.
+  return group.messages.length > 1 || group.messages[0].edited_timestamp ? 'reading' : 'thinking'
+}
+
+const PublishedGroupView = memo(function PublishedGroupView({ group, expression, copyable, ...actions }: MessageActions & { group: PublishedMessageGroup; expression: HushExpression; copyable: boolean }) {
+  const working = expression === 'thinking' || expression === 'reading'
   const first = group.messages[0], operator = localOperatorPrompt(first), author = operator ? 'You' : first.author.global_name || first.author.username, role = group.role === 'assistant' ? 'assistant' : 'user'
   return <section className={`chat-message-group ${role}`} aria-label={`Messages from ${author}`} data-message-group={group.id}>
-    <MessageAvatar first={first} author={author} role={role} working={working} />
+    <MessageAvatar first={first} author={author} role={role} expression={expression} />
     <div className="chat-message-content"><div className="chat-message-meta"><strong>{author}</strong>{working ? <span className="chat-response-working" role="status">Working…</span> : <TooltipHint label={new Date(first.timestamp).toLocaleString()}><time dateTime={first.timestamp}>{formatMessageTime(first.timestamp)}</time></TooltipHint>}{operator?.queued && <small>Queued</small>}</div>
       {group.messages.map((raw, index) => <PublishedMessageBody key={raw.id} raw={raw} continuation={index > 0} role={role} {...actions} />)}
       {copyable && <GroupCopy messages={group.messages} />}
@@ -136,7 +145,7 @@ export const PublishedMessages = memo(function PublishedMessages({ messages, thr
   const groups = useMemo(() => groupPublishedMessages(messages, previous.current), [messages])
   previous.current = groups
   return <>{groups.map((group, index) => <PublishedGroupView key={group.id} group={group} threadId={threadId} discordUrl={discordUrl} preview={preview} forwardAudio={forwardAudio} actionsEnabled={actionsEnabled} actionsStale={stale} showImage={setImage}
-    working={group.role === 'assistant' && index === groups.length - 1 && busy && !stale}
+    expression={expressionFor(group, index === groups.length - 1, busy, stale)}
     copyable={group.role === 'assistant' && !(index === groups.length - 1 && (busy || stale))} />)}
     {image && <ImageViewer src={image.src} name={image.name} opener={image.opener} close={() => setImage(null)} />}
   </>
