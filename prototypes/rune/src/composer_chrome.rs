@@ -30,13 +30,16 @@ pub fn stop(s:&State)->El {
 }
 pub fn latest(s:&State)->El {
     let t=s.preferences.theme();
+    let ink=appearance::mix(t.ink,t.text,0.85);
     el().pin(Some(0.0),None,Some(0.0),Some(12.0)).center()
         .child(el().key("jump-latest").role("button").label("Scroll to latest message").help("Scroll to latest message").help_side(Side::Top).help_delay(0.35)
-            .focusable(true).size(36.0,36.0).center().radius(18.0).fill(t.surface).border(1.0,t.rule).shadow(3.0,12.0,rune::Color::BLACK.alpha(2.0/15.0))
+            .focusable(true).size(36.0,36.0).center().radius(18.0)
+            .fill(appearance::mix(t.accent,t.surface,0.11)).border(1.0,appearance::mix(ink,t.surface,0.87))
+            .outline(2.0,0.0,t.surface).shadow(4.0,12.0,rune::Color::BLACK.alpha(0.4))
             .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
             .on_hover_change(|s:&mut State,inside,_|s.shell.latest_hovered=inside)
             .on_focus_change(|s:&mut State,inside,_|s.shell.latest_focused=inside)
-            .child(symbol("ArrowDown",16.0,t.ink)).on_press(crate::compose_ui::jump_latest))
+            .child(symbol("ArrowDown",16.0,ink)).on_press(crate::compose_ui::jump_latest))
 }
 pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
     let t=s.preferences.theme();
