@@ -5,7 +5,7 @@ use rune::{El,Span,TextEdit,TextStyle,TextHighlight,ScrollSpec,col,el,row,text};
 use std::{borrow::Cow,rc::Rc};
 #[path="editor_folds.rs"] mod folds;
 #[path="editor_cursor.rs"] mod cursor;
-pub use cursor::poll;
+pub use cursor::{poll,screen_target};
 
 pub struct Layout{pub wrap_width:f32,pub height:f32,pub completion:Option<(String,usize)>,blink:cursor::Blink}
 

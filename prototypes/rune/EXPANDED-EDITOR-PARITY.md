@@ -55,12 +55,16 @@ all examples are ASCII. These observations record gaps, not passing tests.
    `python3 prototypes/rune/scripts/verify-chat.py --vim-selection` checks both
    4→7 and 7→4 on Windows DX12, persisted ranges, block position, `x`, `d`, undo,
    `yp` and Escape. Physical mouse acceptance is separate.
-2. **Wrapped-line navigation.** Repeat `alpha beta gamma ` 18 times, then append
+2. **Wrapped-line navigation — fixed after audit.** Repeat `alpha beta gamma ` 18 times, then append
    a newline and `END`. From offset 0, `j` reached the next logical line (307)
    in both editors. CodeMirror's `gj` moved to the next visible row and `g$`
    to the end of the first visible row. Rune's `gj` jumped to 307 and `g$` to
-   99. `Editor::key` supplies a fixed 100×30 viewport with wrapping disabled.
-   Compare row boundaries after resizing, not fixed character counts across fonts.
+   99. The fixed terminal viewport could not represent soft wraps. Screen motions
+   now use Rune's shaped rows at the live editor width, including Markdown styles.
+   `gj`, `gk`, `g0`, `g^` and `g$` follow displayed rows; `j` follows logical
+   lines. Native tests cover resize, Unicode, blank rows, Visual and operator
+   ranges. `python3 prototypes/rune/scripts/verify-chat.py --vim-wrap` checks
+   cursor geometry, persisted offsets, counts, deletion and undo at two widths.
 3. **Paired insertion.** On an empty draft, typing `(` in plain mode or `i(`
    from Vim Normal produced `()` with the caret inside in CodeMirror, but only
    `(` in Rune. Check overtyping, paired backspace, undo and IME before adding it.

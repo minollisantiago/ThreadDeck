@@ -68,6 +68,7 @@ fn vim_key(s: &mut State, event: &rune::KeyEvent) -> bool {
         s.composer.vim_editor = Some((thread, crate::vim_editor::Editor::new(&draft.text)));
     }
     let editor = &mut s.composer.vim_editor.as_mut().unwrap().1;
+    editor.wrap_width = s.composer.editor_layout.wrap_width;
     // Windows reserves Ctrl+V for the real native clipboard in every mode.
     // Ctrl+Q is the conventional Windows Vim block-selection alias; translate
     // only this alias into the mature engine's existing Ctrl+V grammar.
@@ -366,6 +367,62 @@ pub fn outgoing(s: &State) -> El {
     fn press(rt: &mut Runtime<State>, key: rune::Key, ctrl: bool) {
         rt.key(rune::KeyEvent { key, mods: rune::Mods { cmd: ctrl, ctrl, ..Default::default() } });
         rt.frame(0.0);
+    }
+    #[test] fn wrapped_screen_keys_follow_the_drawn_rows_and_keep_logical_j() {
+        let mut rt = input_runtime(true, false);
+        rt.add_font(&include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")[..]);
+        rt.set_font_families("JetBrains Mono", "JetBrains Mono");
+        rt.set_system_reduced_motion(true);
+        let sample = format!("{}\nEND", "alpha beta gamma ".repeat(18));
+        rt.update(|s, _| {
+            s.preferences.vim = Some(true);
+            let edit = &mut s.composer.drafts.get_mut(THREAD).unwrap().text;
+            edit.replace_text(&sample);
+            edit.set_caret(0);
+        });
+        rt.frame(0.6);
+        let keys = |rt: &mut Runtime<State>, sequence: &str| {
+            for ch in sequence.chars() { press(rt, rune::Key::Text(ch.to_string()), false); }
+            rt.state.composer.drafts[THREAD].text.focus
+        };
+        let [x,y,_,_] = rt.presented("vim-cursor-block").unwrap().0;
+        let second = keys(&mut rt, "gj");
+        assert!(second > 0 && second < 306, "gj reached {second}");
+        let [left,top,_,_] = rt.presented("vim-cursor-block").unwrap().0;
+        assert!((left-x).abs() < 1.0 && (top-y-26.6).abs() < 1.0);
+        assert_eq!(keys(&mut rt,"gk"),0);
+        assert_eq!(keys(&mut rt,"g$"),second-1);
+        assert_eq!(keys(&mut rt,"g0"),0);
+        assert_eq!(keys(&mut rt,"llgj"),second+2);
+        assert_eq!(keys(&mut rt,"g0"),second);
+        assert!(keys(&mut rt,"gg02gj") > second);
+        assert_eq!(keys(&mut rt,"2gk"),0);
+        keys(&mut rt,"vgj");
+        assert_eq!(rt.state.composer.drafts[THREAD].text.selected(), &sample[..second+1]);
+        press(&mut rt, rune::Key::Escape, false);
+        assert_eq!(keys(&mut rt,"0dgj"),0);
+        assert_eq!(rt.state.composer.drafts[THREAD].text.text, sample[second..]);
+        assert_eq!(keys(&mut rt,"ugg0j"),307);
+        assert_eq!(rt.state.composer.drafts[THREAD].text.text, sample);
+        rt.set_viewport((480.0,800.0),1.0);
+        rt.frame(0.6);
+        let narrow = keys(&mut rt,"gg0gj");
+        assert!(narrow > 0 && narrow < second);
+        assert_eq!(keys(&mut rt,"gkg$"),narrow-1);
+        rt.update(|s,_| {
+            let edit = &mut s.composer.drafts.get_mut(THREAD).unwrap().text;
+            edit.replace_text("  café尾\n\n🦉嗯\n");
+            edit.set_caret(0);
+        });
+        rt.frame(0.016);
+        assert_eq!(keys(&mut rt,"g^"),2);
+        assert_eq!(keys(&mut rt,"g$"),7);
+        assert_eq!(keys(&mut rt,"gj"),11);
+        assert_eq!(keys(&mut rt,"gj"),12);
+        assert_eq!(keys(&mut rt,"g$"),16);
+        assert_eq!(keys(&mut rt,"gj"),20);
+        assert_eq!(keys(&mut rt,"gk"),12);
+        assert!(rt.state.composer.outgoing.is_empty());
     }
     #[test] fn native_visual_drag_keeps_capture_across_frames_and_deletes_the_word() {
         for reverse in [false, true] {

@@ -22,6 +22,7 @@ struct SearchPaint {
 }
 
 pub struct Editor {
+    pub wrap_width: f32,
     visual_head: Option<usize>,
     operator_pending: bool,
     keys: VimMachine<TerminalKey>,
@@ -136,7 +137,7 @@ impl Editor {
         let mut buffer = EditBuffer::from_str(String::new(), &format!("{}\n", edit.text));
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
-        Self { visual_head: None, operator_pending: false, keys: default_vim_keys(), buffer, group, store: Store::default(),
+        Self { wrap_width: 600.0, visual_head: None, operator_pending: false, keys: default_vim_keys(), buffer, group, store: Store::default(),
             // The engine currently has only a location. Import a pre-existing
             // native selection even when this is the first key after expansion.
             exported: (edit.text.clone(), vec![Caret::caret(edit.focus)]), command: None, status: None,
@@ -426,7 +427,9 @@ impl Editor {
         // A draft changed outside the modal engine (native paste, IME, undo or
         // pointer selection). Never overwrite it with an older modal buffer.
         self.status = None;
-        if edit.text != self.exported.0 && !edit.has_history() { *self = Self::new(edit); }
+        if edit.text != self.exported.0 && !edit.has_history() {
+            *self = Self { wrap_width: self.wrap_width, ..Self::new(edit) };
+        }
         let viewport = ViewportContext { corner: Cursor::default(), dimensions: (100, 30), wrap: false };
         if (edit.text != self.exported.0 || edit.carets() != self.exported.1) && let Err(error) = self.import(edit, &viewport) {
             self.status = Some(error); return;
@@ -494,6 +497,28 @@ impl Editor {
                 }
                 Action::Editor(EditorAction::Complete(_, CompletionType::File, _)) => {
                     self.status = Some("File-system completion is not available in the prompt editor.".into());
+                }
+                Action::Editor(EditorAction::Edit(operation, EditTarget::Motion(movement @ (MoveType::ScreenLine(_) | MoveType::ScreenLinePos(_) | MoveType::ScreenFirstWord(_)), repeat))) => {
+                    let source = self.text();
+                    let at = byte(&source, &self.buffer.get_leader(self.group));
+                    let Some(target) = crate::editor_presentation::screen_target(&source, self.wrap_width, at, &movement, context.resolve(&repeat)) else {
+                        self.status = Some("Vim: could not measure this screen row.".into());
+                        continue;
+                    };
+                    if matches!(context.resolve(&operation), EditAction::Motion) {
+                        // Updating just the head preserves an existing Visual anchor and shape.
+                        self.buffer.set_leader(self.group, cursor(&source, target));
+                    } else if target != at {
+                        // CodeMirror's screen operators use an exclusive destination.
+                        let lo = cursor(&source, at.min(target));
+                        let hi = cursor(&source, source.floor_char_boundary(at.max(target) - 1));
+                        let selection = CursorState::Selection(lo, hi, TargetShape::CharWise);
+                        self.buffer.set_group(self.group, CursorGroup::new(selection, vec![]));
+                        let action = EditorAction::Edit(operation, EditTarget::Selection);
+                        if let Err(error) = self.buffer.editor_command(&action, &(self.group, &viewport, &context), &mut self.store) {
+                            self.status = Some(format!("Vim: {error}"));
+                        }
+                    }
                 }
                 Action::Editor(action) => {
                     if matches!(&action, EditorAction::Edit(_, EditTarget::Search(..))) { self.search_visible = true; }
