@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Evenstar · Ember | Hush pixel art</title>
+<style>
+@font-face{font-family:Jet;src:url(data:font/woff2;base64,MONO_FONT)}
+*{box-sizing:border-box}
+:root{--bg:#111016;--line:#36313d;--text:#fff7f0;--muted:#bab2c3;--accent:#ff9eb1;--pane:#1b1821;--warm:#241923}
+body.light{--bg:#faf6f1;--line:#dcd1d1;--text:#281434;--muted:#665868;--accent:#ac2b4c;--pane:#f1eceb;--warm:#f6e6e5}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1240px;margin:auto;padding:0 4% 50px}
+header,nav,.brand,.sub,.actions,.bar,.row,.tags,.legend{display:flex;align-items:center;gap:12px}
+header,.sub,.bar{justify-content:space-between}
+header{padding:21px 0;border-bottom:1px solid var(--line)}
+.brand{font-size:20px;font-weight:700;letter-spacing:-.05em}.brand span{font-size:15px;font-weight:400;color:var(--muted);letter-spacing:-.02em}
+.brand img{width:40px;height:40px}
+button,a{font:inherit;color:inherit;cursor:pointer;border:0;background:none;text-decoration:none}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+nav{gap:6px;flex-wrap:wrap}nav button,.actions a,.actions button,.bar button{border:1px solid var(--line);padding:8px 12px;border-radius:8px;font-size:13px}
+nav button:hover,.actions a:hover,.bar button:hover,button[aria-pressed=true]{color:var(--accent);background:var(--warm)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(33px,4vw,50px);line-height:1.06;letter-spacing:-.065em}
+.sub{padding:32px 0 24px;align-items:flex-end}
+.sub p,p,footer{color:var(--muted);font-size:14px}
+.sub p{margin-top:10px}.palette{display:flex;gap:3px;overflow:hidden;border-radius:9px;border:1px solid var(--line)}.palette i{width:34px;height:36px}
+small,.tags,code,.legend,summary,.no,.caption{font:12px/1.6 Jet,monospace;color:var(--muted)}
+.legend,.row{display:grid;grid-template-columns:1fr 1.08fr 1.08fr;gap:12px}
+.legend{position:sticky;top:0;padding:14px 0;background:var(--bg);border-block:1px solid var(--line);z-index:1;text-transform:uppercase;letter-spacing:.11em}
+.legend div:not(:first-child){text-align:center}.legend div:last-child,.no,dialog .caption:last-child{color:var(--accent)}
+.row{border-bottom:1px solid var(--line);padding:16px 0}
+.row article{min-width:0;padding-right:14px}
+h2{font-size:21px;letter-spacing:-.04em;line-height:1.25;margin:5px 0 8px}
+.no{font-size:11px;text-transform:uppercase;letter-spacing:.09em}
+.tags{margin-top:12px;font-size:11px;gap:6px;flex-wrap:wrap}
+.stage{position:relative;display:grid;place-items:center;padding:0;width:100%;min-width:0;border-radius:12px;background:var(--pane);height:100%;min-height:210px;cursor:zoom-in}
+.stage:last-child{background:var(--warm)}
+.stage:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.stage img,.pair img{image-rendering:pixelated;max-width:100%;height:auto}
+.stage img{width:var(--display)}.native .stage img{width:var(--native)}.mini .stage{min-height:164px}
+.caption{text-align:center}.row .caption{display:none}
+footer{padding:24px 0 0;line-height:1.65}details{margin-top:24px;overflow-wrap:anywhere}summary{cursor:pointer;color:var(--accent)}
+dialog{width:min(1100px,96vw);max-width:none;padding:24px;border:1px solid var(--line);border-radius:20px;background:var(--bg);color:var(--text)}
+dialog::backdrop{background:#050408c9}body:has(dialog[open]){overflow:hidden}
+.bar h2{margin:0}.bar .controls{display:flex;gap:6px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin:20px 0}
+.pair div{display:grid;justify-items:center;align-items:center;min-width:0;gap:12px;padding:12px;background:var(--pane);border-radius:12px}
+.pair div:last-child{background:var(--warm)}.actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap;gap:7px}
+code{display:block;overflow-wrap:anywhere;margin-top:12px}.actions button{margin-right:auto}
+@media(max-width:940px){.brand span{display:none}.row article{padding-right:0}.stage{min-height:150px}.palette i{width:24px}.legend{font-size:10px}p{font-size:13px}}
+@media(max-width:740px){header{align-items:flex-start;flex-direction:column;gap:16px;padding:15px 0}.brand span{display:inline}.sub{padding:24px 0 14px}.palette,.legend{display:none}nav button{padding:7px 10px;font-size:12px}.row{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:22px 0}.row article{grid-column:1/-1}.stage,.mini .stage{min-height:0;padding:10px 0;height:auto;align-self:stretch;gap:4px}.row .caption{display:block;font-size:11px}.pair{grid-template-columns:100%}.pair div{padding:8px;gap:5px}.bar h2{font-size:18px}.bar button{padding:6px 9px}.actions a,.actions button{font-size:11px;padding:7px}.actions{justify-content:start}dialog{padding:15px}.tags{margin:8px 0}h2{margin:3px 0 6px}}
+</style>
+<main>
+  <header><div class="brand"><img src="EMBER_MARK" alt="">ThreadDeck <span>Evenstar / Ember</span></div>
+    <nav><button id="motion">Show stills</button><button id="scale" aria-pressed="false">Actual pixels</button><button id="light" aria-pressed="false">Light background</button></nav>
+  </header>
+  <div class="sub"><div><h1>Hush in pixels</h1><p>8 scenes · 3 surfaces · Select a scene for a closer look and downloads.</p></div>
+    <div class="palette" aria-hidden="true"><i style="background:#180f2b"></i><i style="background:#37183d"></i><i style="background:#ff5d76"></i><i style="background:#ff9ecb"></i><i style="background:#ffc879"></i><i style="background:#fff8d2"></i></div>
+  </div>
+  <div class="legend"><div>Where Hush appears</div><div>Current</div><div>✦ &nbsp;Evenstar · Ember</div></div>
+  <div id="catalogue"></div>
+  <footer>App Preview picks one of four scenes when a window opens. It shows that scene while disconnected and idle. The animated loops have matching PNG stills for reduced motion. The regular chat avatar and proposal illustrations use vector art.</footer>
+  <details><summary>Source inventory · 8 APNG / PNG pairs</summary><div id="files"></div></details>
+</main>
+<dialog aria-labelledby="title">
+  <div class="bar"><h2 id="title"></h2><div class="controls"><button id="back" aria-label="Previous scene">←</button><button id="next" aria-label="Next scene">→</button><button id="close" aria-label="Close">✕</button></div></div>
+  <div class="pair"></div><p id="note"></p><code id="source"></code>
+  <div class="actions"><button id="toggle"></button><a id="png">Ember PNG ↓</a><a id="apng">Ember APNG ↓</a></div>
+</dialog>
+<script>
+const scenes=EMBEDDED_SCENES
+const $=selector=>document.querySelector(selector)
+const names=['Current','Evenstar · Ember']
+const dialog=$('dialog')
+const group=i=>i<2?'Composer':i<4?'Recovery':'App Preview'
+const caller=(s,i)=>i<4?s.caller:`electron/app-preview.cjs → electron/app-preview-ui.js · ${s.name}`
+let moving=!matchMedia('(prefers-reduced-motion: reduce)').matches, current=0
+function art(s,i,k,zoom=false){
+  const image=document.createElement('img')
+  image.alt=s.title+' · '+names[k];image.dataset.index=i;image.dataset.kind=k
+  image.width=s.w*(zoom?(s.w===48?9:3):1)
+  image.src=(k?s.ember:s.original)[+moving]
+  return image
+}
+function motion(){
+  $('#toggle').textContent=$('#motion').textContent=moving?'Show stills':'Play loops'
+  for(const img of document.querySelectorAll('img[data-kind]')){
+    const s=scenes[img.dataset.index]
+    img.src=(img.dataset.kind==='1'?s.ember:s.original)[+moving]
+  }
+}
+scenes.forEach((s,i)=>{
+  const row=document.createElement('div');row.className='row'+(s.w===48?' mini':'')
+  row.style.setProperty('--native',s.w+'px');row.style.setProperty('--display',s.w===48?'240px':'320px')
+  const duration=Number((s.count/s.fps).toFixed(2))
+  row.innerHTML=`<article><div class="no">0${i+1} &nbsp; / &nbsp; ${group(i)}</div><h2>${s.title}</h2><p>${s.description}</p><div class="tags">${s.w} × ${s.h} · ${s.count} fr · ${s.fps} fps · ${duration} s</div></article>`
+  names.forEach((name,k)=>{
+    const button=document.createElement('button');button.className='stage';button.innerHTML=`<span class="caption">${name}</span>`
+    button.prepend(art(s,i,k));button.onclick=()=>openScene(i);row.append(button)
+  })
+  $('#catalogue').append(row)
+  const record=document.createElement('code');record.textContent=`0${i+1} · ${s.path}.{apng,png} — ${caller(s,i)}`;$('#files').append(record)
+})
+function openScene(index){
+  current=(index+scenes.length)%scenes.length
+  const s=scenes[current]
+  $('#title').textContent=s.title
+  $('.pair').replaceChildren(...names.map((label,k)=>{
+    const frame=document.createElement('div');frame.innerHTML=`<div class="caption">${label}</div>`;frame.prepend(art(s,current,k,true));return frame
+  }))
+  $('#note').textContent=s.description
+  $('#source').textContent=s.path+'.{apng,png} · '+caller(s,current)
+  for(const [i,ext] of ['png','apng'].entries()){
+    const a=$('#'+ext);a.href=s.ember[i];a.download=s.name+'.'+ext
+  }
+  if(!dialog.open)dialog.showModal()
+}
+$('#close').onclick=()=>dialog.close()
+$('#next').onclick=()=>openScene(current+1)
+$('#back').onclick=()=>openScene(current-1)
+dialog.onkeydown=e=>{if(e.key==='ArrowRight')openScene(current+1);if(e.key==='ArrowLeft')openScene(current-1)}
+$('#motion').onclick=$('#toggle').onclick=()=>{moving=!moving;motion()}
+for(const [name,cls] of [['scale','native'],['light','light']])$('#'+name).onclick=e=>e.currentTarget.setAttribute('aria-pressed',document.body.classList.toggle(cls))
+motion()
+</script>
+</html>

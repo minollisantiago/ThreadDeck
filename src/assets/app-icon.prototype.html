@@ -1,0 +1,490 @@
+<!doctype html>
+<!-- Two rounds of ThreadDeck icon studies. Open directly, or use ?variant=1 through 20. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ThreadDeck · App icon studies</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #151519; color: #f9f7f5; --muted: #acaab5; --accent: #ff93ad; --line: #343439;
+    font: 16px/1.45 'Segoe UI', system-ui, sans-serif }
+  body.light { background: #f6f5f1; color: #19191c; --muted: #64626e; --accent: #b7335f; --line: #d6d5d2 }
+  main { max-width: 1480px; margin: auto; padding: 0 4% 36px }
+  header, h1, .label, .size, nav, .tools { display: flex; align-items: center; gap: 14px }
+  header { justify-content: space-between; border-bottom: 1px solid var(--line); padding: 26px 0 }
+  h1 { font-size: 24px; letter-spacing: -.055em; margin: 0; gap: 10px }
+  h1 span { font-weight: 400; color: var(--muted); letter-spacing: -.04em }
+  h1 span::before { content: '/'; margin: 0 17px 0 7px; color: var(--line) }
+  small, .label b, .size, .test { font: 500 14px 'GeistMono NFM', Consolas, monospace; letter-spacing: .04em }
+  small { color: var(--muted); text-transform: uppercase; letter-spacing: .14em }
+  button, a { font: inherit; background: none; padding: 0; border: 0; cursor: pointer; color: inherit }
+  button:hover, a:hover, .label b { color: var(--accent) }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px }
+  #theme { border: 1px solid var(--line); border-radius: 50%; width: 36px; height: 36px; display: grid; place-content: center }
+  #theme::after { content: ''; border: 2px solid; height: 14px; width: 14px; border-radius: 50%; background: linear-gradient(90deg,currentColor 50%,transparent 50%) }
+  #grid { display: grid; grid-template-columns: repeat(5, 1fr); padding: 10px 0 22px }
+  .option { display: grid; justify-items: center; gap: 21px; padding: 36px 0 24px }
+  .option img { width: clamp(126px,12.5vw,186px); aspect-ratio: 1; filter: drop-shadow(0 7px 7px #0002) }
+  .label { gap: 10px; font-size: 18px; font-weight: 550; letter-spacing: -.035em }
+  .size { color: var(--muted); border-top: 1px solid var(--line); justify-content: center; gap: 4%; padding: 26px 0 0 }
+  .size button { display: grid; place-content: center }
+  #refs, #refs button, .rounds { display: flex; align-items: center; gap: 10px }
+  #refs { gap: 22px; color: var(--muted); margin-left: auto; margin-right: 4% }
+  #refs button { font: 14px monospace }
+  .rounds { gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 24px }
+  .rounds button { padding: 6px 13px; font-size: 14px; border-radius: 18px }
+  .rounds [aria-pressed=true] { background: var(--line); color: inherit }
+  @media(max-width: 1100px) { header { flex-wrap: wrap } #refs { order: 3; margin: 2px auto 0; width: 100%; justify-content: center } }
+  dialog { border: 0; background: inherit; color: inherit; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none; padding: 0 }
+  body:has(dialog[open]) { overflow: hidden }
+  .inspect { min-height: 100%; text-align: center; padding: 20px 15px 110px; display: grid; align-content: center; justify-items: center }
+  .inspect > img { width: min(60vw, 36vh, 350px); margin: 20px 0 }
+  nav { background: #26252b; color: white; border-radius: 50px; box-shadow: 0 6px 20px #0003; position: fixed; left: 50%; transform: translateX(-50%); bottom: 22px; padding: 4px; gap: 0 }
+  nav button { width: 48px; height: 48px; font-size: 23px; border-radius: 50% }
+  nav strong { width: 176px; text-align: center; letter-spacing: -.02em }
+  p { margin: 0 0 24px; max-width: 440px; text-wrap: balance }
+  .test { display: flex; align-items: center; justify-content: space-evenly; gap: 12px; width: min(95%, 420px); height: 80px; padding: 0 12px }
+  .dark { background: #242429; color: #cac9ce; border-radius: 14px 14px 0 0 }
+  .paper { background: #e6e6eb; color: #51505c; border-radius: 0 0 14px 14px }
+  .actions { display: flex; width: min(95%,420px); justify-content: space-between; color: var(--accent) }
+  #refs[hidden] { display: none }
+  @media(max-width: 940px) {
+    #grid { grid-template-columns: repeat(3,1fr) }
+    .label { font-size: 16px }
+    .size { flex-wrap: wrap; gap: 20px }
+  }
+  @media(max-width: 580px) {
+    .tools { gap: 6px } .rounds button { font-size: 12px; padding: 5px 7px }
+    #refs { gap: 12px } #refs small { font-size: 11px } #refs button { gap: 4px }
+    h1 svg { display: none }
+    #grid { grid-template-columns: repeat(2,1fr) }
+    h1 { font-size: 20px }
+    h1 span { display: none }
+    .option { gap: 12px; padding: 22px 0 }
+    .option img { width: 31vw }
+    .label { gap: 6px; font-size: 14px }
+    .test { font-size: 11px; gap: 5px }
+  }
+</style>
+<main>
+  <header>
+    <h1><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#f77c9d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></svg>ThreadDeck<span>App icon studies</span></h1>
+    <div id="refs"><small>Based on</small></div>
+    <div class="tools">
+      <div class="rounds"><button>Round 01</button><button>Round 02</button></div>
+      <button id="theme" aria-label="Light background" aria-pressed="false"></button>
+    </div>
+  </header>
+  <div id="grid"></div>
+  <div class="size"><span>24 px</span></div>
+</main>
+<dialog aria-labelledby="selection">
+  <div class="inspect">
+    <div class="actions"><button id="close">← All icons</button><a id="save">Save SVG ↓</a></div>
+    <img id="hero" alt="">
+    <p id="idea"></p>
+    <div class="test dark"></div><div class="test paper"></div>
+    <nav><button id="prev" aria-label="Previous icon">←</button><strong id="selection" aria-live="polite"></strong><button id="next" aria-label="Next icon">→</button></nav>
+  </div>
+</dialog>
+<script>
+  // Each design lives in its own SVG document, so it can also be saved as a standalone mark.
+  const designs = []
+  function icon(name, idea, art) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">${art}</svg>`
+    designs.push({ name, idea, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg) })
+  }
+  const tile = 'M64 3C91 3 105 3 115 13S125 37 125 64 125 105 115 115 91 125 64 125 23 125 13 115 3 91 3 64 3 23 13 13 37 3 64 3Z'
+  const gradient = (id, colors, x = 0, y = 1) => `<linearGradient id="${id}" x2="${x}" y2="${y}">${colors.map((c,i) => `<stop offset="${i/(colors.length-1)}" stop-color="${c}"/>`).join('')}</linearGradient>`
+  const mirror = art => `${art}<g transform="translate(128 0) scale(-1 1)">${art}</g>`
+
+  // Hush's ear tufts, cut-out brows and inward pupils come from the chat avatar.
+  icon('Perch', 'Hush sits on the old stack. The top two layers become the owl’s wings.', `
+    <defs>
+      ${gradient('plum',['#ff84b9','#b445dc','#6732bd'],.2,1)}
+      ${gradient('rose',['#ffccd5','#ff84a7','#f83778'],.15,1)}
+      ${gradient('belly',['#fff0da','#ffb4b2'])}
+    </defs>
+    <path fill="url(#plum)" d="M7 88 64 58l57 30v6q0 3-5 6l-44 22q-8 4-16 0l-44-22q-5-3-5-6Z"/>
+    <path fill="#ff9ad5" d="M9 84 58 60q6-3 12 0l49 24q5 3 0 6l-49 24q-6 3-12 0L9 90q-5-3 0-6Z"/>
+    <path fill="#641352" d="M15 81 64 55l49 26-43 22q-6 3-12 0Z"/>
+    <path fill="url(#rose)" stroke="#ffb1c0" stroke-width="1.3" d="M7 69Q19 62 24 40Q20 17 26 6Q30 2 49 14Q64 9 79 14Q98 2 102 6Q108 17 104 40Q109 62 121 69Q123 72 118 75L70 98Q64 101 58 98L10 75Q5 72 7 69Z"/>
+    <path fill="url(#belly)" d="M30 64Q64 40 98 64Q94 81 64 95Q34 81 30 64Z"/>
+    ${mirror(`<path fill="#c01856" d="M12 72Q24 69 30 57Q31 73 51 90Z"/>
+      <path fill="#43183e" d="M29 18Q53 16 62 36Q49 22 29 18Z"/>
+      <circle fill="#43183e" cx="44" cy="44" r="16.5"/>
+      <circle fill="#fff4dc" cx="46" cy="46" r="7.4"/>
+      <circle fill="#fff4dc" cx="38" cy="37.5" r="2.4"/>`)}
+    <path fill="#43183e" d="M54 63Q64 58 74 63L66 77Q64 80 62 77Z"/>
+  `)
+
+  icon('Switchboard', 'The T routes one prompt into two linked conversations. Each end is a jack on a switchboard.', `
+    <defs>${gradient('key',['#eeffa2','#cbff42','#9ad711'],.2,1)}</defs>
+    <path fill="#648306" d="${tile}"/>
+    <path fill="url(#key)" transform="scale(1 .944)" stroke="#eaff9d" stroke-width="1.5" d="${tile}"/>
+    <path d="M32 37H96M64 92V67A30 30 0 0 0 34 37M64 67A30 30 0 0 1 94 37M64 37V67" fill="none" stroke="#172011" stroke-width="13"/>
+    ${[[32,37],[96,37],[64,92]].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="17" fill="#172011"/><circle cx="${x}" cy="${y}" r="6.7" fill="url(#key)"/>`).join('')}
+  `)
+
+  icon('Loopback', 'Two interlocking replies bridge a desktop session and its Discord thread.', `
+    <defs>
+      ${gradient('blue',['#131c9a','#2973fa','#7fbfff'],.55,1)}
+      ${gradient('aqua',['#baffec','#30f5ca','#0598aa'],.7,1)}
+    </defs>
+    <g transform="rotate(-34 64 64)">
+      <path id="bubble" fill-rule="evenodd" fill="url(#aqua)" d="M-1 62A34 34 0 0 1 33 28H55A34 34 0 0 1 55 96H-1L10 86Q-1 76-1 62ZM18 62A15 15 0 0 0 33 77H55A15 15 0 0 0 55 47H33A15 15 0 0 0 18 62Z"/>
+      <path fill="url(#blue)" fill-rule="evenodd" d="M129 66A34 34 0 0 1 95 100H73A34 34 0 0 1 73 32H129L118 42Q129 52 129 66ZM110 66A15 15 0 0 0 95 51H73A15 15 0 0 0 73 81H95A15 15 0 0 0 110 66Z"/>
+      <clipPath id="over"><path d="M32 18H96V65H57L32 46Z"/></clipPath>
+      <use href="#bubble" clip-path="url(#over)"/>
+    </g>
+  `)
+
+  icon('Night Shift', 'Hush watches the queue after dark. One bright star marks a thread waiting for attention.', `
+    <defs>
+      ${gradient('sky',['#ff9ecb','#ff5d76','#ff9a54'],.25,1)}
+      ${gradient('owl',['#37183d','#180f2b'])}
+      ${gradient('eyes',['#fff8d2','#ffc879'])}
+      <clipPath id="moon"><circle cx="64" cy="64" r="61"/></clipPath>
+    </defs>
+    <circle cx="64" cy="64" r="61" fill="url(#sky)"/>
+    <g clip-path="url(#moon)">
+      <path fill="url(#owl)" d="M1 130Q15 99 18 62Q13 44 18 24Q33 26 47 38Q64 32 81 38Q95 26 110 24Q115 44 110 62Q113 99 127 130Z"/>
+      ${mirror(`<path fill="#ff849f" d="M24 38Q53 36 62 60Q46 43 24 38Z"/>
+        <circle fill="url(#eyes)" cx="41.5" cy="70" r="19.5"/>
+        <circle fill="#251533" cx="44" cy="68" r="10.4"/>
+        <circle fill="#fff5dd" cx="47.5" cy="63" r="3.3"/>`)}
+      <path fill="#ff7957" d="M53 91Q64 85 75 91L66 105Q64 108 62 105Z"/>
+      <path fill="#fff6d7" d="M64 7Q66 18 76 19Q66 21 64 31Q62 21 52 19Q62 18 64 7Z"/>
+    </g>
+  `)
+
+  icon('Quick Switch', 'A hand of running sessions, with the active terminal pulled to the front.', `
+    <defs>
+      ${gradient('back',['#ffd3f5','#ef81c9','#9f2c8b'],.4,1)}
+      ${gradient('mid',['#ff918e','#fc395c','#ad1037'],.4,1)}
+      ${gradient('front',['#ffcf66','#ff8d27','#f74214'],.3,1)}
+    </defs>
+    <g transform="rotate(-24 56 86)"><rect x="27" y="14" width="73" height="96" rx="13" fill="url(#back)" stroke="#ffb7d5" stroke-width="1.3"/><path d="M40 31H68" stroke="#fff3ef" stroke-width="6" stroke-linecap="round"/></g>
+    <g transform="rotate(-3 56 86)"><rect x="27" y="10" width="73" height="99" rx="13" fill="url(#mid)" stroke="#ffb4a3" stroke-width="1.3"/><path d="M40 27H68" stroke="#fff3ef" stroke-width="6" stroke-linecap="round"/></g>
+    <g transform="rotate(17 66 78)">
+      <rect x="41" y="20" width="72" height="98" rx="13" fill="#ab1b1d"/>
+      <rect x="41" y="17" width="72" height="98" rx="13" fill="url(#front)" stroke="#ffdd8f" stroke-width="1.7"/>
+      <path d="M57 51 73 66 57 81M80 81H96" stroke="#fff9e4" stroke-width="9" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+    </g>
+  `)
+
+  icon('Spool', 'Three turns of a single red thread. The loose end leads into the next session.', `
+    <path fill="#fff0d9" d="${tile}"/>
+    <g fill="none" stroke="#ec3824" stroke-width="12" stroke-linecap="round" transform="rotate(-18 64 64)">
+      <path d="M30 28H91M30 100H91M39 49L82 43M39 67L82 61M39 85L84 79Q102 77 104 64"/>
+    </g>
+  `)
+
+  icon('Pocket Hush', 'The pixel owl from ThreadDeck’s recovery screens lives inside a tiny workstation.', `
+    <g transform="scale(4)" shape-rendering="crispEdges">
+      <path fill="#4e2755" d="M4 2H28V4H30V26H28V28H25V29H28V31H4V29H7V28H4V26H2V4H4Z"/>
+      <path fill="#c5719e" d="M4 2H28V4H30V25H28V27H4V25H2V4H4ZM8 27H24V29H8ZM5 29H27V30H5Z"/>
+      <path fill="#ffafd0" d="M4 2H27V4H28V24H27V25H3V24H2V4H4Z"/>
+      <path fill="#ffe4de" d="M4 2H27V3H4ZM2 4H3V24H2ZM5 29H26V30H5Z"/>
+      <path fill="#8c457b" d="M5 5H25V6H26V20H25V21H5V20H4V6H5ZM6 22H8V24H6ZM9 22H11V24H9ZM20 22H25V24H20Z"/>
+      <path fill="#251a3b" d="M6 6H25V7H26V20H25V21H6V20H5V7H6Z"/>
+      <path fill="#e04c86" d="M10 8H12V9H14V10H17V9H19V8H21V15H22V18H23V20H24V21H7V20H8V18H9V15H10Z"/>
+      <path fill="#ff88ab" d="M10 8H12V9H14V10H17V9H19V8H21V15H20V19H18V21H12V19H10V15H11V11H10Z"/>
+      <path fill="#431539" d="M11 11H13V12H15V16H11ZM20 11H18V12H16V16H20Z"/>
+      <path fill="#fff7db" d="M12 13H14V15H12ZM17 13H19V15H17ZM7 8H8V9H7ZM23 15H24V16H23Z"/>
+      <path fill="#ffd56c" d="M14 16H17V17H16V18H15V17H14Z"/>
+      <path fill="#9cffcb" d="M21 22H25V23H21Z"/>
+    </g>
+  `)
+
+  icon('Split Key', 'The T and D share one upright. A diagonal cut separates the two letters.', `
+    <defs>
+      ${gradient('base',['#444854','#1c1c25','#10121a'],.2,1)}
+      ${gradient('edge',['#777d8b','#353646','#484959'])}
+      ${gradient('t',['#fff','#e2eaff','#a4a8d6'],.25,1)}
+      ${gradient('d',['#e8e5ff','#9f99ff','#6b58ec'],.4,1)}
+    </defs>
+    <path d="${tile}" fill="url(#base)" stroke="url(#edge)" stroke-width="2"/>
+    <g transform="translate(10 0) skewX(-9)">
+      <path fill="url(#d)" d="M73 29C121 29 121 99 73 99H59L59 82H72C98 82 98 46 72 46H67Z"/>
+      <path fill="url(#t)" d="M18 29H68L62 46H54V99H36V46H18Z"/>
+      <path fill="#848eb6" d="M36 46H54V61Z"/>
+    </g>
+  `)
+
+  icon('Paper Hush', 'Fold the two corners of a reply bubble inward and Hush looks back.', `
+    <defs>
+      ${gradient('paper',['#fffbe7','#ffe5dd','#fba6ae'],.2,1)}
+      ${gradient('wing',['#fc91a3','#e8436a','#9b1555'],.35,1)}
+      ${gradient('crease',['#b7345e','#ff859b'])}
+    </defs>
+    <path fill="url(#paper)" d="M8 12 64 32 120 12 113 90 58 98 24 121 28 94 15 90Z"/>
+    <path fill="#d66486" d="M28 94 58 98 25 114Z"/>
+    ${mirror(`<path fill="url(#wing)" d="M8 12 64 32V82L15 90Z"/>
+      <path fill="url(#crease)" d="M8 12 64 32V48Z"/>
+      <path fill="url(#paper)" d="M8 12 64 48V98L15 90 40 67Z"/>
+      <circle cx="42" cy="53" r="15.5" fill="#fff8e3"/>
+      <circle cx="44" cy="54" r="8.6" fill="#3b1836"/>`)}
+    <path fill="url(#paper)" d="M63 48H65V98H63Z"/>
+    <path fill="#aa1c4f" d="M53 66 64 62 75 66 64 80Z"/>
+    <path fill="#fa566d" d="M53 66 64 62V80Z"/>
+  `)
+
+  icon('Voiceprint', 'A voice message drawn as a speech bubble. The longest sound bar turns into its tail.', `
+    <defs>
+      ${gradient('a',['#ffdfa8','#ff8656'])}
+      ${gradient('b',['#ffac85','#ff426f'])}
+      ${gradient('c',['#ff96ce','#cb31a7'])}
+      ${gradient('d',['#eb9fff','#8546e8'])}
+      ${gradient('e',['#bdd4ff','#6869ff'])}
+    </defs>
+    <g transform="translate(11 0) skewX(-10)">
+      <rect x="5" y="39" width="20" height="43" rx="10" fill="url(#a)"/>
+      <path fill="url(#b)" d="M29 30a10 10 0 0 1 20 0v60q0 7-5 12l-14 14q-4 4-3-3l2-18Z"/>
+      <rect x="53" y="10" width="20" height="88" rx="10" fill="url(#c)"/>
+      <rect x="77" y="21" width="20" height="70" rx="10" fill="url(#d)"/>
+      <rect x="101" y="37" width="20" height="41" rx="10" fill="url(#e)"/>
+    </g>
+  `)
+
+  // Round 02 · Night Shift (04)
+  const glint = 'M0-10Q1-1 9 0Q1 1 0 10Q-1 1-9 0Q-1-1 0-10Z'
+  icon('Moonwatch', 'A crescent hangs between Hush’s ears. The owl keeps an eye on overnight jobs.', `
+    <defs>
+      ${gradient('sky',['#111338','#342c98','#9363fa'],.23,1)}
+      ${gradient('snow',['#fffef5','#caeaff','#9385ff'],.15,1)}
+      ${gradient('wing',['#b1cfff','#5944db'])}
+      <clipPath id="edge"><path d="${tile}"/></clipPath>
+    </defs>
+    <path d="${tile}" fill="url(#sky)" stroke="#6766ad" stroke-width="1.5"/>
+    <path fill="#fffacf" d="M63 11A13 13 0 1 0 77 28Q58 29 63 11Z"/>
+    <g fill="#bdfeff">
+      <path transform="translate(32 21) scale(.54)" d="${glint}"/><circle cx="44" cy="35" r="1.6"/>
+      <path transform="translate(92 29) scale(.68)" d="${glint}"/><circle cx="81" cy="15" r="1.5"/>
+    </g>
+    <g clip-path="url(#edge)">
+      <path fill="url(#wing)" d="M-5 130Q16 97 16 65L10 30Q32 51 64 45Q96 51 118 30L112 65Q112 97 133 130Z"/>
+      <path fill="url(#snow)" d="M10 30C33 49 44 29 64 60C84 29 95 49 118 30C117 46 110 51 106 54C127 85 101 109 64 129C27 109 1 85 22 54Q12 46 10 30Z"/>
+      ${mirror(`<path fill="#1c1957" d="M20 48Q53 48 61 74C65 102 20 105 20 76Q20 65 30 60Z"/>
+        <circle fill="#8fe6ff" cx="44" cy="76" r="10.3"/><circle fill="#141443" cx="46" cy="75" r="6.4"/>
+        <circle fill="white" cx="49" cy="71" r="2.75"/>`)}
+      <path fill="#463392" d="M54 94Q64 87 74 94L64 108Z"/>
+    </g>
+  `)
+
+  icon('Sundown', 'Hush goes off duty. The stripes of a setting sun double as the rows in the thread list.', `
+    <defs><clipPath id="disc"><circle cx="64" cy="64" r="61"/></clipPath></defs>
+    <g clip-path="url(#disc)">
+      <path fill="#271527" d="M0 0H128V128H0Z"/>
+      ${['#ffda77','#ffac45','#ff7940','#ff4c42','#ee305e','#b82d5b'].map((color,i) => `<rect y="${i===0?0:16+i*15}" width="128" height="${i===0?29:14-i}" fill="${color}"/>`).join('')}
+      <path fill="#271527" d="M4 112Q23 97 22 62L10 22L48 48Q64 47 80 48L118 22L106 62Q105 97 124 112L64 142Z"/>
+      ${mirror(`<path fill="#ffba51" d="M24 49Q50 51 61 74Q41 57 24 49Z"/>
+        <path fill="#ffe5a0" d="M24 73Q42 88 59 73C57 98 26 98 24 73Z"/>`)}
+      <path fill="#ff6340" d="M54 94Q64 89 74 94L64 107Z"/>
+    </g>
+  `)
+
+  icon('Live Wire', 'A neon sign for an active chat. Two coils of the same line form Hush’s eyes.', `
+    <defs>
+      ${gradient('neon',['#ffacf4','#ff4ca7','#ab71ff','#43f6ff'],.7,.7)}
+      <filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="4"/></filter>
+      <g id="sign" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke-width="6.8">
+        <path stroke="url(#neon)" d="M44 95 28 111 28 87Q16 75 18 58L20 22 45 34Q64 28 83 34L108 22 110 58C113 87 88 102 58 98"/>
+        <path stroke="#fff5e7" d="M46 59a4 4 0 1 1-8 0c0-12 21-13 21 1a15 15 0 1 1-15-15c20 0 20 30 40 30a15 15 0 1 0-15-15c0 14 21 13 21 1a4 4 0 1 0-8 0"/>
+      </g>
+    </defs>
+    <path d="${tile}" fill="#180e26" stroke="#4e315a" stroke-width="2"/>
+    <use href="#sign" filter="url(#glow)" opacity=".75"/><use href="#sign"/>
+    <path fill="#ff81ce" d="M57 78H71L64 88Z"/>
+  `)
+
+  // Quick Switch (05)
+  icon('Glacier', 'Three glass terminal windows slide past each other as you switch sessions.', `
+    <defs>
+      ${gradient('blue',['#7b86ff','#3921bb','#1e185d'],.45,.9)}
+      ${gradient('teal',['#5cffff','#008acc','#393aee'],.15,1)}
+      ${gradient('frost',['#efffff','#a3ecff','#4eacff'],.7,.9)}
+      ${gradient('rim',['#e7ffff','#89d9ff','#5f6ed8','#d5ffff'],.65,.7)}
+    </defs>
+    ${['blue','teal','frost'].map((color,i)=>`<g transform="translate(${5+i*17} ${6+i*17})">
+      <rect y="3" width="84" height="81" rx="16" fill="#20228e"/>
+      <rect width="84" height="81" rx="16" fill="url(#${color})" stroke="url(#rim)" stroke-width="1.8"/>
+      <circle cx="13" cy="13" r="3.5" fill="#fff"/><circle cx="24" cy="13" r="3.5" fill="#fff" opacity=".56"/>
+      <path d="M1 25H83" stroke="white" opacity=".56"/>
+    </g>`).join('')}
+    <path d="M60 79 73 92 60 105M82 105H100" stroke="#1e3089" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M88 41H105Q121 41 121 57V67L52 120Q40 116 40 104V89Z" fill="white" opacity=".12"/>
+  `)
+
+  icon('Hot Swap', 'A die-cut sticker for fast session switching. The prompt arrow is a bolt of lightning.', `
+    <g stroke-linejoin="round" stroke="#251824" stroke-width="5">
+      <g transform="rotate(-23 58 70)">
+        <rect x="22" y="14" width="72" height="93" rx="9" fill="#211721" stroke="#fff8e2" stroke-width="11"/>
+        <rect x="22" y="14" width="72" height="93" rx="9" fill="#ffca40"/>
+      </g>
+      <rect x="25" y="10" width="71" height="96" rx="9" fill="#fff8e2" stroke="#fff8e2" stroke-width="11"/>
+      <rect x="25" y="10" width="71" height="96" rx="9" fill="#ff5842"/>
+      <g transform="rotate(13 74 66)">
+        <rect x="36" y="21" width="75" height="95" rx="10" fill="#fff8e2" stroke="#fff8e2" stroke-width="11"/>
+        <rect x="36" y="21" width="75" height="95" rx="10" fill="#fff8e2"/>
+        <path fill="#251824" stroke="none" d="M46 29H101Q104 29 104 33V47H43V33Q43 29 46 29Z"/>
+        <path stroke="#ff6540" stroke-width="5" d="M51 38H53M61 38H63" stroke-linecap="round"/>
+        <path d="M51 54 83 73 57 98 63 80H50L60 69Z" fill="#fa422e" stroke-width="3"/>
+        <path d="M79 94H96" stroke-width="7"/>
+      </g>
+    </g>
+  `)
+
+  const cap = 'M11 31Q4 27 11 23L55 3Q64-1 73 3L117 23Q124 27 117 31L73 53Q64 57 55 53Z'
+  icon('Key Stack', 'Quick Switch becomes a physical hotkey. Each colored key underneath is another running session.', `
+    <defs>
+      ${gradient('base',['#ff5c94','#dc326f','#a6126f','#581d6b'],1,0)}
+      ${gradient('mid',['#ff9747','#ff6727','#e5422b','#b0244d'],1,0)}
+      ${gradient('top',['#ffe594','#ffd462','#ff9f2c','#f67225'],1,0)}
+      ${gradient('ivory',['#fffbe4','#ffe291'],.4,1)}
+    </defs>
+    ${['base','mid','top'].map((id,i)=>`<g transform="translate(0 ${59-i*26})">
+      <path fill="url(#${id})" d="M7.5 27H120.5L123 39Q124 44 119 46L73 68Q64 72 55 68L9 46Q4 44 5 39Z"/>
+      <path d="${cap}" fill="${['#90124f','#da3421','url(#ivory)'][i]}" stroke="${['#ff76a4','#ffae62','#fff8c8'][i]}" stroke-width="2"/>
+    </g>`).join('')}
+    <path d="M-21-12 -8 0 -21 12M2 12H22" transform="matrix(1 .48 -1 .48 66 33)" fill="none" stroke="#4e2334" stroke-linecap="round" stroke-linejoin="round" stroke-width="8"/>
+  `)
+
+  // Spool (06)
+  icon('Bobbin', 'A miniature reel of glossy pink thread. The loose end curls into a waiting reply.', `
+    <defs>
+      ${gradient('gold',['#e68438','#ffe6a3','#ffbd5e','#994430'],1,0)}
+      ${gradient('wood',['#fff1be','#ffb456'])}
+      ${gradient('silk',['#af124b','#ff5f83','#ff97a0','#fd3769','#bd115e','#781643'],1,0)}
+      <clipPath id="cylinder"><path d="M27 26H98V94Q62 114 27 94Z"/></clipPath>
+    </defs>
+    <path d="M69 89C88 105 122 107 121 77" stroke="#ff5480" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <g transform="rotate(-19 61 64)">
+      <g transform="translate(0 80)">
+        <path d="M17 17H108V25C108 45 17 45 17 25Z" fill="url(#gold)"/>
+        <ellipse fill="url(#wood)" cx="62.5" cy="17" rx="45.5" ry="15.5"/>
+      </g>
+      <g clip-path="url(#cylinder)">
+        <rect x="27" y="34" width="71" height="74" fill="url(#silk)"/>
+        ${Array.from({length:10},(_,i)=>`<path d="M24 ${30+i*7}q32 25 78 -6" stroke="#86073c" stroke-opacity=".58" stroke-width="2.2" fill="none"/>
+          <path d="M24 ${32+i*7}q32 25 78 -6" stroke="#fff6df" stroke-opacity=".38" stroke-width="1.2" fill="none"/>`).join('')}
+        <path d="M26 52Q56 85 99 90" fill="none" stroke="#a61a4a" stroke-width="7"/>
+        <path d="M26 50Q56 83 99 88" fill="none" stroke="#fc6991" stroke-width="5"/>
+      </g>
+      <path d="M17 22H108V30C108 50 17 50 17 30Z" fill="url(#gold)"/>
+      <ellipse fill="url(#wood)" stroke="#fff3bf" stroke-width="2" cx="62.5" cy="22" rx="45.5" ry="15.5"/>
+      <ellipse fill="#803538" cx="62.5" cy="22" rx="15" ry="6"/>
+      <path fill="#ba6131" d="M48 23Q63 17 77 23Q62 33 48 23Z"/>
+    </g>
+  `)
+
+  icon('Warp & Weft', 'One wide ribbon winds around a T. Each overlapping turn is a grouped thread.', `
+    <defs>
+      ${gradient('mint',['#bfffd1','#41ffad','#06ccac'],.55,.85)}
+      ${gradient('teal',['#014952','#0db195','#003c50'],1,.1)}
+      ${gradient('fold',['#16b698','#9effb3'],1,.15)}
+    </defs>
+    <g transform="translate(9 0) skewX(-8)">
+      <path fill="url(#teal)" d="M38 35H88V104L38 117Z"/>
+      <path fill="url(#mint)" d="M19 12H118V31Q118 42 106 42H10V22Q10 12 19 12Z"/>
+      <path fill="url(#fold)" d="M38 62 88 44V66L38 84Z"/>
+      <path fill="url(#mint)" d="M38 95 88 77V99Q88 106 81 108L38 123Z"/>
+    </g>
+  `)
+
+  icon('Slipstream', 'A continuous white thread loops down the conversation, ending in a flick like a handwritten signature.', `
+    <path d="${tile}" fill="#2d46e9"/>
+    <path stroke="#fffcef" fill="none" stroke-width="8" stroke-linecap="round" d="M31 33C55 19 99 18 99 31C99 51 29 68 29 53C29 38 99 42 99 54C99 74 29 91 29 76C29 61 99 65 99 77C99 92 56 103 29 104"/>
+  `)
+
+  // 04 + 05 + 06 · The face card
+  icon('Wild Card', 'Hush is the face of the deck. The small red spools in opposite corners are the suit.', `
+    <defs>
+      ${gradient('red',['#ff9162','#ef3549','#9a133c'],.3,1)}
+      ${gradient('card',['#ffffed','#ffe5af'],.35,1)}
+      <g id="suit" stroke="#de3142" stroke-width="3.2" stroke-linecap="round">
+        <path d="M32 25H44M34 31L42 29M34 35L42 33M32 39H44"/>
+      </g>
+    </defs>
+    <g transform="rotate(-15 64 64)">
+      <rect x="14" y="12" width="80" height="103" rx="10" fill="url(#red)" stroke="#ff775e" stroke-width="2"/>
+      <rect x="19" y="17" width="70" height="93" rx="6" fill="none" stroke="#ffdf9b" stroke-width="2"/>
+    </g>
+    <g transform="rotate(11 66 66)">
+      <rect x="25" y="12" width="86" height="109" rx="10" fill="#a34242"/>
+      <rect x="25" y="9" width="86" height="109" rx="10" fill="url(#card)" stroke="#fffbd4" stroke-width="2"/>
+      <use href="#suit"/><use href="#suit" transform="rotate(180 68 64)"/>
+      <path fill="#ed3d3d" d="M68 19 94 64 68 109 42 64Z"/>
+      <path fill="#251938" d="M36 42 58 50Q68 46 78 50L100 42 96 64Q98 81 68 92Q38 81 40 64Z"/>
+      <circle cx="54" cy="65" r="11" fill="#fff5c9"/><circle cx="56" cy="64" r="5.5" fill="#251938"/>
+      <path fill="#fff5c9" d="M72 69Q80 48 92 66Q82 61 72 69Z"/>
+      <path fill="#ffae4a" d="M61 76Q68 73 75 76L68 85Z"/>
+      <path fill="#fff8cc" d="${glint}" transform="translate(68 38) scale(.72)"/>
+    </g>
+  `)
+
+  const $ = selector => document.querySelector(selector)
+  const number = i => String(i+1).padStart(2,'0')
+  const dialog = $('dialog')
+  let current = -1
+  const rounds = document.querySelectorAll('.rounds button')
+  let round = 2
+  function renderRound(n) {
+    round = n
+    rounds.forEach((btn,i) => btn.setAttribute('aria-pressed', i+1 === n))
+    $('#refs').hidden = n === 1
+    $('#grid').replaceChildren()
+    $('.size').innerHTML = '<span>24 px</span>'
+    for (let i = (n-1)*10; i < n*10; i++) addOption(i)
+  }
+  function addOption(i) {
+    const {name,src} = designs[i]
+    const option = document.createElement('button')
+    option.className = 'option'
+    option.innerHTML = `<img src="${src}" alt=""><span class="label"><b>${number(i)}</b>${name}</span>`
+    const tiny = document.createElement('button')
+    tiny.innerHTML = `<img width="24" height="24" src="${src}" alt="${name}">`
+    option.onclick = tiny.onclick = () => show(i)
+    $('#grid').append(option)
+    $('.size').append(tiny)
+  }
+  for (const i of [3,4,5]) {
+    const ref = document.createElement('button')
+    ref.innerHTML = `<img width="36" src="${designs[i].src}" alt="${designs[i].name}">${number(i)}`
+    ref.onclick = () => show(i)
+    $('#refs').append(ref)
+  }
+  rounds.forEach((btn, i) => {
+    btn.onclick = () => {
+      renderRound(i+1)
+      history.replaceState(null, '', `?round=${round}`)
+    }
+  })
+  function show(i) {
+    current = (i + designs.length) % designs.length
+    const {name,idea,src} = designs[current]
+    $('#selection').textContent = `${number(current)} · ${name}`
+    $('#hero').src = $('#save').href = src
+    $('#save').download = `ThreadDeck-${number(current)}-${name.replaceAll(' ', '-')}.svg`
+    $('#idea').textContent = idea
+    for (const row of document.querySelectorAll('.test')) {
+      row.innerHTML = [16,24,32,48].map(size => `<img src="${src}" width="${size}" alt="">${size}`).join('')
+    }
+    if (!dialog.open) dialog.showModal()
+    history.replaceState(null, '', `?round=${round}&variant=${current + 1}`)
+  }
+  $('#theme').onclick = e => e.currentTarget.setAttribute('aria-pressed', document.body.classList.toggle('light'))
+  $('#prev').onclick = () => show(current-1)
+  $('#next').onclick = () => show(current+1)
+  $('#close').onclick = () => dialog.close()
+  dialog.onclose = () => history.replaceState(null, '', `?round=${round}`)
+  document.onkeydown = e => {
+    if (e.key === 'ArrowLeft') show(dialog.open ? current-1 : round*10-1)
+    if (e.key === 'ArrowRight') show(dialog.open ? current+1 : (round-1)*10)
+  }
+  const params = new URLSearchParams(location.search)
+  const initial = Number(params.get('variant'))-1
+  renderRound(params.has('round') ? (params.get('round') === '1' ? 1 : 2) : (initial >= 0 && initial < 10 ? 1 : 2))
+  if (designs[initial]) show(initial)
+</script>
+</html>

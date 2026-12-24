@@ -1,0 +1,229 @@
+* { box-sizing:border-box }
+body { margin:0; font:15px/1.5 'Segoe UI',system-ui,sans-serif; overflow:hidden; overscroll-behavior-x:none }
+.studio {
+  --bg:color-mix(in srgb,var(--ink) 16%,#101014); --panel:color-mix(in srgb,var(--ink) 22%,#1b1b20);
+  --line:#ffffff1c; --muted:#afacba; --text:#fbf9ff; --key:var(--accent); --soft:color-mix(in srgb,var(--key) 12%,var(--panel));
+  background:var(--bg); color:var(--text); height:100dvh; display:flex; flex-direction:column;
+}
+.light { --bg:#f6f5f3; --panel:#fff; --text:#211f29; --muted:#696576; --line:#21182d21; --key:var(--shadow) }
+button,a,input { color:inherit; font:inherit; padding:0; border:0; background:none; text-decoration:none }
+button,a { display:inline-flex; align-items:center; justify-content:center; gap:7px; border-radius:8px; cursor:pointer; white-space:nowrap }
+button:hover,a:hover { color:var(--key) }
+button:disabled { opacity:.5; cursor:default }
+:focus-visible { outline:2px solid var(--key); outline-offset:3px }
+svg,img { display:block; flex-shrink:0 }
+.lucide { width:17px; height:17px; stroke-width:1.8 }
+.mono,small,.label,.export,figcaption,.chips b,output,time { font-family:Jet,monospace }
+small,.label { font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted) }
+header,.brand,nav,.tools,.variants,.dots,.sizes,.lockups>div,.windowTitle,.demoFoot,.compose,.badge,.notification,.tray,.camera,.camera>div { display:flex; align-items:center }
+header { flex-shrink:0; z-index:2; justify-content:space-between; padding:14px max(4%,(100% - 1330px)/2); gap:12px; border-bottom:1px solid var(--line) }
+.brand { font-weight:700; letter-spacing:-.055em; font-size:20px; gap:9px }
+.brand span { font-weight:400; font-size:14px; color:var(--muted); letter-spacing:-.02em; margin-left:5px; padding-left:14px; border-left:1px solid var(--line) }
+nav,.tools { gap:4px; font-weight:550; font-size:13px }
+nav,.camera { padding:4px; border:1px solid var(--line); background:var(--panel); border-radius:12px }
+nav button { padding:7px 15px; color:var(--muted) }
+nav span { font:11px Jet }
+button[aria-pressed=true] { color:var(--text); background:var(--soft) }
+nav [aria-pressed=true] span { color:var(--key) }
+.tools button,.camera button { width:36px; height:36px }
+.tools .share { background:var(--accent); color:var(--ink); padding:0 15px; width:auto; margin-left:8px }
+.viewport { flex:1; overflow:auto; overscroll-behavior-x:none; position:relative; scrollbar-color:var(--muted) transparent }
+main { position:relative; width:min(92%,1200px); display:grid; grid-template-columns:1.25fr 1fr; margin:auto; padding:32px 0 72px; gap:32px 24px }
+section { min-width:0; display:flex; flex-direction:column }
+section:is([data-id=cover],[data-id=palette],[data-id=characters],[data-id=sprites],[data-id=empty]) { grid-column:1/-1 }
+.label { display:flex; margin-bottom:8px; gap:8px }
+.label button { letter-spacing:inherit; text-transform:uppercase; gap:11px }
+.label span { color:var(--key) }
+.sample { flex:1; background:var(--panel); border-radius:16px; border:1px solid var(--line); overflow:hidden; display:grid; grid-template-columns:minmax(0,1fr); align-content:stretch }
+.sheet [data-id=cover] .label { display:none }
+[data-id=cover] .sample,[data-id=palette] .sample { background:none; border:none }
+.canvas { overflow:clip; touch-action:none; outline-offset:-2px }
+.canvas main { margin:0; width:1200px; transform-origin:top left; padding:0 }
+.canvas section { border:1px dashed color-mix(in srgb,var(--muted) 30%,transparent); padding:14px; border-radius:16px }
+.canvas .grip { cursor:default; padding:3px; touch-action:none }
+.canvas section:focus-within { z-index:1 }
+.camera { position:fixed; z-index:2; bottom:24px; left:50%; transform:translateX(-50%); box-shadow:0 6px 28px #0003 }
+.camera output { font-size:12px; width:54px; text-align:center }
+.feedback:not(:empty) { position:fixed; left:50%; transform:translateX(-50%); bottom:90px; background:var(--text); color:var(--bg); padding:8px 16px; border-radius:10px; z-index:5 }
+.cover { position:relative; aspect-ratio:1200/340; container-type:inline-size; color:#fff; display:flex; align-items:center; isolation:isolate; background:var(--ink) }
+.landscape { position:absolute; inset:0; width:100%; height:100%; z-index:-1 }
+.mainMark { position:absolute; left:73.1%; top:48.5%; width:18%; transform:translate(-50%,-50%); filter:drop-shadow(0 14px 25px #120d3844) }
+.headline { padding-left:6.2%; padding-bottom:1% }
+.headline small { color:var(--paper); letter-spacing:.17em; font-size:clamp(10px,1.07cqw,13px) }
+h1 { font-size:6.7cqw; line-height:1.12; margin:.13em 0 .18em; letter-spacing:-.065em }
+.headline p { font-size:1.62cqw; letter-spacing:-.02em; color:#fffefa; margin:0 }
+.variants { gap:8px; margin-bottom:15px; flex-wrap:wrap }
+.variants button,.export { padding:8px 13px; border:1px solid var(--line); color:var(--muted); font-size:13px; font-weight:500 }
+.variants button:hover,.export:hover { color:var(--text); background:var(--panel) }
+.variants [aria-pressed=true] { color:var(--text); border-color:var(--key) }
+.dots { padding-left:4px }
+.dots i { border-radius:50%; width:15px; height:15px; display:block; margin-left:-5px; border:1px solid var(--panel) }
+.export { margin-left:auto; font-size:11px; font-weight:400 }
+.export svg { width:14px }
+.chips { display:grid; grid-template-columns:repeat(6,1fr); border-radius:13px; overflow:hidden; border:1px solid var(--line) }
+.chips button { border-radius:0; flex-direction:column; align-items:flex-start; gap:24px; padding:15px 19px 16px; font-weight:600; font-size:14px }
+.chips b { font-weight:400; font-size:12px; text-transform:uppercase }
+.chips button:hover { box-shadow:inset 0 0 0 3px currentColor }
+.lockups { display:grid; grid-template-columns:1fr 1fr }
+.lockups>div { gap:9px; padding:36px 0; justify-content:center; font-size:26px; letter-spacing:-.06em }
+.night { background:var(--ink); color:var(--paper) }
+.day { background:var(--paper); color:var(--ink) }
+.sizes { gap:8%; padding:22px 26px; align-items:flex-end }
+.sizes .export { align-self:center }
+.sizes div { display:grid; justify-items:center; gap:10px }
+.sizes small { font-size:10px; text-transform:none }
+.note { font-size:14px; line-height:1.6; color:var(--muted); margin:0; padding:18px 25px; border-top:1px solid var(--line); text-wrap:pretty }
+.type,.marks { display:flex; flex-direction:column; justify-content:space-between }
+.type>div { padding:25px 28px 0 }
+.type strong { display:block; font-size:clamp(34px,3.5vw,47px); letter-spacing:-.065em; line-height:1.2; margin-top:3px }
+.type .mono { font-size:18px; margin:8px 0 26px }
+.type .mono span { color:var(--key); font-size:15px }
+.figures,.activity,.empty { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); align-items:center; padding:30px 15px }
+figure { margin:0; display:grid; justify-items:center; gap:17px }
+figcaption { font-size:12px; color:var(--muted) }
+.chat-hush-avatar { width:84px; height:84px; color:var(--key) }
+.pixels { background:color-mix(in srgb,var(--ink) 58%,#17171e); color:var(--paper) }
+.pixels figcaption { color:#faf7ffbd }
+.pixels svg { width:min(100%,155px) }
+.empty,.activity { grid-template-columns:repeat(3,1fr); padding:0 }
+.empty>div,.activity>div { display:grid; text-align:center; justify-items:center; gap:6px; padding:26px 12px 32px; font-size:13px }
+.empty>div+div { border-left:1px solid var(--line) }
+.empty strong { font-weight:500; font-size:15px }
+.empty span { color:var(--muted); font-size:11px }
+.emptyArt { display:grid; place-items:center; height:139px; width:100%; background:radial-gradient(ellipse at center,var(--soft),transparent 66%) }
+.emptyArt .pixel { max-width:100% }
+.mono { font-size:13px }
+.demo,.motions { display:flex; flex-direction:column }
+.windowTitle,.demoFoot { color:var(--muted); font-size:12px; padding:17px 22px; gap:10px }
+.windowTitle { border-bottom:1px solid var(--line) }
+.windowTitle :is(button,small) { margin-left:auto; font-size:10px }
+.messages { flex:1; padding:26px 24px 36px; display:grid; gap:24px }
+.message { display:grid; grid-template-columns:36px 1fr; gap:16px; min-width:0 }
+.you,.send,.launch { display:grid; place-items:center; background:var(--accent); color:var(--ink); width:34px; height:34px; border-radius:50% }
+.you { background:var(--soft); color:var(--key) }
+.message strong,.notification strong { font-weight:500 }
+.message:last-child strong { color:var(--key) }
+time { margin-left:12px; color:var(--muted); font-size:10px }
+.message p,.notification p { margin:6px 0 0; line-height:1.7; overflow-wrap:anywhere; max-height:88px; overflow:auto }
+form { position:relative; background:var(--bg); border:1px solid var(--line); margin:0 16px; border-radius:14px; padding:20px 15px 10px }
+form:focus-within { border-color:var(--key) }
+form.busy { border-color:color-mix(in srgb,var(--key) 56%,transparent) }
+input { width:100%; padding:7px 0 12px; outline:none!important }
+.badge { position:absolute; top:-16px; right:13px; border-radius:8px; gap:8px; padding:1px 10px; background:var(--soft); border:1px solid var(--line); color:var(--key); font-size:11px }
+.compose,.demoFoot { font-size:11px; color:var(--muted); gap:14px }
+.compose span,.demoFoot span { margin-right:auto }
+.send,.launch { width:30px; height:30px; border-radius:8px }
+.send:hover { color:var(--ink); filter:brightness(1.15) }
+.motionRows { display:grid; flex:1; padding:0 24px }
+.motionRows>div { display:flex; align-items:center; justify-content:space-between; padding:15px 0 }
+.motionRows>div+div { border-top:1px solid var(--line) }
+.motionRows small { display:block; text-transform:none; font-size:11px; letter-spacing:0; margin-top:4px }
+.motionArt { display:grid; place-items:center; color:var(--key); width:40%; font-size:12px }
+.complete { display:flex; align-items:center; gap:5px }
+.activity { align-content:center; min-height:185px }
+.activity>div { font-size:11px; color:var(--muted); gap:18px }
+.activity>div>div { height:62px; display:flex; align-items:center; justify-content:center; gap:6px }
+.orbit { width:62px; position:relative }
+.orbit i { position:absolute; inset:0; border:2px solid var(--soft); border-top-color:var(--key); border-radius:50% }
+.scan { flex-direction:column; width:100px }
+.scan i { height:6px; border-radius:4px; width:100%; background:var(--key) }
+.scan i:nth-child(2){ width:80% }.scan i:nth-child(3){ width:53% }
+.typing i { font:26px system-ui; color:var(--key) }
+.typing .guideStar { font-size:40px; animation:beacon 1.8s ease-in-out infinite }
+@keyframes beacon { 50% { transform:scale(.72) rotate(90deg); opacity:.57 } 100% { transform:rotate(180deg) } }
+.desktop { display:grid; gap:20px; padding:25px 25px 0; align-content:end; background:linear-gradient(135deg,var(--shadow),var(--hot)) }
+.notification,.tray { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:12px; gap:16px; padding:15px; font-size:12px }
+.notification p { font-size:11px; margin-top:3px }
+.tray { justify-content:center; border-radius:10px 10px 0 0; padding:10px; gap:23px }
+.tray span { position:relative }
+.tray span:after { content:''; position:absolute; bottom:-5px; left:25%; width:50%; height:2px; border-radius:2px; background:var(--key) }
+
+/* Motion primitives shared by the specimens and the live composer. */
+.blink,.bar,.body,.gaze { transform-box:fill-box; transform-origin:center }
+.blink { animation:blink 5.6s infinite }
+.read .gaze { animation:glance 2.4s infinite ease-in-out }
+.think .body { transform-origin:center bottom; animation:tilt 3.6s infinite ease-in-out }
+.sleep .blink { display:none }.sleep .body { transform-origin:center bottom; animation:breathe 4s infinite ease-in-out }
+.twinkle { animation:glow 3s infinite ease-in-out }
+.pixel .bob { animation:bob 1.4s infinite steps(2) }
+.bar { animation:pulse .72s ease-in-out infinite alternate }
+.cursor,.caret { animation:cursor 1s steps(1) infinite }
+.caret { display:inline-block; width:2px; margin-left:4px; height:1em; background:var(--key); vertical-align:middle }
+.orbit i { animation:spin 1.5s linear infinite }
+.typing i,.scan i { animation:glow 1.4s ease-in-out infinite }
+:is(.typing,.scan) i:nth-child(2){animation-delay:.2s} :is(.typing,.scan) i:nth-child(3){animation-delay:.4s}
+.launch,.sending { animation:rise .32s ease-out }
+.complete { animation:settle .48s ease-out }
+.paused * { animation:none!important }
+@keyframes spin { to { transform:rotate(360deg) } }
+@keyframes cursor { 50% {opacity:0} }
+@keyframes rise { from { opacity:0; transform:translateY(12px) } }
+@keyframes settle { 0% {opacity:0; transform:scale(.78)} 65% {transform:scale(1.06)} }
+@keyframes glow { 50% {opacity:.28} }
+@keyframes blink { 0%,44%,48%,100% {transform:scaleY(1)} 46% {transform:scaleY(.08)} }
+@keyframes glance { 25%,60% {transform:translateX(-4px)} 80% {transform:translateX(2px)} }
+@keyframes tilt { 25%,42% {transform:rotate(-8deg)} 68%,79% {transform:rotate(5deg)} }
+@keyframes breathe { 50% {transform:scaleY(.93)} }
+@keyframes bob { 50% {transform:translateY(-2px)} }
+@keyframes pulse { from {transform:scaleY(.2)} to {transform:scaleY(1.2)} }
+
+@media(max-width:1140px){
+  .brand span { display:none }
+  .sheet .sizes { gap:6% }
+  .sheet .lockups>div { font-size:21px }
+  .sheet .lockups img { width:38px }
+  .sheet .activity>div { padding-inline:2px }
+}
+@media(max-width:940px){
+  header { flex-wrap:wrap; padding:10px 4%; gap:8px }
+  nav { order:3; width:100% } nav button { flex:1; padding:6px }
+  .sheet main { grid-template-columns:100%; gap:22px; padding-top:18px }
+  .sheet .cover { aspect-ratio:3 }
+  .sheet .mainMark { left:77%; width:21% }
+  .sheet .headline p { font-size:2.1cqw }
+  .sheet .chips button { padding:13px }
+  .sheet .activity>div { padding-inline:10px }
+}
+@media(max-width:640px){
+  nav button { font-size:12px; gap:4px; padding:7px 2px }
+  nav button span { font-size:10px }
+  .brand { font-size:17px; gap:6px }.brand img { width:25px }
+  .tools .share { padding:0; width:32px; margin:0 }.tools .share span {display:none}
+  .tools button,.tools .share { width:31px; height:31px }
+  .sheet .cover { aspect-ratio:1.36; flex-direction:column; justify-content:flex-end }
+  .sheet .landscape { width:180%; left:-81%; height:76% }
+  .sheet .mainMark { left:50%; top:34%; width:35% }
+  .sheet .headline { position:relative; width:100%; text-align:center; padding:0 0 5%; background:linear-gradient(transparent,var(--ink) 38%) }
+  .sheet .headline small { display:none }
+  .sheet h1 { font-size:9.6cqw; margin:0 0 .1em }
+  .sheet .headline p { font-size:3.4cqw }
+  .sheet .chips { grid-template-columns:repeat(3,1fr) }
+  .sheet .chips button { gap:14px; font-size:13px }
+  .sheet .variants { display:grid; grid-template-columns:1fr 1fr; gap:6px }
+  .sheet .variants button { justify-content:flex-start; padding-inline:10px }
+  .sheet .palette { position:relative; overflow:visible }
+  .sheet [data-id=palette] .sample { overflow:visible }
+  .sheet .variants .export { position:absolute; right:0; top:-32px; padding:2px 6px }
+  .sheet .lockups>div { font-size:17px; gap:4px; padding:27px 0 }
+  .sheet .lockups img { width:29px }
+  .sheet .sizes { gap:10px; padding:18px 12px; justify-content:space-around; flex-wrap:wrap }
+  .sheet .sizes .export { margin:0; padding:6px }
+  .sheet .figures { display:flex; flex-wrap:wrap; justify-content:center; row-gap:24px; padding-inline:2px }
+  .sheet figure { flex-basis:32%; min-width:0; gap:10px }
+  .sheet figure svg { max-width:100% }
+  .sheet .pixels figure { flex-basis:47% }
+  .sheet .empty,.sheet .activity { grid-template-columns:100% }
+  .sheet .empty>div+div,.sheet .activity>div+div { border-left:0; border-top:1px solid var(--line) }
+  .sheet .activity>div { display:flex; padding:18px 40px; gap:30px }
+  .sheet .activity>div>div { width:62px; flex-shrink:0 }
+  .sheet .motionRows { padding:0 16px }
+  .sheet .motionArt { font-size:10px; width:44% }
+  .sheet .desktop { padding:16px 14px 0 }
+  .sheet .windowTitle { padding:14px; font-size:11px }
+  .sheet .windowTitle small { font-size:9px }
+  .sheet .demoFoot { padding:13px; font-size:10px }
+  .sheet .messages { padding-inline:15px }
+  .sheet .message { gap:9px }
+  .sheet .demo input { font-size:16px }
+}
+@media(max-width:380px){ nav button span { display:none } }
