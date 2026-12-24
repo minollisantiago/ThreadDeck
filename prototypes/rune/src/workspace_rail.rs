@@ -42,6 +42,9 @@ pub(super) fn symbol(name: &str, color: rune::Color, animated: bool) -> El {
 }
 fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animated: bool, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
+    // Electron's pressed section retains its accent through hover and focus.
+    let fill = if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface };
+    let hover = if selected { fill } else { t.row };
     if modal_open(s) {
         let ink = if selected { t.ink } else { t.muted };
         let icon = match name {
@@ -51,8 +54,7 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
         let navigate = !matches!(key, "theme-toggle" | "settings-trigger" | "profile-trigger");
         return row().key(key).role("button").label(label).focusable(true).cursor(Cursor::Pointer)
             .w_full().h(48.0).min_h(48.0).px(12.0).gap(12.0).center_y().radius(8.0)
-            .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
-            .hover_fill(t.row).focus_ring(2.0, 2.0, t.accent).child(icon)
+            .fill(fill).hover_fill(hover).focus_ring(2.0, 2.0, t.accent).child(icon)
             .child(text(label).font(TextStyle::new(12.0, 400.0)).color(ink).unselectable())
             .on_press(move |s: &mut State, tx: &mut Tx| {
                 if navigate { dismiss(s, tx); }
@@ -61,13 +63,12 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
     }
     el().key(key).role("button").label(label).help(label).help_side(Side::Right).help_delay(0.35).focusable(true)
         .size(36.0, 36.0).min_h(36.0).radius(8.0).center().hover_group()
-        .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
-        .hover_fill(t.row).focus_fill(t.row).hover_motion(motion(animated), motion(animated))
+        .fill(fill).hover_fill(hover).focus_fill(hover).hover_motion(motion(animated), motion(animated))
         .focus_ring(2.0, 2.0, t.accent).frame_motion(Anim::INSTANT)
         .child({
             let ink = if selected { t.ink } else { t.muted };
             if name == "Hush" { shell::icon(s, name, 23.0, ink) }
-            else { symbol(name, ink, animated).group_color(t.text) }
+            else { symbol(name, ink, animated).group_color(if selected { ink } else { t.text }) }
         })
         .on_press(callback)
 }
