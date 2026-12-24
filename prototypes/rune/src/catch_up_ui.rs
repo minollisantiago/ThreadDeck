@@ -127,7 +127,7 @@ pub fn view(s:&State,viewport:f32)->El{
         else{content.child(col().key("review-summary-rows").w_full().growth(rune::GrowthSpec::default())
             .virtual_rows(s.catch_up.entries.len(),270.0,|s:&State,i|s.catch_up.entries[i].thread().into(),move|s,i|review_row(s,i,viewport)))};
     col().key("review-summary").role("region").label("Review summary").w_full().grow(1.0).min_h(0.0).items_center()
-        .px(if viewport<=900.0{22.0}else{46.0}).pt(if viewport<=900.0{24.0}else{28.0}).pb(40.0).fill(t.ground).scroll(ScrollSpec::default()).child(content)
+        .px(if viewport<=900.0{22.0}else{46.0}).pt(if viewport<=900.0{24.0}else{28.0}).pb(40.0).scroll(ScrollSpec::default()).child(content)
 }
 
 #[cfg(test)]mod tests{
