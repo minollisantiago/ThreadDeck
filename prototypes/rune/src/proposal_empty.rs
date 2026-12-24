@@ -56,9 +56,6 @@ impl Page {
             Self::Reviewed => ("No new proposals", "The last review did not leave any proposals in this inbox."),
         }
     }
-    fn artwork(self) -> bool {
-        !matches!(self, Self::Unavailable | Self::Loading)
-    }
     fn scan(self) -> bool {
         matches!(self, Self::First | Self::Reviewed)
     }
@@ -102,7 +99,7 @@ fn open_scan(s: &mut State, _: &mut Tx) {
 
 // Called after both inventory workers. Never navigate from stale data, a late
 // response after leaving the inbox, or while another review owns the UI.
-pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+pub(super) fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let empty = s.proposals.visible && s.proposals.selected.is_none();
     let page = Page::current(s);
     let covered = s.finder.active
@@ -111,9 +108,6 @@ pub(super) fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         || s.shell.popup.is_some()
         || crate::workspace_rail::modal_open(s);
     let inbox = &mut s.proposals.empty;
-    if empty && page.artwork() {
-        inbox.character.tick(now, s.transcript_reduced_motion.get(), covered || inbox.details, tx);
-    }
     if !empty || !page.scan() {
         inbox.error = None;
         inbox.opening = false;
@@ -170,8 +164,8 @@ pub(crate) fn view(s: &State) -> El {
     let (title, description) = page.copy();
     let inbox = &s.proposals.empty;
     let mut body = col().key("proposal-document-empty").w_full().max_w(560.0).items_center();
-    if page.artwork() {
-        body = body.child(character::view(s).mb(16.0));
+    if page != Page::Loading {
+        body = body.child(character::view(s, page).mb(16.0));
     }
     let size = if small { 22.0 } else { 23.0 };
     body = body
@@ -413,7 +407,7 @@ mod tests {
             }]})).unwrap());
             s.proposals.empty.opening = true;
             s.schedules.busy = true;
-            poll(&mut s, 1., &mut tx);
+            poll(&mut s, &mut tx);
             assert!(!s.schedules.visible && s.proposals.empty.opening);
             match scenario {
                 "stale" => s.schedules.error = Some("offline".into()),
@@ -422,7 +416,7 @@ mod tests {
                 _ => (),
             }
             s.schedules.busy = false;
-            poll(&mut s, 2., &mut tx);
+            poll(&mut s, &mut tx);
             assert_eq!(s.schedules.visible, scenario == "success");
             assert_eq!(s.schedules.selected, (scenario == "success").then_some(9));
             assert!(!s.proposals.empty.opening && s.schedules.confirmation.is_none() && s.schedules.ops.record.is_none());

@@ -8,20 +8,39 @@ use std::cell::OnceCell;
 pub(crate) struct Artwork {
     signal: [OnceCell<Image>; 2],
     thread: [OnceCell<Image>; 2],
+    fishing: [OnceCell<Image>; 2],
+    sleep: [OnceCell<Image>; 2],
+    watch: [OnceCell<Image>; 2],
 }
 
-pub(crate) enum Scene { LostSignal, LostThread }
+#[derive(Clone, Copy)]
+pub(crate) enum Scene { LostSignal, LostThread, Fishing, Sleep, Watch }
 
 pub(crate) fn illustration(s: &State, scene: Scene, width: f32) -> El {
+    sprite(s, scene, width, false).key("recovery-hush")
+}
+
+/// Shared Evenstar Ember frames. Keep the 160x96 grid sharp and load only the
+/// selected scene and playback mode, including a real still for reduced motion.
+pub(crate) fn sprite(s: &State, scene: Scene, width: f32, paused: bool) -> El {
     let art = &s.conversation_empty.artwork;
-    let reduced = s.transcript_reduced_motion.get();
+    let still = paused || s.transcript_reduced_motion.get();
+    macro_rules! frames {
+        ($path:literal) => {
+            if still { include_bytes!(concat!("../../../", $path, ".png")) as &[u8] }
+            else { include_bytes!(concat!("../../../", $path, ".apng")) as &[u8] }
+        };
+    }
     let (images, bytes): (_, &[u8]) = match scene {
-        Scene::LostSignal => (&art.signal, if reduced { include_bytes!("../../../public/assets/hush/lost-signal.png") } else { include_bytes!("../../../public/assets/hush/lost-signal.apng") }),
-        Scene::LostThread => (&art.thread, if reduced { include_bytes!("../../../public/assets/hush/lost-thread.png") } else { include_bytes!("../../../public/assets/hush/lost-thread.apng") }),
+        Scene::LostSignal => (&art.signal, frames!("public/assets/hush/lost-signal")),
+        Scene::LostThread => (&art.thread, frames!("public/assets/hush/lost-thread")),
+        Scene::Fishing => (&art.fishing, frames!("electron/hush/fishing")),
+        Scene::Sleep => (&art.sleep, frames!("electron/hush/sleep")),
+        Scene::Watch => (&art.watch, frames!("electron/hush/watch")),
     };
-    let frame = el().key("recovery-hush").w_full().max_w(width).aspect_ratio(160.0 / 96.0).a11y_hidden();
+    let frame = el().w_full().max_w(width).aspect_ratio(160.0 / 96.0).a11y_hidden();
     let Some(cache) = &s.shell.cache else { return frame };
-    let image = images[usize::from(reduced)].get_or_init(|| cache.load(bytes));
+    let image = images[usize::from(still)].get_or_init(|| cache.load(bytes));
     frame.pixels(image.pixels()).image_filter(ImageFilter::Nearest)
 }
 

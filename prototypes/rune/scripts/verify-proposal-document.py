@@ -140,10 +140,11 @@ exit $p.ExitCode"""
                 assert any(n.get('key') == key for n in nodes), key
 
             if '--empty' in sys.argv:
-                for i, scene in enumerate(('inspector', 'fishing', 'coffee', 'bugs')):
+                for i, scene in enumerate(('lost-thread', 'fishing', 'sleep', 'watch')):
                     events = [tap(1.3 + j*.35, key) for j, key in enumerate(['rail-threads', 'rail-proposals'] * i)]
                     nodes = capture(scene, events, light=i%2 == 1, mode='first' if not i else 'empty')
-                    has(nodes, 'proposal-scene-' + scene)
+                    art = next(n for n in nodes if n.get('key') == 'proposal-scene-' + scene and 'rect' in n)
+                    assert art['rect'][2:] == [320, 192], art['rect']
                     has(nodes, 'proposal-scan')
                     title = 'No new proposals' if i else 'No proposals yet'
                     assert any(n.get('key') == 'proposal-empty-heading' and n.get('text') == title for n in nodes)
@@ -152,14 +153,14 @@ exit $p.ExitCode"""
                 nodes = capture('details', [tap(1.7, 'proposal-scan-details')], mode='first')
                 has(nodes, 'proposal-scan-dialog'); has(nodes, 'proposal-scan-close')
                 nodes = capture('filtered', [tap(1.7, 'proposal-filter-progress')], mode='empty')
-                has(nodes, 'proposal-clear-filters')
+                has(nodes, 'proposal-clear-filters'); has(nodes, 'proposal-scene-lost-thread')
                 nodes = capture('missing-scan', [tap(1.7, 'proposal-scan')], mode='first')
                 has(nodes, 'proposal-scan-error'); has(nodes, 'proposal-open-schedules')
                 nodes = capture('handoff', [tap(1.7, 'proposal-scan')], mode='discovery')
                 assert any(n.get('key') == 'schedule-title' and n.get('text') == 'Proposal discovery' for n in nodes)
                 assert not any(n.get('key') == 'schedule-confirm-cancel' for n in nodes)
                 nodes = capture('unavailable', mode='error')
-                has(nodes, 'proposal-empty-refresh')
+                has(nodes, 'proposal-empty-refresh'); has(nodes, 'proposal-scene-lost-signal')
                 print('PASS: 10 Windows DX12 empty proposal scenarios; no mutations.')
                 return
 

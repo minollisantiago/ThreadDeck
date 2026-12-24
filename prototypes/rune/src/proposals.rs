@@ -129,7 +129,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             Err(e) => s.proposals.error = Some(e),
         }
     }
-    changed |= empty::poll(s, now, tx);
+    changed |= empty::poll(s, tx);
     if s.proposals.visible && !s.demo {
         if !s.proposals.busy && now >= s.proposals.next_refresh { refresh(s); }
         tx.wake_after(std::time::Duration::from_secs(1));
