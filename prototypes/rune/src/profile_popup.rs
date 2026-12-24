@@ -88,7 +88,7 @@ pub fn view(s:&State,viewport:(f32,f32))->El{
             .child(el().key("profile-origin-badge").self_start().mt(7.0).px(6.0).py(2.0).radius(5.0).fill(appearance::mix(t.accent,t.surface,0.13))
                 .child(text(if s.identity.profile.is_some(){"From Discord"}else{"Local profile"}).font(font(9.0,400.0)).color(t.ink))));
     let header=row().key("profile-popup-heading").w_full().px(14.0).py(12.0).gap(8.0).center_y().child(identity)
-        .child(el().key("popup-close").role("button").label("Close profile popup").focusable(true).size(32.0,32.0).radius(8.0).center().hover_group().hover_fill(t.hover).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,2.0,t.ink)
+        .child(el().key("popup-close").role("button").label("Close profile popup").help("Close profile popup").focusable(true).size(32.0,32.0).radius(8.0).center().hover_group().hover_fill(t.hover).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,2.0,t.ink)
             .child(glyph("X",18.0,t.muted).group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).on_press(shell::close));
     let mut body=col().key("profile-popup-body").w_full().px(18.0).pb(18.0);
     if let Some(profile)=s.identity.profile.as_ref().filter(|p|identity::valid_id(&p.id)){

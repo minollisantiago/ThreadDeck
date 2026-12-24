@@ -13,6 +13,9 @@ fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bo
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Rune otherwise leaves press targets on the arrow. Explicit editor and
+    // resize cursors take precedence, and disabled controls stay on the arrow.
+    cx.press_cursor(rune::Cursor::Pointer);
     s.transcript_reduced_motion.set(cx.is_reduced_motion());
     crate::workspace_rail::configure_help(s, cx);
     let viewport=cx.window_size();let body = workspace(s, viewport, cx.is_reduced_motion());
@@ -282,6 +285,24 @@ mod sidebar_motion_tests {
     }
     fn width(rt: &Runtime<State>) -> f32 { rt.presented("sidebar-slot").unwrap().0[2] }
     fn advance(rt: &mut Runtime<State>, frames: usize) { for _ in 0..frames { rt.frame(1.0 / 60.0); } }
+
+    #[test]
+    fn workspace_pointer_and_hover_help() {
+        let mut rt = runtime(false, true);
+        for (key, label) in [("rail-schedules", "Schedules"), ("sidebar-search", "Search threads · Ctrl+K"),
+            ("thread-options", "Group threads by project"), ("profile-trigger", "Profile and preferences")] {
+            let (x,y) = rt.find(key).unwrap();
+            rt.pointer_move(x,y);
+            advance(&mut rt, 30);
+            assert_eq!(rt.cursor(), rune::Cursor::Pointer, "{key}");
+            assert_eq!(rt.help_tooltip().map(|(label,_)|label), Some(label), "{key}");
+        }
+        let (x,y) = rt.find("sidebar-resizer").unwrap();
+        rt.pointer_move(x,y);
+        advance(&mut rt, 30);
+        assert_ne!(rt.cursor(), rune::Cursor::Pointer);
+        assert!(rt.help_tooltip().is_none());
+    }
 
     #[test]
     fn dragging_resizes_the_shared_sidebar_without_animation_lag() {

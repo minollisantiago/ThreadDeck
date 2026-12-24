@@ -119,6 +119,7 @@ fn loading(s:&State,reduced:bool)->El{
         .child(text(s.url.as_ref().map(|url|url[url::Position::BeforeHost..url::Position::AfterPort].to_owned()).unwrap_or_default()).font(font(10.0,400.0)).color(t.muted).mt(4.0).w_full().wrap())
 }
 pub fn view(s:&State,cx:&mut Cx<State>)->El{
+    cx.press_cursor(rune::Cursor::Pointer);
     let t=s.preferences.theme();cx.caption_color(t.muted);let insets=cx.chrome_insets();
     let titlebar=row().key("preview-titlebar").role("region").label("Local app preview window title bar").w_full().h(if cx.is_full_screen(){0.0}else{38.0}).pl(14.0+insets.leading).pr(insets.trailing).gap(8.0).center_y().window_drag()
         .child(s.hush.as_ref().map_or_else(el, |h| el().pixels(h.brand.pixels())).size(14.0,14.0).a11y_hidden()).child(text("ThreadDeck Rust").font(font(10.0,400.0)).color(t.muted))
@@ -132,7 +133,7 @@ pub fn view(s:&State,cx:&mut Cx<State>)->El{
         .on_input_key(input_key).on_submit(connect);
     let search=el().grow(1.0).min_w(240.0).h(40.0).on_layout(|s:&mut State,[_,_,w,_]|s.history_width=w)
         .child(input).child(icon("Search",15.0,t.subtle).absolute(13.0,13.0));
-    let phone=row().key("preview-phone").role("checkbox").label("390px viewport").checked(s.phone).focusable(true).pl(8.0).pr(4.0).gap(7.0).center_y().focus_ring(2.0,3.0,t.accent)
+    let phone=row().key("preview-phone").role("checkbox").label("390px viewport").help("Preview at phone width").checked(s.phone).focusable(true).pl(8.0).pr(4.0).gap(7.0).center_y().focus_ring(2.0,3.0,t.accent)
         .child(el().size(13.0,13.0).radius(2.0).border(1.0,t.subtle).fill(if s.phone{t.accent}else{t.surface})
             .child(if s.phone{text("✓").font(font(10.0,600.0)).color(t.ground)}else{el()}))
         .child(text("390px viewport").font(font(10.0,400.0)).color(t.muted)).on_press(|s:&mut State|s.phone=!s.phone);

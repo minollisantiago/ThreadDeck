@@ -18,20 +18,20 @@ pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut Sta
     };
     let light_disabled=send&&disabled&&s.preferences.mode==Mode::Light;
     let ink=if light_disabled{t.subtle}else if send{t.ink}else{t.muted};
-    let mut button=el().key(key).role("button").label(label).focusable(true).disabled(disabled).size(side,side).min_w(side).min_h(side).center().radius(8.0)
+    let mut button=el().key(key).role("button").label(label).help(label).focusable(true).disabled(disabled).size(side,side).min_w(side).min_h(side).center().radius(8.0)
         .fill(if light_disabled{t.row}else if send{appearance::mix(t.accent,t.surface,0.14)}else{rune::Color::TRANSPARENT})
         .opacity(if disabled&&!light_disabled{0.45}else{1.0}).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT).hover_motion(Anim::INSTANT,Anim::INSTANT);
     let glyph=symbol(icon,size,ink);
     if mic {button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).help("Record audio prompt · up to 5 minutes").help_side(Side::Top).help_delay(0.35);}
     else {button=button.child(glyph);}
-    if key=="toggle-composer" {button=button.help(label).help_keys(["Ctrl P · P"]).help_side(Side::Top).help_delay(0.35);}
+    if key=="toggle-composer" {button=button.help_keys(["Ctrl P · P"]).help_side(Side::Top).help_delay(0.35);}
     button.on_press(callback)
 }
 pub fn stop(s:&State)->El {
     let t=s.preferences.theme();
     let padding = if crate::responsive::small(s) { 6.0 } else { 7.0 };
     let width = (if s.controls.stopping { 81.0 } else { 46.0 }) + 2.0 * padding;
-    row().key("stop-turn").role("button").label(if s.controls.stopping{"Stopping…"}else{"Stop"}).focusable(true).disabled(s.controls.stopping)
+    row().key("stop-turn").role("button").label(if s.controls.stopping{"Stopping…"}else{"Stop"}).help("Stop the current response").focusable(true).disabled(s.controls.stopping)
         .w(width).min_w(width).h(17.05 + 2.0 * padding).px(padding).gap(6.0).center_y().radius(8.0).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
         .child(symbol("Square",12.0,t.muted)).child(text(if s.controls.stopping{"Stopping…"}else{"Stop"}).font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.muted))
         .on_press(crate::session_controls::request_stop)
