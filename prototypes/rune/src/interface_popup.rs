@@ -46,13 +46,9 @@ fn link(s:&State,key:&str,label:&str,icon:&str,width:f32,action:impl Fn(&mut Sta
 }
 pub fn view(s:&State,viewport:(f32,f32))->El {
     let t=s.preferences.theme();
-    // useDockPopover anchors to the actual cog bottom. In a crowded rail the
-    // fixed-size controls overflow, so that bottom can exceed height - 131.
-    let short=viewport.1<=650.0;let small=viewport.0<=760.0;
-    let (top,gap,group_gap,bottom_inset)=if short{(11.0,8.0,4.0,103.0)}else if small{(19.0,16.0,12.0,123.0)}else{(23.0,20.0,14.0,131.0)};
-    let sections=if crate::calendar::allowed(s){4.0}else{3.0};
-    let minimum_cog_bottom=50.0+top+32.0+3.0*gap+72.0+15.0+sections*36.0+(sections-1.0)*group_gap+gap+108.0+2.0*group_gap;
-    let max_height=(viewport.1-bottom_inset).max(minimum_cog_bottom)-12.0;
+    // Like useDockPopover, follow the real trigger even after scrolling the rail.
+    let bottom = s.shell.rail.settings_bottom.unwrap_or(viewport.1 - 12.0);
+    let max_height = (bottom.min(viewport.1 - 12.0) - 12.0).max(0.0);
     let palettes=row().key("interface-palettes").role("group").label("Accent color").gap(7.0).h(23.0)
         .children([(Palette::Pink,"pink"),(Palette::Lavender,"lavender"),(Palette::Blue,"blue"),(Palette::Green,"green"),(Palette::Peach,"peach")].into_iter().map(|(value,name)|accent(s,value,name)));
     let mut backgrounds=row().key("interface-backgrounds").role("group").label(if s.preferences.mode==Mode::Dark{"Dark theme background"}else{"Light theme background"}).gap(7.0).h(23.0);
@@ -83,7 +79,7 @@ pub fn view(s:&State,viewport:(f32,f32))->El {
     if let Some(error)=&s.shell.error {body=body.child(text(error.clone()).role("alert").font(TextStyle::new(11.0,400.0)).color(t.danger).w_full().wrap());}
     col().key("dock-popup").role("dialog").label("Interface & notifications").w(380.0_f32.min(viewport.0-24.0)).max_h(max_height).padding(1.0).fill(t.surface).border(1.0,appearance::mix(t.muted,t.surface,0.25)).radius(15.0)
         .shadow(14.0,45.0,rune::Color::BLACK.alpha(1.0/3.0)).frame_motion(Anim::INSTANT)
-        .anchored_fit("settings-trigger",Side::Right,Align::End,20.0).focus_return("settings-trigger").modal_tx(true,shell::close)
+        .anchored_fit("settings-trigger",Side::Right,Align::End,20.0).anchored_margin(12.0).focus_return("settings-trigger").modal_tx(true,shell::close)
         .child(row().key("interface-heading").w_full().h(68.0).min_h(68.0).px(18.0).center_y().gap(8.0)
             .child(glyph("Settings",17.0,t.muted))
             .child(text("Interface & notifications").key("interface-title").font(TextStyle::new(13.0,500.0).lh(17.0).tracking(0.2)).color(t.text).grow(1.0).min_w(0.0))

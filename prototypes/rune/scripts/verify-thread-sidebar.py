@@ -109,7 +109,7 @@ def main():
             shutil.copy2(installed / 'libunwind.dll', root)
             win = subprocess.check_output(['wslpath', '-w', str(root)], text=True).strip()
 
-            def capture(name, events=(), mode='dark', dark='charcoal', scale=1):
+            def capture(name, events=(), mode='dark', dark='charcoal', scale=1, size='1440x940'):
                 case = root / name
                 state = case / 'state/ThreadDeckRunePrototype'
                 state.mkdir(parents=True)
@@ -120,7 +120,7 @@ def main():
 $env:LOCALAPPDATA='{path}\\state'; $env:THREADDECK_RUNE_PORT='{server.server_port}';
 $env:THREADDECK_RUNE_GPU_REPORT='{path}\\gpu.json';
 $null=Invoke-RestMethod 'http://127.0.0.1:{server.server_port}/api/snapshot';
-$p=Start-Process -FilePath '{win}\\ThreadDeck-Sidebar-Verify.exe' -WorkingDirectory '{win}' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','3','--size','1440x940','--scale','{scale}','--script','{path}\\input.json','--tree','{path}\\tree.json','--snap','{path}\\screen.png') -RedirectStandardError '{path}\\stderr.log' -Wait -PassThru;
+$p=Start-Process -FilePath '{win}\\ThreadDeck-Sidebar-Verify.exe' -WorkingDirectory '{win}' -ArgumentList @('--require-hardware','--realtime','--fps','20','--at','3','--size','{size}','--scale','{scale}','--script','{path}\\input.json','--tree','{path}\\tree.json','--snap','{path}\\screen.png') -RedirectStandardError '{path}\\stderr.log' -Wait -PassThru;
 exit $p.ExitCode"""
                 result = subprocess.run([PS, '-NoProfile', '-NonInteractive', '-Command', command], capture_output=True, text=True, timeout=60)
                 assert result.returncode == 0, (result.stdout, result.stderr, (case / 'stderr.log').read_text())
@@ -133,6 +133,24 @@ exit $p.ExitCode"""
                     assert receipts['100000000000000003'] == 1000
                 return list(flatten(json.loads((case / 'tree.json').read_text())))
 
+            if '--popups' in sys.argv:
+                for mode in ['dark', 'light']:
+                    nodes = capture('menu-' + mode, [tap(.8, 'thread-options')], mode=mode)
+                    rects = {n['key']: n['rect'] for n in nodes if n.get('key') and 'rect' in n}
+                    assert rects['dock-popup'] == [339, 310, 160, 84], rects['dock-popup']
+                    assert rects['group-project'] == [345, 316, 148, 36]
+                    assert rects['group-state'] == [345, 352, 148, 36]
+                    print('PASS: grouping menu matches Chromium geometry:', mode, flush=True)
+                for height in [940, 680]:
+                    nodes = capture(f'cog-{height}', [tap(.8, 'settings-trigger')], size=f'1440x{height}')
+                    rects = {n['key']: n['rect'] for n in nodes if n.get('key') and 'rect' in n}
+                    x, y, w, h = rects['dock-popup']
+                    tx, ty, tw, th = rects['settings-trigger']
+                    assert x == tx + tw + 20 and w == 380 and y >= 12, rects['dock-popup']
+                    assert abs(y + h - min(ty + th, height - 12)) < 1, (y, h, ty, th)
+                    print('PASS: interface popup follows the cog:', height, flush=True)
+                assert not Handler.mutations, Handler.mutations
+                return
             if '--visual' in sys.argv:
                 for mode in ['dark', 'light']:
                     nodes = capture('selected-' + mode, [tap(.8, 'thread-2'),

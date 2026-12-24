@@ -371,7 +371,14 @@ pub fn browser(s: &State) -> El {
             .child(row().gap(3.0)
                 .child(if !s.preferences.state_groups { sidebar_tool(s, "toggle-projects", if all_collapsed { "Expand all projects" } else { "Collapse all projects" }, if all_collapsed { "ChevronsUpDown" } else { "ChevronsDownUp" }, false, |s, _| toggle_groups(s)).expanded(!all_collapsed && !project_names.is_empty()).controls("thread-projects").disabled(project_names.is_empty()) } else { el() })
                 .child(sidebar_tool(s, "mark-all-read-toolbar", "Mark all as read", "CheckCheck", false, |s, _| crate::read_actions::all(s)).disabled(!has_unread))
-                .child(sidebar_tool(s, "thread-options", "Group threads", "Group", false, |s, tx| toggle_popup(s, Popup::Threads, tx)).expanded(s.shell.popup == Some(Popup::Threads)).controls("dock-popup"))))
+                .child(sidebar_tool(s, "thread-options", "Group threads", "Group", false, |s, tx| toggle_popup(s, Popup::Threads, tx))
+                    .help(if s.preferences.state_groups { "Group threads by state" } else { "Group threads by project" })
+                    .expanded(s.shell.popup == Some(Popup::Threads)).controls("dock-popup")
+                    .on_key(|s: &mut State, e, tx| {
+                        if e.mods != rune::Mods::default() || !matches!(e.key, rune::Key::Down | rune::Key::Enter) { return false; }
+                        if !tx.key_repeat() { toggle_popup(s, Popup::Threads, tx); }
+                        true
+                    }))))
         .child(el().h(10.0))
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(if let Some(error) = &s.manual_unread.borrow().error { text(error).key("manual-unread-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
@@ -386,17 +393,39 @@ pub(crate) fn avatar(s: &State, size: f32) -> El {
     } else { base.child(icon(s, "UserRound", if size <= 30.0 { 17.0 } else { 23.0 }, t.ink)) }
 }
 
+fn grouping_key(_: &mut State, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    use rune::Key;
+    if e.mods != rune::Mods::default() { return false; }
+    let target = match e.key {
+        Key::Up | Key::Home => "group-project",
+        Key::Down | Key::End => "group-state",
+        _ => return false,
+    };
+    tx.focus(target, true);
+    true
+}
+
 pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
     if popup == Popup::Interface {return crate::interface_popup::view(s,viewport);}
     if popup == Popup::Profile {return crate::profile_popup::view(s,viewport);}
     if popup == Popup::Threads {
-        let mut menu = col().key("dock-popup").role("dialog").label("Group threads").w(160.0).padding(5.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
-            .anchored_fit("thread-options", Side::Bottom, Align::End, 4.0).focus_return("thread-options").modal_tx(true, close);
+        // Include the CSS border in the inset: Rune paints borders inside the box.
+        let mut menu = col().key("dock-popup").role("menu").label("Group threads").w(160.0).padding(6.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
+            .shadow(8.0, 28.0, rune::Color::BLACK.alpha(0.2)).frame_motion(rune::Anim::INSTANT)
+            .anchored_fit("thread-options", Side::Bottom, Align::End, 6.0).anchored_margin(12.0)
+            .focus_return("thread-options").modal_tx(true, close).on_key_preview(grouping_key);
         for (key, label, state_groups) in [("group-project", "By project", false), ("group-state", "By state", true)] {
-            menu = menu.child(row().key(key).role("button").label(label).checked(s.preferences.state_groups == state_groups).focusable(true).w_full().h(36.0).gap(10.0).px(7.0).center_y().radius(6.0).hover_fill(t.row).focus_ring(2.0, 0.0, t.ink)
-                .child(if s.preferences.state_groups == state_groups { icon(s, "Check", 12.0, t.ink) } else { el().size(12.0, 12.0) })
-                .child(text(label).font(font(12.0)).color(t.text)).on_press(move |s: &mut State, tx: &mut Tx| { s.preferences.state_groups = state_groups; s.save_preferences(); close(s, tx); }));
+            let checked = s.preferences.state_groups == state_groups;
+            let item = row().key(key).role("menuitemradio").label(label).checked(checked).focusable(true)
+                .w_full().h(36.0).gap(8.0).pl(10.0).pr(12.0).center_y().radius(6.0)
+                .focus_fill(t.row).hover_fill(t.row).focus_ring(1.0, -1.0, t.ink)
+                .on_hover_change(move |_: &mut State, inside, tx| { if inside { tx.focus(key, false); } })
+                .child(if checked { icon(s, "Check", 14.0, t.ink) } else { el().size(14.0, 14.0) })
+                .child(text(label).font(font(12.0)).color(if checked { t.ink } else { t.text }));
+            menu = menu.child(crate::dialogs::press(item, move |s, tx| {
+                s.preferences.state_groups = state_groups; s.save_preferences(); close(s, tx);
+            }));
         }
         return menu;
     }
@@ -486,6 +515,27 @@ mod thread_sidebar_tests {
         assert!(rt.find("group-Working").is_some());
         click(&mut rt, "thread-options"); click(&mut rt, "group-project");
         assert!(!rt.state.preferences.state_groups); assert!(rt.state.shell.popup.is_none());
+    }
+    #[test] fn keyboard_grouping_previews_options_without_applying_until_enter() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let mut rt = runtime(mode);
+            let press = |rt: &mut Runtime<State>, key| {
+                rt.key(rune::KeyEvent { key, mods: Default::default() }); rt.frame(0.0);
+            };
+            let focused = |rt: &Runtime<State>, key: &str| rt.elements().iter()
+                .any(|e| e.key.as_deref() == Some(key) && e.focused && !e.inert);
+            rt.update(|_, tx| tx.focus("thread-options", true)); rt.frame(0.0);
+            press(&mut rt, rune::Key::Down);
+            assert!(focused(&rt, "group-project"));
+            press(&mut rt, rune::Key::End);
+            assert!(focused(&rt, "group-state") && !rt.state.preferences.state_groups);
+            press(&mut rt, rune::Key::Escape);
+            assert!(focused(&rt, "thread-options") && !rt.state.preferences.state_groups);
+            press(&mut rt, rune::Key::Enter);
+            press(&mut rt, rune::Key::Down);
+            press(&mut rt, rune::Key::Enter);
+            assert!(focused(&rt, "thread-options") && rt.state.preferences.state_groups);
+        }
     }
     #[test] fn pin_action_does_not_open_or_change_the_selected_conversation() {
         let mut rt = runtime(Mode::Dark);
