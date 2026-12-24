@@ -66,11 +66,15 @@ pub fn refresh(s: &mut State) {
     s.schedules.worker.request(s.port, |port| client::get(port, "/api/schedules").and_then(decode));
 }
 pub fn open(s: &mut State, tx: &mut Tx) {
+    refresh(s);
+    show(s, tx);
+}
+pub(super) fn show(s: &mut State, tx: &mut Tx) {
     crate::retention::close(s, tx);
     s.proposals.visible = false;
     s.plugins.visible = false;
     crate::reading::leave(s, tx); s.schedules.visible = true;
-    refresh(s); tx.focus(if s.preferences.sidebar_hidden { "schedules-refresh" } else { "schedule-search" }, true);
+    tx.focus(if s.preferences.sidebar_hidden || crate::responsive::narrow(s) { "schedules-refresh" } else { "schedule-search" }, true);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::schedule_operations::poll(s, now, tx);

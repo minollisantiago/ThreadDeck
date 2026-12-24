@@ -6,18 +6,20 @@ use rune::{El, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 fn copy(s: &State, value: impl Into<String>, size: f32) -> El { text(value.into()).selectable(true).font(font(size)).color(s.preferences.theme().text).w_full().wrap() }
 fn heading(s: &State, label: &str) -> El { text(label).font(TextStyle::new(12.0, 500.0).lh(18.6)).color(s.preferences.theme().text).w_full().wrap() }
-fn date(ms: u64, time: bool) -> String {
+pub(crate) fn date(ms: u64, time: bool) -> String {
     i64::try_from(ms).ok().and_then(chrono::DateTime::from_timestamp_millis)
         .map(|d| d.with_timezone(&chrono::Local).format(if time { "%-m/%-d/%Y, %-I:%M:%S %p" } else { "%-m/%-d/%Y" }).to_string())
         .unwrap_or_else(|| format!("Time unavailable ({ms})"))
 }
 fn approach(key: &str) -> &str { crate::proposal_launch::APPROACHES.iter().find(|(value, _, _)| *value == key).map_or(key, |(_, label, _)| *label) }
-fn action(s: &State, key: &str, label: &str, icon: Option<&str>, style: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+pub(crate) fn action(s: &State, key: &str, label: &str, icon: Option<&str>, style: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme(); let primary = style == "primary"; let ink = if primary { t.ground } else if style == "ghost" { t.muted } else { t.text };
     let mut button = row().key(key).role("button").label(label).focusable(true).h(36.0).px(12.0).gap(8.0).center().radius(8.0)
         .fill(if primary { t.accent } else { t.surface }).border(if style == "outline" { 1.0 } else { 0.0 }, t.rule)
         .hover_fill(if primary { appearance::mix(t.accent, t.text, 0.85) } else { t.row }).focus_ring(2.0, 2.0, t.ink);
-    if let Some(name) = icon { button = button.child(shell::icon(s, name, 16.0, ink)); }
+    if icon == Some("SearchCheck") {
+        button = button.child(rune::icon(&rune::Icon { name: "SearchCheck", view: 24.0, body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M8 11l2 2 4-4"/></g>"# }, 14.0).color(ink).a11y_hidden());
+    } else if let Some(name) = icon { button = button.child(shell::icon(s, name, 16.0, ink)); }
     button.child(text(label).font(font(11.0)).color(ink)).on_press(callback)
 }
 fn notice(s: &State, key: &str, message: impl Into<String>) -> El {
@@ -186,12 +188,13 @@ pub fn view(s: &State) -> El {
     if let Some(error) = &w.delivery.error { body = body.child(notice(s, "proposal-delivery-error", error)); }
     if !s.chat_header.connected() { body = body.child(notice(s, "proposal-disconnected", "Connect the local bridge to load proposals. Displayed evidence may be stale.")); }
     if let Some(error) = &w.error { body = body.child(notice(s, "proposals-error", format!("Proposals unavailable: {error}. Displayed inventory may be stale; refresh before deciding."))); }
-    body = body.child(if let Some(p) = p { selected(s, p) } else {
-        col().key("proposal-document-empty").role("status").w_full().min_h(350.0).gap(16.0).center()
-            .child(shell::icon(s, "Lightbulb", 32.0, t.subtle))
-            .child(copy(s, if w.busy && w.data.is_none() { "Loading proposals…" } else if w.error.is_some() { "Proposals unavailable" } else { "No proposal selected" }, 20.0).max_w(350.0))
-            .child(copy(s, "Select a proposal to review its full evidence and starting prompt. Reading never starts an agent.", 11.0).max_w(350.0).color(t.subtle))
-    });
+    let (px, py) = if let Some(p) = p {
+        body = body.child(selected(s, p));
+        (48.0, 32.0)
+    } else {
+        body = body.grow(1.0).justify_center().items_center().child(proposals::empty::view(s));
+        if crate::responsive::small(s) { (20.0, 24.0) } else { (24.0, 32.0) }
+    };
     col().key("proposals-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
         .child(row().key("proposal-header").w_full().h(90.0).px(24.0).py(18.0).gap(16.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
             .child(col().grow(1.0).min_w(0.0).gap(6.0)
@@ -200,7 +203,7 @@ pub fn view(s: &State) -> El {
                 .child(text(p.map_or("Proposals", |p| p.title.as_str())).key("proposal-header-title").font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()))
             .child(shell::sidebar_tool(s, "proposals-refresh", "Refresh proposals", "RefreshCw", false, |s, _| proposals::refresh(s)).size(36.0, 36.0).disabled(w.busy || !s.chat_header.connected()))
             .child(shell::sidebar_tool(s, "proposals-close", "Return to conversation", "X", false, |s, tx| { s.proposals.visible = false; crate::reading::restore(s, tx); }).size(36.0, 36.0)))
-        .child(col().key("proposals-document").w_full().grow(1.0).min_h(0.0).px(48.0).py(32.0).items_center().scroll(ScrollSpec::default()).child(body))
+        .child(col().key("proposals-document").w_full().grow(1.0).min_h(0.0).px(px).py(py).items_center().scroll(ScrollSpec::default()).child(body))
 }
 
 #[cfg(test)]

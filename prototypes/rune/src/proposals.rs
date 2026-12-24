@@ -3,6 +3,9 @@ use crate::{State, client};
 use rune::{El, Latest, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 use serde::Deserialize;
 
+#[path = "proposal_empty.rs"]
+pub(crate) mod empty;
+
 pub const STATUSES: [(&str, &str); 6] = [("inbox", "Inbox"), ("all", "All"), ("progress", "In progress"), ("snoozed", "Snoozed"), ("done", "Done"), ("dismissed", "Dismissed")];
 #[derive(Clone, Deserialize)]
 pub struct Evidence { pub label: String, pub reference: String }
@@ -55,6 +58,7 @@ pub fn decode(value: serde_json::Value) -> Result<Inventory, String> {
     Ok(data)
 }
 pub struct Workspace {
+    pub empty: empty::Inbox,
     pub visible: bool, pub data: Option<Inventory>, pub worker: Latest<Result<Inventory, String>>,
     pub selected: Option<String>, pub error: Option<String>, pub busy: bool,
     pub fresh: Option<std::time::Instant>, next_refresh: f64, query: TextEdit,
@@ -67,7 +71,7 @@ pub struct Workspace {
     pub resolution: crate::proposal_resolution::Resolution,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), note: TextEdit::new(""), details: false, actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
+    pub fn new(port: u16) -> Self { Self { empty: Default::default(), visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), note: TextEdit::new(""), details: false, actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
 }
 pub fn accept(s: &mut State, data: Inventory) {
     if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); s.proposals.note.clear(); s.proposals.details = false; }
@@ -115,12 +119,17 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         s.proposals.busy = false; s.proposals.next_refresh = now + 15.0; changed = true;
         match result {
             Ok(data) => {
-                if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { tx.scroll_to_y("proposals-document", 0.0); }
+                let same_document = match &s.proposals.selected {
+                    Some(id) => data.proposals.iter().any(|p| &p.id == id),
+                    None => data.proposals.is_empty(),
+                };
+                if !same_document { tx.scroll_to_y("proposals-document", 0.0); }
                 accept(s, data);
             }
             Err(e) => s.proposals.error = Some(e),
         }
     }
+    changed |= empty::poll(s, now, tx);
     if s.proposals.visible && !s.demo {
         if !s.proposals.busy && now >= s.proposals.next_refresh { refresh(s); }
         tx.wake_after(std::time::Duration::from_secs(1));
