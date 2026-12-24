@@ -106,7 +106,6 @@ pub(super) fn timeline(s: &State, r: &Report) -> El {
     let offsets = w.scrolls.get(&serde_json::to_string(&r.request).unwrap()).cloned(); let vertical = offsets.clone();
     let mut out = col().key("calendar-timeline-host").w_full().grow(1.0).min_h(0.0)
         .child(col().key("calendar-days").role("region").label("Scrollable reporting days").focusable(true).focus_ring(2.0, 1.0, t.ink).w_full().grow(1.0).min_h(0.0).scroll_x()
-            .on_layout(|s: &mut State, [_, _, width, _]| s.plugins.calendar_view.timeline_width = width)
             .on_scroll_offset(move |pos| { if let Some(offsets) = &offsets { offsets.set([pos.offset[0], offsets.get()[1]]); } })
             .child(col().w(width).h_full().child(header).child(col().key("calendar-timeline").role("region").label("Scrollable recorded activity hours").focusable(true).focus_ring(2.0, 1.0, t.ink).w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec::default())
                 .on_scroll_offset(move |pos| { if let Some(offsets) = &vertical { offsets.set([offsets.get()[0], pos.offset[1]]); } }).child(columns))));

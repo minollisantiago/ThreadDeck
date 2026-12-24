@@ -22,6 +22,17 @@ impl Visuals {
 fn transcribing(s: &State) -> bool {
     s.draft_key().is_some_and(|thread| s.composer.outgoing.iter().any(|item| &item.thread == thread && item.state == "transcribing"))
 }
+fn sprite(art: &Option<Sprite>, animate: bool) -> El {
+    let mut out = el().size(48.0, 26.0).a11y_hidden();
+    if let Some(art) = art {
+        let image = if animate { &art.animated } else { &art.still };
+        out = out.pixels(image.pixels()).image_filter(ImageFilter::Nearest);
+    }
+    out
+}
+pub fn working_hush(s: &State, animate: bool) -> El {
+    sprite(&s.voice_ui.working, animate && !s.transcript_reduced_motion.get())
+}
 pub fn badge(s: &State, working: bool) -> Option<El> {
     let t = s.preferences.theme();
     let small = crate::responsive::small(s);
@@ -31,11 +42,7 @@ pub fn badge(s: &State, working: bool) -> Option<El> {
     } else if working {
         (&s.voice_ui.working, "composer-activity", "Agent is working", "Agent", if small { "working…" } else { "is working…" })
     } else { return None; };
-    let mut sprite = el().size(48.0,26.0).a11y_hidden();
-    if let Some(art) = art {
-        let image = if s.transcript_reduced_motion.get() { &art.still } else { &art.animated };
-        sprite = sprite.pixels(image.pixels()).image_filter(ImageFilter::Nearest);
-    }
+    let sprite = sprite(art, !s.transcript_reduced_motion.get());
     let mut status=row().key(key).role("status").label(label)
         .pin(None,Some(-16.0),Some(17.0),None).h(30.0).px(10.0).gap(if small{5.0}else{9.0}).center_y().radius(9.0)
         .fill(crate::appearance::mix(t.accent,t.surface,0.10)).border(1.0,crate::appearance::mix(t.accent,t.rule,0.35))

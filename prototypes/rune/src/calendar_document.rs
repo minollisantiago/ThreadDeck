@@ -31,6 +31,66 @@ fn collecting(s: &State) -> bool {
     let w = &s.plugins.calendar_view;
     w.refreshing || (!w.busy && w.read_mode != ReadMode::Status) || s.plugins.calendar_collection.dispatching
 }
+fn refresh_badge(s: &State, compact: bool) -> El {
+    use crate::appearance::{hex, mix};
+    let t = s.preferences.theme();
+    let w = &s.plugins.calendar_view;
+    let busy = collecting(s) || w.busy;
+    let blocked = w.saved.is_none() && crate::calendar_collection::blocked(s);
+    let failed = !busy && (w.error.is_some() || blocked);
+    let ready = !busy && !failed && w.saved.is_none() && w.report.is_some();
+    let (label, short, color) = if busy {
+        ("Updating calendar…", "Updating…", t.warning)
+    } else if blocked {
+        ("Refresh blocked", "Blocked", t.danger)
+    } else if failed {
+        ("Update failed", "Failed", t.danger)
+    } else if w.saved.is_some() {
+        ("Saved snapshot", "Saved", t.muted)
+    } else if ready {
+        ("Calendar updated", "Updated", t.working)
+    } else { ("No report yet", "No report", t.muted) };
+    let status = if collecting(s) {
+        "Collecting activity… You can keep using conversations.".into()
+    } else if w.busy {
+        "Loading calendar…".into()
+    } else if let Some(error) = &w.error {
+        error.clone()
+    } else if blocked {
+        "Refresh unavailable. Check collection status.".into()
+    } else if let Some(r) = &w.report {
+        format!("{} · Updated {}{}", r.data.timezone, clock(r.generated_at, &r.data.timezone), if w.saved.is_some() { " · Saved snapshot" } else { "" })
+    } else { "No cached report yet.".into() };
+    let mut hush = crate::voice_ui::working_hush(s, busy);
+    if ready || failed {
+        // The sprite's monitor is 21×13. Draw the mark in whole pixels.
+        let mut screen = el().pin(Some(24.0), Some(5.0), None, None).size(21.0, 13.0).fill(hex("#1a112a"));
+        let points = if ready { [(4,6),(6,8),(8,8),(10,6),(12,4),(14,2)] }
+                     else { [(6,2),(12,2),(8,4),(10,6),(6,8),(12,8)] };
+        for (x,y) in points {
+            screen = screen.child(el().pin(Some(x as f32), Some(y as f32), None, None).size(3.0,3.0).fill(color));
+        }
+        hush = hush.child(screen);
+    }
+    let can_refresh = !busy && crate::calendar_collection::writable(s);
+    let retry = failed && can_refresh;
+    let action = if retry { "Retry" } else { "Refresh calendar" };
+    let size = if compact { 11.0 } else { 12.0 };
+    let bg = mix(color, t.surface, 0.09);
+    row().key("calendar-status").role("status").label(format!("{label} · {status}"))
+        .size(if compact { 168.0 } else { 240.0 }, 34.0).center_y().radius(7.0)
+        .fill(bg).border(1.0, mix(color, t.surface, 0.42))
+        .child(row().key("calendar-read").role("button").label(format!("Read report status · {status}"))
+            .help(format!("Read cached status, never collect\n{status}")).focusable(true).focus_ring(2.0, 1.0, t.ink)
+            .h(32.0).grow(1.0).pl(8.0).gap(if compact { 5.0 } else { 9.0 }).center_y()
+            .child(hush).child(text(if compact { short } else { label }).font(font(size)).color(color))
+            .on_press(|s: &mut State| read(s, ReadMode::Status)).disabled(busy || !allowed(s)))
+        .child(el().size(1.0, 17.0).fill(mix(color, bg, 0.36)))
+        .child(row().key("calendar-collect").role("button").label(action).help(action).focusable(true)
+            .focus_ring(2.0, 1.0, t.ink).hover_fill(t.row).radius(6.0).h(32.0).px(if compact { 8.0 } else { 12.0 }).center()
+            .child(if retry { text("Retry").font(font(size)).color(color) } else { crate::shell::icon(s, "RefreshCw", 14.0, color) })
+            .on_press(|s: &mut State| read(s, ReadMode::Force)).disabled(!can_refresh))
+}
 fn toolbar(s: &State) -> El {
     let t = s.preferences.theme(); let w = &s.plugins.calendar_view;
     let range = w.report.as_ref().map(|r| &r.request).or(w.request.as_ref());
@@ -47,30 +107,18 @@ fn toolbar(s: &State) -> El {
             match Request::week(&zone) { Ok(r) => browse(s, r), Err(e) => s.plugins.calendar_view.error = Some(e) }
         }).h(28.0).px(8.0).radius(6.0).ml(5.0).disabled(w.busy));
     let filter = w.filter.as_ref().and_then(|dir| w.report.as_ref().and_then(|r| r.data.projects.iter().find(|p| &p.directory == dir))).map_or("All report projects", |p| p.name.as_str());
-    let (status, color) = if collecting(s) {
-        ("Collecting activity… You can keep using conversations.".into(), t.warning)
-    } else if w.busy {
-        ("Loading calendar…".into(), t.warning)
-    } else if let Some(error) = &w.error {
-        (error.clone(), t.danger)
-    } else if w.saved.is_none() && crate::calendar_collection::blocked(s) {
-        ("Refresh unavailable. Check collection status.".into(), t.danger)
-    } else if let Some(r) = &w.report {
-        (format!("{} · Updated {}{}", r.data.timezone, clock(r.generated_at, &r.data.timezone), if w.saved.is_some() { " · Saved snapshot" } else { "" }), if w.saved.is_some() { t.muted } else { t.working })
-    } else { ("No cached report yet.".into(), t.muted) };
-    let can_refresh = !collecting(s) && crate::calendar_collection::writable(s);
-    let actions = row().gap(3.0).center_y()
-        .child(el().key("calendar-read").role("button").label(format!("Read report status · {status}")).help(format!("Read cached status, never collect\n{status}")).focusable(true).size(13.0, 32.0).center().focus_ring(2.0, 1.0, t.ink)
-            .child(el().key("calendar-status").role("status").label(&status).size(5.0, 5.0).radius(3.0).fill(color))
-            .on_press(|s: &mut State| read(s, ReadMode::Status)).disabled(w.busy || collecting(s) || !allowed(s)))
-        .child(tool(s, "calendar-collect", "Refresh calendar", "RefreshCw", |s, _| read(s, ReadMode::Force))
-            .disabled(!can_refresh).opacity(if can_refresh { 1.0 } else { 0.5 }))
+    let compact = w.timeline_width <= 820.0;
+    let actions = row().gap(8.0).center_y()
+        .child(refresh_badge(s, compact))
         .child(tool(s, "calendar-settings", "Dates and reporting timezone", "SlidersHorizontal", settings_open));
-    let filter = row().key("calendar-summary-all").role("button").label(format!("Filter calendar project: {filter}")).help("Display filter only; does not change the collected report").focusable(true).w(171.0).h(28.0).px(8.0).gap(6.0).center_y().radius(6.0).border(1.0, t.rule).focus_ring(2.0, 2.0, t.ink)
-        .child(text(filter).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate()).child(crate::shell::icon(s, "ChevronDown", 12.0, t.muted)).on_press(project_menu);
-    if w.timeline_width < 640.0 {
+    let width = (w.timeline_width - if compact { 660.0 } else { 724.0 }).clamp(90.0, 196.0);
+    let filter = row().key("calendar-summary-all").role("button").label(format!("Filter calendar project: {filter}")).help("Display filter only; does not change the collected report").focusable(true).w(width).h(34.0).px(12.0).gap(6.0).center_y().radius(7.0).border(1.0, t.rule).focus_ring(2.0, 2.0, t.ink)
+        .child(text(filter).font(font(12.0)).color(t.text).grow(1.0).min_w(0.0).truncate()).child(crate::shell::icon(s, "ChevronDown", 14.0, t.text)).on_press(project_menu);
+    if w.timeline_width < 750.0 {
+        let mut top = row().w_full().gap(8.0).center_y();
+        if w.timeline_width > 450.0 { top = top.child(title); }
         col().key("calendar-toolbar").w_full().px(10.0).py(8.0).gap(6.0).border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
-            .child(row().w_full().gap(8.0).center_y().child(title).child(filter.grow(1.0).min_w(0.0)).child(actions)).child(nav)
+            .child(top.child(filter.grow(1.0).min_w(0.0)).child(actions)).child(nav)
     } else {
         row().key("calendar-toolbar").w_full().h(52.0).px(14.0).py(8.0).gap(12.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
             .child(title).child(nav).child(el().grow(1.0).min_w(0.0)).child(filter).child(actions)
@@ -236,7 +284,8 @@ fn detail(s: &State, r: &Report, b: &Block, session: &Session) -> El {
 }
 pub(super) fn view(s: &State, reduced: bool) -> El {
     let w = &s.plugins.calendar_view; let t = s.preferences.theme();
-    let mut out = col().key("calendar-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule).child(toolbar(s));
+    let mut out = col().key("calendar-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
+        .on_layout(|s: &mut State, [_, _, width, _]| s.plugins.calendar_view.timeline_width = width - 2.0).child(toolbar(s));
     out = out.child(crate::calendar_collection::status(s));
     if let Some(e) = &w.error { out = out.child(muted(s, format!("{e}{}", if w.report.is_some() { " Showing the last collected report." } else { "" })).key("calendar-error").role("alert").color(t.danger).padding(13.0).mx(20.0).my(12.0).radius(8.0).border(1.0, t.rule)); }
     if allowed(s) && let Some(r) = &w.report { out = out.child(presentation::timeline(s, r)); }

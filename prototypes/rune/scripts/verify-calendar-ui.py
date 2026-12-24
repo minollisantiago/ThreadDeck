@@ -154,13 +154,13 @@ exit $p.ExitCode"""
                 nodes = capture(mode, events, mode=mode)
                 has(nodes, 'calendar-block-0')
                 assert Handler.refreshes == 1 and Handler.reads == (2 if mode == 'stale' else 3), (mode, Handler.refreshes, Handler.reads)
-                assert any(n.get('key') == 'calendar-status' and n['fill'] == '#8fd9afff' for n in nodes)
+                assert any(n.get('key') == 'calendar-status' and 'Calendar updated' in n['label'] for n in nodes)
                 assert any(n.get('key') == 'calendar-collect' and n.get('focusable') is True for n in nodes)
                 assert any('Newly collected activity' in n.get('label', '') for n in nodes)
             nodes = capture('pending', mode='pending')
             assert Handler.refreshes == 1 and Handler.reads >= 2
             has(nodes, 'calendar-block-0')
-            assert any(n.get('key') == 'calendar-status' and n['fill'] == '#f2be7eff' and 'Collecting' in n['label'] for n in nodes)
+            assert any(n.get('key') == 'calendar-status' and 'Updating calendar' in n['label'] and 'Collecting' in n['label'] for n in nodes)
             assert any(n.get('key') == 'calendar-collect' and n.get('focusable') is False for n in nodes)
             if '--refresh-only' in sys.argv:
                 print('PASS: stale and manual refresh, cached grid, busy and ready indicators, updated events')
