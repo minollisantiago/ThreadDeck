@@ -32,7 +32,7 @@ pub fn press(element:El,callback:impl Fn(&mut State,&mut Tx)+'static)->El{
     })
 }
 pub fn close_button(s:&State,key:&str,label:&str,close:impl Fn(&mut State,&mut Tx)+'static)->El{
-    let t=s.preferences.theme();press(el().key(key).role("button").label(label).focusable(true).size(24.0,24.0).radius(6.0).center().hover_fill(t.row)
+    let t=s.preferences.theme();press(el().key(key).role("button").label(label).help(label).focusable(true).size(24.0,24.0).radius(6.0).center().hover_fill(t.row)
         .focus_ring(2.0,2.0,t.ink).child(glyph("X",18.0,t.muted)),close)
 }
 pub fn hints(s:&State,creating:bool)->El{

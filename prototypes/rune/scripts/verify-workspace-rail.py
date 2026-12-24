@@ -75,15 +75,20 @@ exit $p.ExitCode"""
                 for mode in ['dark', 'light']:
                     tree, nodes = capture('handoff-' + mode, [move(2, 'rail-schedules'), move(3.85, 'thread-options')], light=mode == 'light')
                     tip = tree.get('tooltip', {})
+                    assert tree['pointer']['cursor'] == 'pointer', tree['pointer']
                     assert tip.get('text') == 'Group threads by project', tip
                     anchor = next(n['rect'] for n in nodes if n.get('key') == 'thread-options' and 'rect' in n)
                     x, y, w, h = tip['rect']
                     assert y+h < anchor[1] and 35 <= h <= 39 and abs(x+w/2-anchor[0]-anchor[2]/2) < 1, tip
                 tree, _ = capture('cold-sidebar', [move(3.8, 'thread-options')])
+                assert tree['pointer']['cursor'] == 'pointer', tree['pointer']
                 assert not tree.get('tooltip'), tree.get('tooltip')
+                tree, _ = capture('compact-menu', [move(2, 'workspace-menu')], size='430x900')
+                assert tree['pointer']['cursor'] == 'pointer', tree['pointer']
+                assert tree.get('tooltip', {}).get('text') == 'Open workspace navigation', tree.get('tooltip')
                 tree, _ = capture('unread-help', [move(2, 'mark-all-read-toolbar')], unread=True)
                 assert tree.get('tooltip', {}).get('text') == 'Mark 1 unread response as read', tree.get('tooltip')
-                print('PASS: dark/light rail-to-sidebar handoff, cold delay, and unread action scope.')
+                print('PASS: pointer, dark/light tooltip handoff, cold delay, compact menu, and unread action scope.')
                 return
             for light in (False, True):
                 tree, nodes = capture('light' if light else 'dark', light=light)

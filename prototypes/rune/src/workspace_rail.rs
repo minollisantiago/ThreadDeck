@@ -13,14 +13,14 @@ fn dismiss(s: &mut State, tx: &mut Tx) {
 }
 pub fn close_button(s: &State, key: &str, label: &str, close: fn(&mut State, &mut Tx)) -> El {
     let t = s.preferences.theme();
-    el().key(key).role("button").label(label).focusable(true).cursor(Cursor::Pointer)
+    el().key(key).role("button").label(label).help(label).focusable(true).cursor(Cursor::Pointer)
         .size(44.0, 44.0).min_h(44.0).min_w(44.0).center().radius(8.0).hover_fill(t.row)
         .focus_ring(2.0, 2.0, t.accent).child(shell::icon(s, "X", 20.0, t.ink)).on_press(close)
 }
 pub fn header(s: &State) -> El {
     let t = s.preferences.theme();
     let mut menu = col().size(44.0, 44.0).center().gap(4.0).radius(8.0).hover_fill(t.row)
-        .key("workspace-menu").role("button").label("Open workspace navigation").cursor(Cursor::Pointer)
+        .key("workspace-menu").role("button").label("Open workspace navigation").help("Open workspace navigation").help_side(Side::Bottom).cursor(Cursor::Pointer)
         .focusable(true).focus_ring(2.0, 2.0, t.accent).expanded(modal_open(s)).controls("workspace-drawer")
         .on_press(|s: &mut State, tx: &mut Tx| { s.shell.rail.open = true; tx.focus("workspace-close", true); });
     for _ in 0..3 { menu = menu.child(el().size(18.0, 2.0).fill(t.muted)); }
@@ -52,7 +52,7 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
             _ => symbol(name, ink, animated),
         };
         let navigate = !matches!(key, "theme-toggle" | "settings-trigger" | "profile-trigger");
-        return row().key(key).role("button").label(label).focusable(true).cursor(Cursor::Pointer)
+        return row().key(key).role("button").label(label).help(label).focusable(true).cursor(Cursor::Pointer)
             .w_full().h(48.0).min_h(48.0).px(12.0).gap(12.0).center_y().radius(8.0)
             .fill(fill).hover_fill(hover).focus_ring(2.0, 2.0, t.accent).child(icon)
             .child(text(label).font(TextStyle::new(12.0, 400.0)).color(ink).unselectable())

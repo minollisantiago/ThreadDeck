@@ -83,7 +83,7 @@ pub fn view(s:&State,viewport:(f32,f32))->El {
         .child(row().key("interface-heading").w_full().h(68.0).min_h(68.0).px(18.0).center_y().gap(8.0)
             .child(glyph("Settings",17.0,t.muted))
             .child(text("Interface & notifications").key("interface-title").font(TextStyle::new(13.0,500.0).lh(17.0).tracking(0.2)).color(t.text).grow(1.0).min_w(0.0))
-            .child(el().key("popup-close").role("button").label("Close interface popup").focusable(true).size(32.0,32.0).radius(8.0).center().hover_group().hover_fill(t.hover).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,2.0,t.ink)
+            .child(el().key("popup-close").role("button").label("Close interface popup").help("Close interface popup").focusable(true).size(32.0,32.0).radius(8.0).center().hover_group().hover_fill(t.hover).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,2.0,t.ink)
                 .child(glyph("X",18.0,t.muted).group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).on_press(shell::close)))
         .child(body.min_h(0.0).max_h((max_height-70.0).max(0.0)).scroll(ScrollSpec::default()))
 }

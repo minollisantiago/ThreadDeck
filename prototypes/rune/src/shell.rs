@@ -47,7 +47,7 @@ pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
 fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
-    el().key(key).role("button").label(label).focusable(true).size(36.0, 36.0).center().radius(8.0)
+    el().key(key).role("button").label(label).help(label).focusable(true).size(36.0, 36.0).center().radius(8.0)
         .fill(if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface })
         .hover_fill(t.row).focus_ring(2.0, 2.0, t.ink).child(icon(s, name, 20.0, if selected { t.ink } else { t.muted })).on_press(callback)
 }
