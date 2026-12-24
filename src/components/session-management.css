@@ -37,8 +37,7 @@
 .managed-conversations small { display: block; margin-top: 5px; font-size: 10px; color: var(--subtle); }
 .management-row-actions { margin-left: auto; gap: 6px; }
 .session-management nav { justify-content: space-between; margin-top: 18px; color: var(--muted); font-size: 11px; }
-.cleanup-summary { display: block; margin: 8px 0 12px; color: var(--muted); font-size: 12px; text-align: left; }
-.cleanup-summary:hover, .sidebar-actions button[aria-pressed=true] { color: var(--accent-ink); }
+.sidebar-actions button[aria-pressed=true] { color: var(--accent-ink); }
 @container (max-width: 480px) {
   .management-tools .retention-trigger { flex-wrap: wrap; padding-block: 10px; height: auto; }
   .retention-trigger span { width: 100%; text-align: left; white-space: normal; }

@@ -217,7 +217,6 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       </div>
 
       <ConnectionNotice visible={!verified && !loading} hasSnapshot={Boolean(snapshot?.lastSuccessAt)} />
-      {cleanup.hidden.size > 0 && <button className="cleanup-summary" onClick={() => setManagementOpen(true)}>{cleanup.hidden.size} older {cleanup.hidden.size === 1 ? 'conversation hidden' : 'conversations hidden'} · Manage / Restore</button>}
       <div className="section-caption"><span>{grouping === 'project' ? 'PROJECTS' : 'STATES'} <span className="caption-count">{(grouping === 'project' ? shown.length : groups.length).toString().padStart(2, '0')}</span></span><ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} allProjectsCollapsed={allProjectsCollapsed} toggleProjects={toggleProjects} projectControls={shown.length ? 'thread-projects' : ''} /></div>
       <div className="project-list" id="thread-projects" ref={results}>
         {grouping === 'state' && <StatePanels groups={groups} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} graphical={false} />}
