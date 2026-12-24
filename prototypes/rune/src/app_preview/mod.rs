@@ -11,6 +11,7 @@ pub enum Event { Complete(u64,bool,String,String), Title(u64,String), Blocked(u6
 // Load only this window's artwork. Rune advances APNGs while they are drawn;
 // the still is the same opening frame for the reduced-motion preference.
 struct Hush {
+    brand: rune::Image,
     animated: rune::Image,
     still: rune::Image,
 }
@@ -18,6 +19,7 @@ impl Hush {
     fn load(scene: model::Scene, cache: &rune::ImageCache) -> Self {
         macro_rules! artwork {
             ($name:literal) => { Self {
+                brand: cache.load(include_bytes!("../../../../electron/brand.png") as &[u8]),
                 animated: cache.load(include_bytes!(concat!("../../../../electron/hush/", $name, ".apng")) as &[u8]),
                 still: cache.load(include_bytes!(concat!("../../../../electron/hush/", $name, ".png")) as &[u8]),
             } };

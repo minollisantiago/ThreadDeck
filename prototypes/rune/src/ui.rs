@@ -200,6 +200,8 @@ fn message_row(s: &State, index: usize) -> El {
     let end = crate::transcript::group_end(messages, index);
     let assistant = crate::transcript::role(message) == crate::transcript::Role::Assistant;
     let working = assistant && end + 1 == messages.len() && if s.replay_mode { s.replay.running } else { crate::chat_header::working(s) };
+    let expression = crate::transcript::expression(assistant && end + 1 == messages.len(),
+        !s.replay_mode && s.transcript_stale, working, end > start || message.edited_at.is_some());
     let matched = !s.replay_mode && s.navigation.target.as_deref() == Some(&message.id);
     let mut content = col().grow(1.0).min_w(0.0).gap(0.0).focus_selected(matched);
     if !s.replay_mode && s.unread.target.as_deref() == Some(&message.id) {
@@ -225,7 +227,7 @@ fn message_row(s: &State, index: usize) -> El {
     if matched { content = content.radius(8.0).fill(t.row).border(2.0, t.ink); }
     let small=crate::responsive::small(s);
     row().w_full().gap(if small{12.0}else{16.0}).pb(if index == end { 36.0 } else { 8.0 })
-        .child(if index == start { crate::transcript::avatar(s, message, working) } else { el().w(if small{26.0}else{32.0}).a11y_hidden() })
+        .child(if index == start { crate::transcript::avatar(s, message, expression) } else { el().w(if small{26.0}else{32.0}).a11y_hidden() })
         .child(content)
 }
 

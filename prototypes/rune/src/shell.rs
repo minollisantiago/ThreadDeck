@@ -17,12 +17,14 @@ impl Shell {
     pub fn load_icons(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         let cache = ImageCache::new(waker);
         macro_rules! icon { ($name:literal) => { self.icons.insert($name, cache.load(include_bytes!(concat!("../assets/icons/", $name, ".png")) as &[u8])); }; }
-        icon!("Brand"); icon!("PanelLeft"); icon!("MessagesSquare"); icon!("Search"); icon!("SearchCode");
+        self.icons.insert("Brand", cache.load(include_bytes!("../../../electron/brand.png") as &[u8]));
+        icon!("PanelLeft"); icon!("MessagesSquare"); icon!("Search"); icon!("SearchCode");
         icon!("Sun"); icon!("Moon"); icon!("Settings"); icon!("UserRound"); icon!("RefreshCw");
         icon!("ChevronDown"); icon!("ChevronRight"); icon!("Hash"); icon!("Ellipsis"); icon!("X"); icon!("Keyboard"); icon!("ExternalLink");
         icon!("Link"); icon!("Check");
-        icon!("Hush");
-        icon!("HushBody"); icon!("HushPupils");
+        self.icons.insert("Thinking", cache.load(include_bytes!("../../../src/assets/hush/thinking.png") as &[u8]));
+        self.icons.insert("Reading", cache.load(include_bytes!("../../../src/assets/hush/reading.png") as &[u8]));
+        self.icons.insert("Asleep", cache.load(include_bytes!("../../../src/assets/hush/asleep.png") as &[u8]));
         icon!("Copy");
         icon!("Paperclip"); icon!("ArrowUp"); icon!("ListPlus");
         icon!("Expand"); icon!("Minimize2");
@@ -44,7 +46,13 @@ impl Shell {
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
     let base = el().size(size, size).a11y_hidden();
-    if let Some(image) = s.shell.icons.get(name) { base.pixels(image.pixels()).pixels_tint(tint) } else { base }
+    let name = if name == "Hush" { "Brand" } else { name };
+    let Some(image) = s.shell.icons.get(name) else { return base; };
+    let icon = base.pixels(image.pixels());
+    match name {
+        "Brand" | "Thinking" | "Reading" | "Asleep" => icon,
+        _ => icon.pixels_tint(tint),
+    }
 }
 fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {

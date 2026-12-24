@@ -1,7 +1,7 @@
 //! Electron startup.html/startup.css drafting-frame layout, in native Rune.
 //! Three real supervisor tasks, not a fabricated fourth summary operation.
 use crate::{State, startup::{Phase, Status}};
-use rune::{Align, Beat, Color, El, ElementShader, Icon, ScrollSpec, Sequence, TextStyle, Tx, col, el, row, text};
+use rune::{Align, Beat, Color, El, ElementShader, ScrollSpec, Sequence, TextStyle, Tx, col, el, row, text};
 
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.6) }
 fn copy(value: impl Into<String>, size: f32, color: Color) -> El { text(value).font(font(size)).color(color).w_full().wrap() }
@@ -13,9 +13,8 @@ fn action(s: &State, key: &str, label: &str, callback: impl Fn(&mut State, &mut 
 }
 fn brand(s: &State, reduced: bool) -> El {
     let t = s.preferences.theme();
-    const MARK: Icon = Icon { name: "startup-brand", view: 32.0, body: r#"<g transform="translate(4 4)" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></g>"# };
     let (animate, offset) = s.startup_loom.timing(reduced, s.window_visible, 0.0);
-    let mark = rune::icon(&MARK, 62.0).color(t.accent)
+    let mark = crate::shell::icon(s, "Brand", 62.0, t.accent)
         .shader(ElementShader::new(include_str!("loading/startup-mark.wgsl")).clock(animate)
             .uniform_f32(offset).uniform_f32(if reduced { 1.0 } else { 0.0 }));
     el().key("startup-brand").size(90.0, 90.0).a11y_hidden().fill(t.ground)

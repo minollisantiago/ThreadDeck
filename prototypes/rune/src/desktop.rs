@@ -95,7 +95,7 @@ pub fn install(s: &mut State, handle: WindowHandle, app: AppHandle<State>) {
     let mut desktop = s.desktop.borrow_mut(); desktop.windows.push(Window { handle, app, primary: !s.detached, id: s.desktop_id.clone() });
     if desktop.installed || !cfg!(windows) { return; } desktop.installed = true;
     let sender = desktop.sender.clone(); let wake = s.desktop_waker.clone();
-    match TrayIcon::from_png(include_bytes!("../assets/icons/Brand.png")).and_then(|icon| Tray::new(TraySpec::new("ThreadDeck.Rust", "ThreadDeck Rust", icon), move |event| {
+    match TrayIcon::from_png(include_bytes!("../../../electron/brand.png")).and_then(|icon| Tray::new(TraySpec::new("ThreadDeck.Rust", "ThreadDeck Rust", icon), move |event| {
         let _ = sender.send(Event::Tray(event)); if let Some(wake) = &wake { wake(); }
     })) { Ok(tray) => { desktop.tray = Some(tray); desktop.render_tray(); }, Err(error) => desktop.error = Some(format!("System tray unavailable: {error}")) }
 }
@@ -205,7 +205,7 @@ fn toast(_: &Alert, _: bool, _: mpsc::Sender<Event>, _: Option<rune::Waker>, _: 
 
 pub fn native_smoke_test() -> Result<(), String> {
     let (sender, receiver) = mpsc::channel();
-    let tray = Tray::new(TraySpec::new("ThreadDeck.Rust.Verification", "ThreadDeck Rust offline verification", TrayIcon::from_png(include_bytes!("../assets/icons/Brand.png")).map_err(|e| e.to_string())?), |_| {}).map_err(|e| e.to_string())?;
+    let tray = Tray::new(TraySpec::new("ThreadDeck.Rust.Verification", "ThreadDeck Rust offline verification", TrayIcon::from_png(include_bytes!("../../../electron/brand.png")).map_err(|e| e.to_string())?), |_| {}).map_err(|e| e.to_string())?;
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while tray.host_shown() != Some(true) && std::time::Instant::now() < end { std::thread::sleep(std::time::Duration::from_millis(100)); }
     if tray.host_shown() != Some(true) { return Err("Windows did not register the verification tray icon".into()); }

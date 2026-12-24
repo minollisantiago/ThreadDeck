@@ -49,26 +49,40 @@ const TILT: &[Beat] = &[
     Beat::new(0.0), Beat::new(0.69), Beat::new(1.288).rotate(-0.08726646), Beat::new(2.392).rotate(-0.08726646),
     Beat::new(3.128).rotate(0.06981317), Beat::new(3.864).rotate(0.06981317), Beat::new(4.6),
 ];
-const GLANCE: &[Beat] = &[
-    Beat::new(0.0), Beat::new(0.69), Beat::new(1.288).translate(-0.585, -0.65), Beat::new(2.392).translate(-0.585, -0.65),
-    Beat::new(3.128).translate(0.585, -0.325), Beat::new(3.864).translate(0.585, -0.325), Beat::new(4.6),
+const READ: &[Beat] = &[
+    Beat::new(0.0), Beat::new(0.6).translate(0.0, 1.0).rotate(-0.05236),
+    Beat::new(1.56).translate(0.0, 1.0).rotate(-0.05236), Beat::new(2.4),
 ];
-fn hush(s: &State, id: &str, working: bool) -> El {
-    let t = s.preferences.theme();
-    let mut eyes = shell::icon(s, "HushPupils", 26.0, t.ink).key(format!("hush-eyes-{id}")).absolute(0.0, 0.0);
-    if working { eyes = eyes.sequence(Sequence::new(GLANCE).repeating()); }
-    let mut body = el().key(format!("hush-body-{id}")).size(26.0, 26.0).origin(0.5, 0.8125)
-        .child(shell::icon(s, "HushBody", 26.0, t.ink).absolute(0.0, 0.0)).child(eyes);
-    if working { body = body.sequence(Sequence::new(TILT).repeating()); }
-    body
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Expression { Ready, Thinking, Reading, Asleep }
+
+pub fn expression(latest: bool, stale: bool, working: bool, extended: bool) -> Expression {
+    if !latest { Expression::Ready }
+    else if stale { Expression::Asleep }
+    else if !working { Expression::Ready }
+    else if extended { Expression::Reading }
+    else { Expression::Thinking }
 }
-pub fn avatar(s: &State, message: &Message, working: bool) -> El {
+
+fn hush(s: &State, id: &str, expression: Expression) -> El {
+    let (name, motion) = match expression {
+        Expression::Ready => ("Brand", None),
+        Expression::Thinking => ("Thinking", Some(TILT)),
+        Expression::Reading => ("Reading", Some(READ)),
+        Expression::Asleep => ("Asleep", None),
+    };
+    let body = shell::icon(s, name, 26.0, rune::Color::WHITE)
+        .key(format!("hush-body-{id}")).origin(0.5, 0.8125);
+    if let Some(beats) = motion { body.sequence(Sequence::new(beats).repeating()) } else { body }
+}
+pub fn avatar(s: &State, message: &Message, expression: Expression) -> El {
     let t = s.preferences.theme();
     let assistant = role(message) == Role::Assistant;
     let small=crate::responsive::small(s);let size=if small{26.0}else{32.0};
     let base = el().key(format!("message-avatar-{}", message.id)).size(size,size).radius(size/2.0).clip_rounded(size/2.0).center().a11y_hidden();
     if assistant {
-        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(hush(s, &message.id, working).scale(if small{20.0/26.0}else{1.0}));
+        return base.fill(appearance::mix(t.accent, t.surface, 0.12)).child(hush(s, &message.id, expression).scale(if small{20.0/26.0}else{1.0}));
     }
     if uses_profile(message, s.identity.profile.as_ref().map(|p| p.id.as_str())) {
         if let Some(image) = s.identity.avatar.as_ref().filter(|image| image.size().is_some() && image.error().is_none()) {
@@ -123,10 +137,17 @@ mod tests {
         assert_eq!(timestamp("bad").0, "Unknown time");
         assert!(timestamp("2026-12-10T12:34:56Z").1.contains("2026"));
     }
+    #[test] fn only_the_live_response_changes_expression() {
+        assert_eq!(expression(false, true, true, true), Expression::Ready);
+        assert_eq!(expression(true, true, true, false), Expression::Asleep);
+        assert_eq!(expression(true, false, true, false), Expression::Thinking);
+        assert_eq!(expression(true, false, true, true), Expression::Reading);
+        assert_eq!(expression(true, false, false, true), Expression::Ready);
+    }
     #[test] fn working_hush_uses_source_timing_and_reduced_motion_holds_calm_pose() {
         use rune::{Env, Runtime};
         for reduced in [false, true] {
-            let mut rt = Runtime::new(crate::initial(), |s, _| el().size(100.0, 100.0).center().child(hush(s, "fixture", true)), (100.0, 100.0), Env::new(true, 1.0));
+            let mut rt = Runtime::new(crate::initial(), |s, _| el().size(100.0, 100.0).center().child(hush(s, "fixture", Expression::Thinking)), (100.0, 100.0), Env::new(true, 1.0));
             rt.set_system_reduced_motion(reduced); rt.frame(0.0);
             for _ in 0..90 { rt.frame(1.0 / 60.0); }
             let angle = rt.presented_pose("hush-body-fixture").unwrap().rotation();

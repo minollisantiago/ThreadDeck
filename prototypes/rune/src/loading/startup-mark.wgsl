@@ -1,4 +1,4 @@
-// Electron's 2.5s vertical scan mask over the original 22% brand silhouette.
+// Electron's 2.5s vertical scan over the full-colour mark.
 @fragment
 fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
     let source = rune_sample(in.uv);
@@ -11,5 +11,5 @@ fn fs_main(in: RuneShaderIn) -> @location(0) vec4f {
         mask = select(mix(0.15, 1.0, (y - 0.45) / 0.4), mix(0.0, 0.15, y / 0.45), y < 0.45);
         if (y > 0.85) { mask = 1.0 - (y - 0.85) / 0.15; }
     }
-    return source * (0.22 + mask * 0.78);
+    return source * (0.8 + mask * 0.2);
 }

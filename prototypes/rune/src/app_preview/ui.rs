@@ -2,14 +2,13 @@ use super::*;
 use rune::{Anim,Beat,Color,Cx,El,Icon,Key,KeyEvent,ScrollSpec,Sequence,TextStyle,col,el,row,text,text_input};
 fn font(size:f32,weight:f32)->TextStyle{TextStyle::new(size,weight).lh(size*1.55)}
 fn icon(name:&str,size:f32,color:Color)->El{
-    const BRAND:Icon=Icon{name:"preview-brand",view:24.0,body:r#"<g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5"/></g>"#};
     const SEARCH:Icon=Icon{name:"preview-search",view:24.0,body:r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></g>"#};
     const ARROW:Icon=Icon{name:"preview-signal",view:24.0,body:r#"<path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="m8 4 8 8-8 8"/>"#};
     const ORBIT:Icon=Icon{name:"preview-orbit",view:24.0,body:r#"<path fill="none" stroke="currentColor" stroke-width=".3" d="M12 .5a11.5 11.5 0 0 1 11.5 11.5"/>"#};
     const TOP:Icon=Icon{name:"preview-layer-top",view:40.0,body:r#"<path transform="translate(4 0)" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="m16 8 12 6-12 6-12-6Z"/>"#};
     const MID:Icon=Icon{name:"preview-layer-mid",view:40.0,body:r#"<path transform="translate(4 0)" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="m4 21 12 6 12-6"/>"#};
     const BOTTOM:Icon=Icon{name:"preview-layer-bottom",view:40.0,body:r#"<path transform="translate(4 0)" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" d="m4 28 12 6 12-6"/>"#};
-    rune::icon(match name{"Search"=>&SEARCH,"Arrow"=>&ARROW,"Orbit"=>&ORBIT,"Top"=>&TOP,"Mid"=>&MID,"Bottom"=>&BOTTOM,_=>&BRAND},size).color(color).a11y_hidden()
+    rune::icon(match name{"Search"=>&SEARCH,"Arrow"=>&ARROW,"Orbit"=>&ORBIT,"Top"=>&TOP,"Mid"=>&MID,"Bottom"=>&BOTTOM,_=>unreachable!()},size).color(color).a11y_hidden()
 }
 fn button(s:&State,key:&str,label:&str,disabled:bool,callback:fn(&mut State,&mut Tx))->El{
     let t=s.preferences.theme();let motion=rune::Curve::tween(0.15,rune::Easing::cubic(0.4,0.0,0.2,1.0));
@@ -122,7 +121,7 @@ fn loading(s:&State,reduced:bool)->El{
 pub fn view(s:&State,cx:&mut Cx<State>)->El{
     let t=s.preferences.theme();cx.caption_color(t.muted);let insets=cx.chrome_insets();
     let titlebar=row().key("preview-titlebar").role("region").label("Local app preview window title bar").w_full().h(if cx.is_full_screen(){0.0}else{38.0}).pl(14.0+insets.leading).pr(insets.trailing).gap(8.0).center_y().window_drag()
-        .child(icon("Brand",14.0,t.accent)).child(text("ThreadDeck Rust").font(font(10.0,400.0)).color(t.muted))
+        .child(s.hush.as_ref().map_or_else(el, |h| el().pixels(h.brand.pixels())).size(14.0,14.0).a11y_hidden()).child(text("ThreadDeck Rust").font(font(10.0,400.0)).color(t.muted))
         .child(text("APP PREVIEW").font(font(8.0,400.0).tracking(1.0)).color(t.subtle).pl(4.0));
     let input=text_input(&s.input,font(11.0,400.0)).key("preview-url").label("Local app port or URL").role("combobox").single_line().expanded(s.history_open).controls("preview-history-list")
         .active_descendant(s.selected.filter(|_|s.history_open).map(|index|format!("preview-history-{index}")).unwrap_or_default())
@@ -165,7 +164,13 @@ pub fn view(s:&State,cx:&mut Cx<State>)->El{
         body=body.child(el().absolute(0.0,0.0).w_full().h_full().px(24.0).py(32.0).center().scroll(ScrollSpec::default()).child(empty));
     }
     let root=col().key("local-app-preview").on_key_preview(shortcut).w_full().h_full().fill(t.ground).child(titlebar).child(toolbar).child(body);
-    if cfg!(windows) { crate::window_chrome::with_top_edge(root,cx,t.rule) } else { root }
+    // This companion is a standalone crate, without the main window's chrome module.
+    #[cfg(windows)]
+    if !cx.is_full_screen() && !cx.is_maximized() {
+        let color = cx.system_contrast().map_or(t.rule, |theme| theme.text);
+        return root.child(rune::rule(0.5, color).absolute(0.0, 0.0).w_full().a11y_hidden());
+    }
+    root
 }
 
 #[cfg(test)]mod tests{

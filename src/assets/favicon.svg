@@ -1,3 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#f77c9d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-  <path d="m12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5 M3 16l9 5 9-5" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="sky" x2="0.23" y2="1"><stop offset="0" stop-color="#ff9ecb"/><stop offset="0.5" stop-color="#ff5d76"/><stop offset="1" stop-color="#ff9a54"/></linearGradient>
+    <linearGradient id="face" x2="0.15" y2="1"><stop offset="0" stop-color="#37183d"/><stop offset="0.5" stop-color="#281434"/><stop offset="1" stop-color="#180f2b"/></linearGradient>
+    <linearGradient id="wing" x2="0" y2="1"><stop offset="0" stop-color="#672f4d"/><stop offset="1" stop-color="#341a37"/></linearGradient>
+    <linearGradient id="eyes" x2="0" y2="1"><stop offset="0" stop-color="#fff8d2"/><stop offset="1" stop-color="#ffc879"/></linearGradient>
+    <clipPath id="edge"><circle cx="64" cy="64" r="61"/></clipPath>
+    <g id="eye">
+      <path fill="#ff849f" d="M24 38Q53 36 62 60Q46 43 24 38Z"/>
+      <g class="lid">
+        <circle fill="url(#eyes)" cx="41.5" cy="70" r="19.5"/>
+        <g class="pupil"><circle fill="#251533" cx="44" cy="68" r="10.4"/><circle fill="#fff5dd" cx="47.5" cy="63" r="3.3"/></g>
+      </g>
+    </g>
+  </defs>
+  <circle cx="64" cy="64" r="61" fill="url(#sky)"/>
+  <path class="star" transform="translate(0 5)" fill="#fff6d7" d="M64 7Q66 18 76 19Q66 21 64 31Q62 21 52 19Q62 18 64 7Z"/>
+  <g clip-path="url(#edge)">
+    <g transform="translate(3.84 4.8) scale(.94)">
+      <g class="owl">
+        <path fill="url(#wing)" d="M-5 130Q16 97 16 65L10 30Q32 51 64 45Q96 51 118 30L112 65Q112 97 133 130Z"/>
+        <path fill="url(#face)" d="M10 30C33 49 44 29 64 60C84 29 95 49 118 30C117 46 110 51 106 54C127 85 101 109 64 129C27 109 1 85 22 54Q12 46 10 30Z"/>
+        <use href="#eye" y="5"/><use href="#eye" y="5" transform="translate(128 0) scale(-1 1)"/>
+        <path fill="#ff7957" d="M54 94Q64 87 74 94L64 108Z"/>
+      </g>
+    </g>
+  </g>
 </svg>
