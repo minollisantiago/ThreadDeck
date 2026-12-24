@@ -34,7 +34,6 @@ fn quiet_row(t:Theme,key:String,name:&str,size:Option<u64>,available:bool,previe
     let mut filename=text(name).font(font(11.0,500.0)).color(t.text).grow(1.0).min_w(0.0).truncate().help(name.to_owned()).help_side(Side::Top).help_delay(0.35).focusable(true).focus_ring(2.0,3.0,t.ink);
     if let Some((message,file))=open_file{filename=filename.role("button").label(format!("Preview {name}")).on_press(move|s:&mut State,_:&mut Tx|open(s,&message,&file));}
     row().key(key).role("group").label(name).w_full().min_h(48.0).pl(14.0).pr(10.0).py(7.0).gap(11.0).center_y().radius(9.0).fill(t.surface)
-        .on_hover_change(|s:&mut State,inside,_|s.shell.attachment_hovered=inside).on_focus_within_change(|s:&mut State,inside,_|s.shell.attachment_focused=inside)
         .border(1.0,if available{t.rule}else{appearance::mix(t.warning,t.rule,0.45)}).hover_fill(appearance::mix(t.row,t.surface,0.6)).hover_motion(Anim::INSTANT,Anim::INSTANT)
         .child(icon(file_icon(name,preview),17.0,if available{t.ink}else{t.warning}))
         .child(el().grow(1.0).min_w(0.0).child(filename.max_w(266.0)))
@@ -104,7 +103,6 @@ fn image_card(s:&State,message:&str,file:&Attachment)->El{
     let id=message.to_owned();let attachment=file.clone();picture=picture.on_visible(move|s:&mut State,visible,tx|{if visible{request_thumbnail(s,&id,&attachment);tx.request_poll();}});
     let id=message.to_owned();let attachment=file.clone();
     col().key(format!("attachment-card-{}",file.id)).w_full().max_w(420.0).padding(1.0).radius(15.0).clip_rounded(15.0).fill(t.surface).border(1.0,t.rule)
-        .on_hover_change(|s:&mut State,inside,_|s.shell.attachment_hovered=inside).on_focus_within_change(|s:&mut State,inside,_|s.shell.attachment_focused=inside)
         .child(picture).child(row().w_full().padding(12.0).gap(12.0).center_y()
             .child(text(&file.filename).font(font(11.0,400.0)).color(t.muted).grow(1.0).min_w(0.0).truncate().help(file.filename.clone()))
             .child(el().key(format!("download-{}",file.id)).role("button").label(format!("Download {}",file.filename)).focusable(true).focus_ring(2.0,3.0,t.ink).disabled(s.downloads.busy)
@@ -120,7 +118,6 @@ fn audio_card(s:&State,message:&str,file:&Attachment)->El{
     let key=crate::inline_audio::published_key(message,file);let id=message.to_owned();let attachment=file.clone();
     col().key(format!("attachment-card-{}",file.id)).role("group").label(format!("Audio: {}",file.filename)).w_full().max_w(430.0).gap(4.0)
         .child(crate::inline_audio::player(s,&key,&file.filename,file.duration_secs.filter(|n|n.is_finite()&&*n>0.0).unwrap_or(0.0),&peaks,forward,move|s,_|crate::inline_audio::play_published(s,&id,&attachment)))
-        .on_hover_change(|s:&mut State,inside,_|s.shell.attachment_hovered=inside).on_focus_within_change(|s:&mut State,inside,_|s.shell.attachment_focused=inside)
         .child(row().w_full().child(el().grow(1.0)).child(download_action(s,message,file)))
 }
 pub fn image_dialog(s:&State,viewport:(f32,f32))->El{

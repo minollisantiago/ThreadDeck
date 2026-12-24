@@ -4,7 +4,7 @@ use crate::{State, appearance::{self, Mode}, shell::{self, Popup}};
 use rune::{Anim, Cursor, Cx, Curve, Easing, El, HelpLook, Icon, ScrollSpec, Side, TextStyle, Tx, col, el, row, text};
 
 #[derive(Default)]
-pub struct Rail { hovered: bool, focused: bool, pub open: bool, pub settings_bottom: Option<f32> }
+pub struct Rail { pub open: bool, pub settings_bottom: Option<f32> }
 pub fn modal_open(s: &State)->bool {s.shell.rail.open && crate::responsive::mobile(s)}
 
 fn dismiss(s: &mut State, tx: &mut Tx) {
@@ -72,27 +72,21 @@ fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animate
         })
         .on_press(callback)
 }
-/// Scope the styled help layer to the rail while it owns hover/keyboard focus.
-/// Other surfaces retain Rune's existing system help look.
+/// One provider for the workspace, like Electron. Rail triggers explicitly use
+/// Side::Right; the rest default to Top, regardless of where focus was last.
 pub fn configure_help(s: &State, cx: &mut Cx<State>) {
     let dark = s.preferences.mode == Mode::Dark;
-    let interface=s.shell.popup==Some(Popup::Interface);
-    let chat=s.shell.composer_hovered||s.composer.focused||s.shell.latest_hovered||s.shell.latest_focused||s.shell.attachment_hovered||s.shell.attachment_focused||s.preview.open;
-    let look = if interface || chat || s.shell.rail.hovered || s.shell.rail.focused {
-        let t = s.preferences.theme();
-        HelpLook::system(dark).fill(t.surface).ink(t.text).ring(1.0, t.rule).radius(6.0)
+    let t = s.preferences.theme();
+    let look = HelpLook::system(dark).fill(t.surface).ink(t.text).ring(1.0, t.rule).radius(6.0)
             // Chromium rounds this mono face to a 7px advance at 11px; Rune's
             // unhinted advance is 6.6px. Match the measured glyph positions.
             .padding(13.0, 9.0).font(TextStyle::new(11.0, 400.0).lh(18.7).tracking(0.4)).max_width(Some(360.0))
-            .side(if interface||chat {Side::Top}else{Side::Right}).gap(6.0).arrow(5.0).margin(12.0).delay(0.35).skip_delay(0.3).on_focus(true)
+            .side(Side::Top).gap(6.0).arrow(5.0).margin(12.0).delay(0.35).skip_delay(0.3).on_focus(true)
             .keycaps(t.surface,t.subtle,TextStyle::new(9.0,400.0),false).keycap_shape(16.0,4.0,4.0,4.0,4.0)
             // Measured production tooltips pop after the delay: no opacity,
             // scale or slide animation is authored (getAnimations() is empty).
             .fade(0.0, 0.0, 1.0)
-            .shadows([rune::Shadow {x:0.0,y:8.0,blur:24.0,color:rune::Color::BLACK.alpha(0.2),..Default::default()}])
-    // Keep the provider's warm window when the pointer briefly leaves the rail,
-    // so re-entering within 300ms does not accidentally restart a cold delay.
-    } else { HelpLook::system(dark).skip_delay(0.3) };
+            .shadows([rune::Shadow {x:0.0,y:8.0,blur:24.0,color:rune::Color::BLACK.alpha(0.2),..Default::default()}]);
     cx.help_look(look);
 }
 pub fn view(s: &State, viewport: (f32, f32)) -> El {
@@ -138,8 +132,6 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     } else { rail.w(64.0).px(11.0)
         .pt(if short { 11.0 } else if small { 19.0 } else { 23.0 }).pb(if short { 11.0 } else if small { 15.0 } else { 19.0 }).gap(gap)
         .border(1.0, t.rule).radius(14.0).items_center()
-        .on_hover_change(|s: &mut State, inside, _| s.shell.rail.hovered = inside)
-        .on_focus_within_change(|s: &mut State, inside, _| s.shell.rail.focused = inside)
         .child(el().key("rail-brand").role("img").label("ThreadDeck").help("ThreadDeck").help_side(Side::Right).help_delay(0.35).h(32.0).min_h(32.0).center().child(shell::icon(s, "Brand", 25.0, t.ink)))
         .child(button(s, "sidebar-toggle", "SidebarToggle", "Toggle session sidebar", false, false, crate::responsive::toggle)
             .help(if if crate::responsive::narrow(s){!crate::responsive::is_open(s)}else{s.preferences.sidebar_hidden} { "Open sidebar" } else { "Collapse sidebar" }).expanded(if crate::responsive::narrow(s){crate::responsive::is_open(s)}else{!s.preferences.sidebar_hidden}).controls("thread-sidebar"))
@@ -212,7 +204,6 @@ mod tests {
         let mut rt=runtime(false,true,(1440.0,878.0));rt.pointer_move(1.0,500.0);
         rt.key(rune::KeyEvent::from(rune::Key::Tab));rt.frame(0.0);rt.frame(0.0);
         assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Collapse sidebar"));
-        assert!(rt.state.shell.rail.focused);
     }
     #[test] fn short_windows_keep_fixed_targets_and_scroll_to_bottom_controls() {
         let rt=runtime(false,true,(1440.0,600.0));
@@ -224,11 +215,22 @@ mod tests {
         rt.frame(0.34);assert!(rt.help_tooltip().is_none());rt.frame(0.02);
         assert_eq!(rt.help_tooltip().map(|(text,_)|text),Some("Schedules"));
     }
-    #[test] fn leaving_the_rail_restores_other_surfaces_original_help_style() {
-        let mut rt=runtime(false,true,(1440.0,878.0));hover(&mut rt,"rail-schedules");rt.frame(0.36);
-        rt.pointer_move(200.0,500.0);rt.frame(0.0);rt.frame(0.6);
-        let(text,rect)=rt.help_tooltip().unwrap();assert_eq!(text,"Outside help");assert_eq!(rect[3],24.0);
-        assert!(!rt.state.shell.rail.hovered);
+    #[test] fn crossing_from_rail_to_sidebar_keeps_warm_help_and_changes_anchor_side() {
+        for light in [false, true] {
+            let mut s=crate::initial(); s.demo=true; s.replay_mode=false;
+            s.preferences=appearance::Preferences {mode:if light {Mode::Light}else{Mode::Dark},..Default::default()};
+            let mut rt = rune::Runtime::new(s, crate::ui::view, (1440.0,940.0), rune::Env::new(!light,1.0));
+            rt.frame(0.0);
+            hover(&mut rt,"rail-schedules"); rt.frame(0.36);
+            assert_eq!(rt.help_tooltip().unwrap().0, "Schedules");
+            hover(&mut rt,"thread-options");
+            let (label, rect) = rt.help_tooltip().unwrap();
+            assert_eq!(label,"Group threads by project");
+            let anchor = rt.presented("thread-options").unwrap().0;
+            assert!(rect[1] + rect[3] < anchor[1] && (rect[3]-36.7).abs() < 1.0);
+            rt.key(rune::KeyEvent::from(rune::Key::Escape)); rt.frame(0.0);
+            assert!(rt.help_tooltip().is_none());
+        }
     }
     #[test] fn warm_traversal_survives_a_brief_trip_outside_the_rail() {
         let mut rt=runtime(false,true,(1440.0,878.0));hover(&mut rt,"rail-schedules");rt.frame(0.36);

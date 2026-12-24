@@ -42,8 +42,6 @@ pub fn latest(s:&State)->El {
         .child(el().key("jump-latest").role("button").label("Scroll to latest message").help("Scroll to latest message").help_side(Side::Top).help_delay(0.35)
             .focusable(true).size(36.0,36.0).center().radius(18.0).fill(t.surface).border(1.0,t.rule).shadow(3.0,12.0,rune::Color::BLACK.alpha(2.0/15.0))
             .focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT)
-            .on_hover_change(|s:&mut State,inside,_|s.shell.latest_hovered=inside)
-            .on_focus_change(|s:&mut State,inside,_|s.shell.latest_focused=inside)
             .child(symbol("ArrowDown",16.0,t.ink)).on_press(crate::compose_ui::jump_latest))
 }
 pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
