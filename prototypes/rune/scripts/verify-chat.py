@@ -1125,6 +1125,33 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert not state['submits'] and not state['uploads']
                 print('PASS: review tabs follow session and draft targets; closing review returns to the intact unsent draft.')
                 return
+            if '--vim-wrap' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
+                sample = 'alpha beta gamma ' * 12
+                breaks = []
+                for width in (1440, 600):
+                    opened = [tap(.6, 'thread-0' if width == 1440 else f'review-open-{A}'),
+                              tap(.9, f'composer-{A}'), dict(typing(1, sample), every=.004), tap(2.5, 'toggle-composer')]
+                    def wrapped(keys, expected=sample):
+                        reset()
+                        events = opened + [{'t': 3 + i*.12, 'type': 'key', 'name': key} for i, key in enumerate('0'+keys)]
+                        nodes, folder = capture(f'vim-native-wrap-{width}-{keys or "start"}', events, 4.6,
+                                                extra_args=('--size', f'{width}x900'))
+                        saved = json.loads((folder / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                        assert saved['text'] == expected and not state['submits'] and not state['uploads'], saved
+                        block = next(n['rect'] for n in nodes if n.get('key') == 'vim-cursor-block' and 'rect' in n)
+                        return saved['head'], block[0], block[1]
+                    start, x, y = wrapped('')
+                    second, left, top = wrapped('gj')
+                    assert start == 0 and 0 < second < len(sample) and abs(left-x) < 1 and abs(top-y-26.6) < 1, (start, second, left, top, x, y)
+                    assert wrapped('g$')[0] == second - 1
+                    assert wrapped('gjgk')[0] == 0
+                    assert wrapped('2gj')[0] > second
+                    assert wrapped('dgj', sample[second:])[0] == 0
+                    wrapped('dgju')
+                    breaks.append(second)
+                assert breaks[1] < breaks[0], breaks
+                print('PASS: measured Vim row motions, counts and operator undo at 1440 and 600 pixels:', breaks)
+                if '--vim-wrap' in sys.argv: return
             if '--vim-selection' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
                 sample = 'one two three'
                 opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, sample),

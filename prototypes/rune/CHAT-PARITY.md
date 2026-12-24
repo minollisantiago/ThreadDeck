@@ -299,8 +299,9 @@ can be recalled but must pass the same allowlist again on explicit Enter. Histor
 not persisted and is dropped with the modal editor on navigation/reset/toggle.
 
 This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
-actions and application commands are refused. Native clipboard behavior in every modal shape, measured
-wrapped-screen motions, advanced Ex/incremental search/macro integration and broader IME/human
+actions and application commands are refused. Wrapped-screen motions now follow
+Rune's measured rows (`--vim-wrap`). Native clipboard behavior in every modal shape,
+advanced Ex/incremental search/macro integration and broader IME/human
 acceptance still need completion. The overall Vim backlog stays open. Repeat/count
 and local text expansion have explicit bounds; ordinary editing remains available
 by turning Vim off. There is no external Vim/Neovim executable or webview editor.

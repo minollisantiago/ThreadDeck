@@ -38,6 +38,58 @@ pub fn poll(s:&mut State,now:f64,tx:&mut rune::Tx)->bool {
     previous!=blink.dim
 }
 
+fn editor_fonts() -> TextSystem {
+    TextSystem::with_config(FontConfig::new()
+        .fonts(&[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")])
+        .families("JetBrains Mono","JetBrains Mono"))
+}
+
+/// Resolve screen motions using Rune's shaped rows and pixel coordinates.
+/// The native input and the block cursor share this width and Markdown styling.
+pub fn screen_target(source: &str, width: f32, at: usize, movement: &modalkit::prelude::MoveType, count: usize) -> Option<usize> {
+    use modalkit::prelude::{MoveDir1D, MovePosition, MoveType};
+    if source.is_empty() { return Some(0); }
+    let p = prepared(source, width, true);
+    let system = rune::runtime_slot(editor_fonts, None);
+    let mut system = system.borrow_mut();
+    system.begin_frame();
+    let style = TextStyle::new(14.0,400.0).lh(26.6);
+    let layout = system.layout_rich(source, &p.spans, style, 1.0, Some(width.max(1.0)));
+    // A soft boundary belongs to the following row, as in cell(). Look up
+    // the row directly without copying every line on each movement.
+    let (mut here, mut end) = (0, layout.len());
+    while here + 1 < end {
+        let mid = (here + end) / 2;
+        if layout.get(mid)?.text_range().start <= at { here = mid; } else { end = mid; }
+    }
+    let current = layout.get(here)?.text_range();
+    let row = match movement {
+        MoveType::ScreenLine(MoveDir1D::Previous) => here.saturating_sub(count),
+        MoveType::ScreenLine(_) => here.saturating_add(count).min(layout.len()-1),
+        _ => here,
+    };
+    let line = layout.get(row)?;
+    let range = line.text_range();
+    let start = range.start;
+    let text = source.get(range)?.trim_end_matches(['\r','\n']);
+    if text.is_empty() { return Some(start); }
+    let last = start + text.char_indices().next_back()?.0;
+    let x = match movement {
+        MoveType::ScreenLinePos(MovePosition::Beginning) => return Some(start),
+        MoveType::ScreenLinePos(MovePosition::End) => return Some(last),
+        MoveType::ScreenFirstWord(_) => return Some(start + text.find(|c:char| !c.is_whitespace()).unwrap_or(0)),
+        MoveType::ScreenLinePos(MovePosition::Middle) => width / 2.0,
+        MoveType::ScreenLine(_) if row == here => return Some(at),
+        MoveType::ScreenLine(_) if current.start == at => return Some(start),
+        MoveType::ScreenLine(_) => {
+            let end = at + source.get(at..)?.chars().next()?.len_utf8();
+            rune::text::range_boxes(&layout, at, end, false).first()?.0.x0 as f32
+        }
+        _ => return None,
+    };
+    Some(rune::text::cursor_from_point(&layout, x, line.metrics().baseline).index().clamp(start, last))
+}
+
 fn cell(p:&Prepared,at:usize,style:TextStyle)->Option<(f32,f32,f32,char)> {
     let line=p.lines.get(p.lines.partition_point(|l|l.start<=at).checked_sub(1)?)?;
     let src=p.source[line.start..].split('\n').next()?;
@@ -51,9 +103,7 @@ fn cell(p:&Prepared,at:usize,style:TextStyle)->Option<(f32,f32,f32,char)> {
     }).collect();
     // Shape only the cursor's logical line, with the same font and wrap width
     // as the input. Counting bytes/columns drifts on soft wraps and wide glyphs.
-    let system=rune::runtime_slot(||TextSystem::with_config(FontConfig::new()
-        .fonts(&[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")])
-        .families("JetBrains Mono","JetBrains Mono")),None);
+    let system=rune::runtime_slot(editor_fonts,None);
     let mut system=system.borrow_mut();
     system.begin_frame();
     let layout=system.layout_rich(src,&spans,style,1.0,Some(p.width.max(1.0)));
