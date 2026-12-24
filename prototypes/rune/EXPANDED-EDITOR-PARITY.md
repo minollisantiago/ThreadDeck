@@ -42,18 +42,19 @@ the focused Rune composer at `bfd8045` (preview `ffeb11e` uses the same input
 router). Each case used a fresh synthetic draft. Offsets below are zero-based;
 all examples are ASCII. These observations record gaps, not passing tests.
 
-1. **Selection loss in Normal mode — fix first.** Start with `one two three`
+1. **Selection loss in Normal mode — fixed after audit.** Start with `one two three`
    and select `two` (anchor 4, head 7). CodeMirror enters Visual mode; `x` or
    `d` leaves `one  three`. With the same native selection in Rune, `x` leaves
    `one twothree` (deletes the following space), and `d` collapses the selection
-   and waits for a motion. `yp` also differs. `Editor::import` in `vim_editor.rs`
-   sets only the leader at `edit.focus` outside Insert mode. A fix needs to
-   convert both endpoints of native half-open ranges to inclusive Vim ranges,
-   preserving direction, Unicode boundaries, Escape, undo and registers.
-   The Windows DX12 drag probe also exposed a separate range issue: dragging
-   across columns 4→7 and 7→4 persisted 4→5 and 7→6 respectively. Check the
-   actual selection before testing the operator. These were scripted gestures;
-   confirm with a physical mouse as part of Windows acceptance.
+   and waits for a motion. The original import retained only the moving endpoint.
+   Also, hiding the active-line highlight removed the input's parent during a
+   drag, so Rune dropped pointer capture after the first selected character.
+   The field now keeps its parent, and single native selections show Visual mode
+   immediately. The next modal key imports both endpoints, converting the upper
+   boundary to an inclusive Unicode cursor. Insert/Replace retain native editing.
+   `python3 prototypes/rune/scripts/verify-chat.py --vim-selection` checks both
+   4→7 and 7→4 on Windows DX12, persisted ranges, block position, `x`, `d`, undo,
+   `yp` and Escape. Physical mouse acceptance is separate.
 2. **Wrapped-line navigation.** Repeat `alpha beta gamma ` 18 times, then append
    a newline and `END`. From offset 0, `j` reached the next logical line (307)
    in both editors. CodeMirror's `gj` moved to the next visible row and `g$`
