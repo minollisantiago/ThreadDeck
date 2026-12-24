@@ -232,8 +232,8 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
   disable, cancel, durable-before-POST, lost/rejected/mismatched acknowledgements,
   restart and return navigation. No real plugin settings or operations were changed.
 - Native Calendar now has a real nested Plugins workspace for cached exploration
-  and exact saved report UUID/link loading. Only the published strict `read` and
-  `saved` POSTs are used; neither requests collection. Date/range/IANA-zone and
+  and exact saved report UUID/link loading. The published strict `read` and
+  `saved` POSTs do not themselves request collection. Date/range/IANA-zone and
   reporting-directory controls, previous/next/current Sunday weeks, report-project
   display filters, grouped daily activity, full first-request/outcome/commit details,
   usage/coverage and preserved full JSON evidence are available. Invalid dates,
@@ -250,7 +250,8 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
   No real plugin or report operations were run. The initial full native attempt
   reached 67 passing groups before its 25-minute timeout; the later extended run
   with collection support completed successfully (154 lines, all green).
-- Calendar collection now requires an explicit range/timezone/project review. The
+- Calendar opens and range changes refresh missing or stale reports using the
+  Electron cache lifetimes. Manual Refresh forces a check and collection. The
   private port-scoped `calendar-collections` journal claims a local UUID and exact
   request before the sole strict `refresh` POST. Fresh plugin settings must still
   be enabled/available. The local UUID is never sent to this endpoint. An HTTP
@@ -262,7 +263,7 @@ Evidence: `shared/plugins.ts`, `server/plugins/http.ts`,
   backend collection-request lookup; observing a new report does not retroactively
   acknowledge an unknown request. Explicit read of the retained range is separate
   from collection. Unknown local dismissal requires checked inspection of status
-  and other clients and does not cancel/undo/delete anything. Review/checked
+  and other clients and does not cancel/undo/delete anything. Checked
   confirmation pauses local journal polling so buttons remain stable.
 - Verified: 112 Rust client tests + adapter, Windows cross-build, targeted native
   D3D12 fixtures for exact durable-before-POST collection, request acknowledgement,

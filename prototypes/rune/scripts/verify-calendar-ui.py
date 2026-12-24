@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Calendar UI acceptance. Only first-open fixtures allow a synthetic refresh."""
+"""Calendar UI acceptance against synthetic reports and refresh jobs."""
 from datetime import datetime, timedelta
 import http.server
 import json
@@ -70,7 +70,7 @@ def fixture(req=None):
     return {'report': {'id': REPORT, 'generatedAt': int(time.time()*1000), 'request': req, 'data': data}, 'refreshing': False, 'error': None}
 
 
-class Handler(support['Handler']):
+class Handler(support['SidebarHandler']):
     mode, reads, refreshes = 'normal', 0, 0
 
     def do_GET(self):
@@ -80,12 +80,14 @@ class Handler(support['Handler']):
             super().do_GET()
 
     def do_POST(self):
-        if self.path == '/api/plugins/calendar/refresh' and self.mode in ('first-open', 'lost-ack'):
+        if self.path == '/api/plugins/calendar/refresh' and self.mode in ('first-open', 'lost-ack', 'stale', 'manual', 'pending', 'reopen'):
             value = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
             assert value == request()
             Handler.refreshes += 1
             if self.mode == 'lost-ack':
                 return self.send_json({'error': 'Synthetic lost acknowledgement'}, 503)
+            if self.mode in ('stale', 'manual', 'pending', 'reopen'):
+                return self.send_json(dict(fixture(value), refreshing=True))
             return self.send_json({'report': None, 'refreshing': True, 'error': None})
         if self.path in ('/api/plugins/calendar/read', '/api/plugins/calendar/saved'):
             value = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))))
@@ -94,6 +96,13 @@ class Handler(support['Handler']):
                 self.send_json({'error': 'Synthetic Calendar report unavailable'}, 503)
                 return
             report = fixture(value if self.path.endswith('/read') else request())
+            stale = self.mode == 'stale' or self.mode == 'reopen' and Handler.reads > 1
+            if self.mode == 'pending' or stale and not Handler.refreshes:
+                report['report']['generatedAt'] -= 300_000
+                report['refreshing'] = bool(Handler.refreshes)
+            elif self.mode in ('stale', 'manual', 'reopen') and Handler.refreshes:
+                report['report']['id'] = '22222222-2222-4222-8222-222222222222'
+                report['report']['data']['sessions'][0]['title'] = 'Newly collected activity'
             if self.mode in ('first-open', 'lost-ack') and not Handler.refreshes:
                 report['report'] = None
             if self.mode == 'collecting':
@@ -140,6 +149,22 @@ exit $p.ExitCode"""
             def has(nodes, key):
                 assert any(n.get('key') == key for n in nodes), key
 
+            for mode, events in [('manual', [tap(2.3, 'calendar-collect')]), ('stale', []),
+                                 ('reopen', [tap(2, 'rail-threads'), tap(2.6, 'rail-calendar')])]:
+                nodes = capture(mode, events, mode=mode)
+                has(nodes, 'calendar-block-0')
+                assert Handler.refreshes == 1 and Handler.reads == (2 if mode == 'stale' else 3), (mode, Handler.refreshes, Handler.reads)
+                assert any(n.get('key') == 'calendar-status' and n['fill'] == '#8fd9afff' for n in nodes)
+                assert any(n.get('key') == 'calendar-collect' and n.get('focusable') is True for n in nodes)
+                assert any('Newly collected activity' in n.get('label', '') for n in nodes)
+            nodes = capture('pending', mode='pending')
+            assert Handler.refreshes == 1 and Handler.reads >= 2
+            has(nodes, 'calendar-block-0')
+            assert any(n.get('key') == 'calendar-status' and n['fill'] == '#f2be7eff' and 'Collecting' in n['label'] for n in nodes)
+            assert any(n.get('key') == 'calendar-collect' and n.get('focusable') is False for n in nodes)
+            if '--refresh-only' in sys.argv:
+                print('PASS: stale and manual refresh, cached grid, busy and ready indicators, updated events')
+                return
             open_dates = [tap(2.0,'calendar-settings'), tap(2.4,'calendar-pick-from')]
             nodes = capture('month', open_dates); has(nodes, 'calendar-month')
             start = datetime.fromisoformat(request()['from'])
@@ -188,14 +213,13 @@ exit $p.ExitCode"""
             nodes = capture('previous', [tap(2.3, 'calendar-previous')]); has(nodes, 'calendar-block-0')
             nodes = capture('next', [tap(2.3, 'calendar-next')]); has(nodes, 'calendar-block-0')
             nodes = capture('this-week', [tap(2.3, 'calendar-this-week')]); has(nodes, 'calendar-block-0')
-            nodes = capture('collection-review', [tap(2.3, 'calendar-collect')]); has(nodes, 'calendar-collection-review')
             nodes = capture('read', [tap(2.3, 'calendar-read')]); assert Handler.reads >= 2
             nodes = capture('error', mode='error'); has(nodes, 'calendar-error')
             nodes = capture('cached-error', [tap(2.3, 'calendar-read')], mode='cached-error'); has(nodes, 'calendar-error'); has(nodes, 'calendar-block-0')
             nodes = capture('collecting', mode='collecting'); has(nodes, 'calendar-status')
             nodes = capture('hidden', [tap(2.3, 'sidebar-toggle')]); assert next(n['rect'][2] for n in nodes if n.get('key') == 'sidebar-slot' and 'rect' in n) == 0
             capture('scale-125', scale=1.25)
-            print('PASS: Windows Calendar scenarios; only first-open fixtures generated reports. No settings writes, launches or uploads.', flush=True)
+            print('PASS: Windows Calendar scenarios with isolated synthetic collections.', flush=True)
     finally:
         server.shutdown(); server.server_close()
 

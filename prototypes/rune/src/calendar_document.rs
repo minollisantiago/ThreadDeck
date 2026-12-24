@@ -1,5 +1,4 @@
-//! Calendar workspace chrome and evidence dialogs. Collection stays reviewed;
-//! cached range exploration and saved snapshot reads never dispatch collection.
+//! Calendar workspace chrome and evidence dialogs.
 use super::*;
 use presentation::{font, label, muted};
 use rune::{el, text};
@@ -28,6 +27,10 @@ fn project_menu(s: &mut State, tx: &mut Tx) {
         else if let Some(directory) = picked.and_then(|key| key.strip_prefix("project-")).and_then(|index| index.parse::<usize>().ok()).and_then(|i| directories.get(i)) { s.plugins.calendar_view.filter = Some(directory.clone()); }
     });
 }
+fn collecting(s: &State) -> bool {
+    let w = &s.plugins.calendar_view;
+    w.refreshing || (!w.busy && w.read_mode != ReadMode::Status) || s.plugins.calendar_collection.dispatching
+}
 fn toolbar(s: &State) -> El {
     let t = s.preferences.theme(); let w = &s.plugins.calendar_view;
     let range = w.report.as_ref().map(|r| &r.request).or(w.request.as_ref());
@@ -44,13 +47,24 @@ fn toolbar(s: &State) -> El {
             match Request::week(&zone) { Ok(r) => browse(s, r), Err(e) => s.plugins.calendar_view.error = Some(e) }
         }).h(28.0).px(8.0).radius(6.0).ml(5.0).disabled(w.busy));
     let filter = w.filter.as_ref().and_then(|dir| w.report.as_ref().and_then(|r| r.data.projects.iter().find(|p| &p.directory == dir))).map_or("All report projects", |p| p.name.as_str());
-    let status = if w.busy { "Loading calendar…".into() } else if w.refreshing { "Collecting activity… Read-only status polling; no automatic collection request.".into() } else if let Some(r) = &w.report { format!("{} · Updated {}{}", r.data.timezone, clock(r.generated_at, &r.data.timezone), if w.saved.is_some() { " · Saved snapshot" } else { "" }) } else { "No cached report yet.".into() };
+    let (status, color) = if collecting(s) {
+        ("Collecting activity… You can keep using conversations.".into(), t.warning)
+    } else if w.busy {
+        ("Loading calendar…".into(), t.warning)
+    } else if let Some(error) = &w.error {
+        (error.clone(), t.danger)
+    } else if w.saved.is_none() && crate::calendar_collection::blocked(s) {
+        ("Refresh unavailable. Check collection status.".into(), t.danger)
+    } else if let Some(r) = &w.report {
+        (format!("{} · Updated {}{}", r.data.timezone, clock(r.generated_at, &r.data.timezone), if w.saved.is_some() { " · Saved snapshot" } else { "" }), if w.saved.is_some() { t.muted } else { t.working })
+    } else { ("No cached report yet.".into(), t.muted) };
+    let can_refresh = !collecting(s) && crate::calendar_collection::writable(s);
     let actions = row().gap(3.0).center_y()
         .child(el().key("calendar-read").role("button").label(format!("Read report status · {status}")).help(format!("Read cached status, never collect\n{status}")).focusable(true).size(13.0, 32.0).center().focus_ring(2.0, 1.0, t.ink)
-            .child(el().key("calendar-status").role("status").label(&status).size(5.0, 5.0).radius(3.0).fill(if w.error.is_some() { t.danger } else if w.busy || w.refreshing { t.warning } else if w.report.is_some() { t.working } else { t.muted }))
-            .on_press(|s: &mut State| read(s)).disabled(w.busy || s.plugins.calendar_collection.dispatching || !allowed(s)))
-        .child(tool(s, "calendar-collect", "Refresh calendar · review collection", "RefreshCw", crate::calendar_collection::begin)
-            .disabled(!crate::calendar_collection::writable(s)).opacity(if crate::calendar_collection::writable(s) { 1.0 } else { 0.5 }))
+            .child(el().key("calendar-status").role("status").label(&status).size(5.0, 5.0).radius(3.0).fill(color))
+            .on_press(|s: &mut State| read(s, ReadMode::Status)).disabled(w.busy || collecting(s) || !allowed(s)))
+        .child(tool(s, "calendar-collect", "Refresh calendar", "RefreshCw", |s, _| read(s, ReadMode::Force))
+            .disabled(!can_refresh).opacity(if can_refresh { 1.0 } else { 0.5 }))
         .child(tool(s, "calendar-settings", "Dates and reporting timezone", "SlidersHorizontal", settings_open));
     let filter = row().key("calendar-summary-all").role("button").label(format!("Filter calendar project: {filter}")).help("Display filter only; does not change the collected report").focusable(true).w(171.0).h(28.0).px(8.0).gap(6.0).center_y().radius(6.0).border(1.0, t.rule).focus_ring(2.0, 2.0, t.ink)
         .child(text(filter).font(font(11.0)).color(t.text).grow(1.0).min_w(0.0).truncate()).child(crate::shell::icon(s, "ChevronDown", 12.0, t.muted)).on_press(project_menu);
@@ -72,7 +86,7 @@ fn settings(s: &State) -> El {
             .child(field(s, &w.from, "calendar-from", "From", |s| &mut s.plugins.calendar_view.from).w(0.0).grow(1.0))
             .child(field(s, &w.to, "calendar-to", "To", |s| &mut s.plugins.calendar_view.to).w(0.0).grow(1.0)))
         .child(field(s, &w.zone, "calendar-zone", "Reporting timezone", |s| &mut s.plugins.calendar_view.zone))
-        .child(muted(s, "1–7 inclusive calendar days. Default week: Sunday–Saturday. Showing cached ranges never starts collection.").key("calendar-range-help"));
+        .child(muted(s, "1–7 inclusive calendar days. Default week: Sunday–Saturday. Missing or stale reports refresh automatically.").key("calendar-range-help"));
     if let Some((_, e)) = &w.validation { form = form.child(muted(s, e).key("calendar-settings-error").role("alert").color(t.danger)); }
     form = form.child(row().w_full().justify_end().child(button(s, "calendar-apply", "Show range", None, true, |s, _| apply(s)).disabled(w.busy)))
         .child(muted(s, w.report.as_ref().map_or("No cached report yet.".into(), |r| format!("{} – {} · {}\nCollected {}{}", r.request.from, r.request.to, r.data.timezone, clock(r.generated_at, &r.data.timezone), if w.saved.is_some() { " · Saved snapshot; use This week to return to browsing. Refresh unavailable." } else { "" }))).key("calendar-report").pt(12.0).border_sides([1.0, 0.0, 0.0, 0.0], t.rule))
@@ -113,7 +127,7 @@ pub(super) fn preview_event(s: &mut State, index: usize, inside: bool, keyboard:
     }
 }
 pub(super) fn poll_preview(s:&mut State, now:f64, tx:&mut Tx) -> bool {
-    let blocked = !s.plugins.visible || !allowed(s) || s.shell.popup.is_some() || crate::calendar_collection::reviewing(s);
+    let blocked = !s.plugins.visible || !allowed(s) || s.shell.popup.is_some();
     let w=&mut s.plugins.calendar_view;
     let Some(p)=&mut w.preview else { return false; };
     if blocked || !w.visible || w.settings || w.selected.is_some() || w.repository_selected.is_some() || w.report.is_none() {
@@ -226,18 +240,18 @@ pub(super) fn view(s: &State, reduced: bool) -> El {
     out = out.child(crate::calendar_collection::status(s));
     if let Some(e) = &w.error { out = out.child(muted(s, format!("{e}{}", if w.report.is_some() { " Showing the last collected report." } else { "" })).key("calendar-error").role("alert").color(t.danger).padding(13.0).mx(20.0).my(12.0).radius(8.0).border(1.0, t.rule)); }
     if allowed(s) && let Some(r) = &w.report { out = out.child(presentation::timeline(s, r)); }
-    else if allowed(s) && (w.busy || w.refreshing || w.initial_collection || s.plugins.calendar_collection.dispatching) { out = out.child(loading(s, reduced)); }
+    else if allowed(s) && (w.busy || collecting(s)) { out = out.child(loading(s, reduced)); }
     else {
         out = out.child(col().key("calendar-empty").role("status").w_full().grow(1.0).min_h(0.0).padding(40.0).gap(14.0).center()
             .child(crate::shell::icon(s, "CalendarRange", 32.0, t.ink))
             .child(text(if w.busy { "Loading calendar…" } else if w.refreshing { "Collecting activity…" } else { "No calendar report" }).font(TextStyle::new(18.0, 600.0)).color(t.text))
-            .child(muted(s, if !allowed(s) { "Enable available Calendar in Plugins to explore reports." } else { "Refresh to review collecting activity for this range. Existing WeekTrace commands and scheduled reports remain unchanged." }).max_w(460.0)));
+            .child(muted(s, if !allowed(s) { "Enable available Calendar in Plugins to explore reports." } else { "Refresh to collect activity for this range." }).max_w(460.0)));
     }
     out
 }
 fn loading(s: &State, reduced: bool) -> El {
     let w = &s.plugins.calendar_view; let t = s.preferences.theme();
-    let collecting = w.refreshing || w.initial_collection || s.plugins.calendar_collection.dispatching;
+    let collecting = collecting(s);
     let mut footer = row().w_full().min_h(48.0).px(20.0).gap(10.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
         .child(muted(s, if collecting { "Collecting retained activity" } else { "Loading report" }).grow(1.0));
     if !reduced { footer = footer.child(button(s, "calendar-loom-pause", if w.loom.paused() { "Resume animation" } else { "Pause animation" }, Some(if w.loom.paused() { "Play" } else { "Pause" }), false, |s, tx| s.plugins.calendar_view.loom.toggle(tx.t()))); }
@@ -278,8 +292,8 @@ fn repository_detail(s: &State, r: &Report, project: usize, day: usize) -> El {
 pub(super) fn overlays(s: &State) -> El {
     if !s.plugins.visible || !s.plugins.calendar_view.visible {return el();}
     let w=&s.plugins.calendar_view;
-    let mut out=el().absolute(0.0,0.0).w_full().h_full().child(crate::calendar_collection::review(s));
-    if !w.settings && w.selected.is_none() && w.repository_selected.is_none() && !crate::calendar_collection::reviewing(s)
+    let mut out=el().absolute(0.0,0.0).w_full().h_full();
+    if !w.settings && w.selected.is_none() && w.repository_selected.is_none()
         && let Some(p)=w.preview.as_ref().filter(|p|p.visible) && let Some(r)=&w.report && let Some(card)=event_card(s,r,p.index) {out=out.child(card);}
     if w.settings {out=out.child(settings(s));}
     if let Some((r,b,session))=w.report.as_ref().and_then(|r|w.selected.and_then(|i|r.data.blocks.get(i)).and_then(|b|r.data.sessions.iter().find(|session|session.id==b.session).map(|session|(r,b,session)))) {out=out.child(detail(s,r,b,session));}

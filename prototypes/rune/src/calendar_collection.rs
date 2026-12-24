@@ -1,17 +1,17 @@
-//! First-open cache miss and reviewed manual collection. The backend has no
+//! On-demand and manual calendar collection. The backend has no
 //! collection request UUID/lookup, so an unknown POST stays guarded across restart.
 use crate::{State, calendar::{self, Request}, client, operation_journal::{Journal, Record, request_id}, session_controls::button};
-use rune::{El, Latest, TextStyle, Tx, col};
+use rune::{El, Latest, col};
 use serde_json::{Value, json};
 
 struct Outcome { record: Option<Record>, response: Option<(Request, calendar::Loaded)> }
 pub struct Collection {
     journal: Journal, record: Option<Record>, worker: Latest<Result<Outcome, String>>,
     pub dispatching: bool, loading: bool, ready: bool, next_poll: f64, error: Option<String>,
-    reviewed: Option<Request>, checked: bool, context: bool,
+    checked: bool, context: bool,
 }
 impl Collection {
-    pub fn new(port: u16) -> Self { Self { journal: Journal::new("calendar-collections",port),record:None,worker:Latest::default(),dispatching:false,loading:false,ready:false,next_poll:0.0,error:None,reviewed:None,checked:false,context:false } }
+    pub fn new(port: u16) -> Self { Self { journal: Journal::new("calendar-collections",port),record:None,worker:Latest::default(),dispatching:false,loading:false,ready:false,next_poll:0.0,error:None,checked:false,context:false } }
 }
 fn wall() -> u64 { chrono::Utc::now().timestamp_millis().max(0) as u64 }
 fn retained(r: &Record) -> Result<Request, String> {
@@ -26,28 +26,24 @@ pub fn writable(s: &State) -> bool {
     let c=&s.plugins.calendar_collection; let w=&s.plugins.calendar_view;
     !s.demo && calendar::allowed(s) && c.ready && !c.loading && !c.dispatching && c.record.is_none() && c.error.is_none() && !w.busy && !w.refreshing && w.saved.is_none() && w.request.is_some()
 }
-pub fn begin(s: &mut State, tx: &mut Tx) {
-    if !writable(s) {return;} s.plugins.calendar_collection.reviewed=s.plugins.calendar_view.request.clone(); tx.focus("calendar-collection-cancel",true);
-}
-fn submit(s: &mut State) {
-    if !writable(s) {return;} let c=&mut s.plugins.calendar_collection;
-    let Some(payload)=c.reviewed.clone() else {return;};
-    dispatch(s, payload, false);
+pub fn blocked(s: &State) -> bool {
+    let c = &s.plugins.calendar_collection;
+    c.error.is_some() || c.record.as_ref().is_some_and(|r| !r.receipt.as_ref().is_some_and(|v| v["state"] == "succeeded"))
 }
 // Wait for the cross-window guard to load. Consume this opportunity even if
 // blocked, so dismissing an uncertain operation can never trigger a replay.
-pub(super) fn start_initial(s: &mut State) -> bool {
+pub(super) fn start(s: &mut State, manual: bool) -> bool {
     let c = &s.plugins.calendar_collection;
     if !c.ready || c.loading { return false; }
-    if writable(s) && c.reviewed.is_none() && let Some(payload) = s.plugins.calendar_view.request.clone() {
-        dispatch(s, payload, true);
+    if writable(s) && let Some(payload) = s.plugins.calendar_view.request.clone() {
+        dispatch(s, payload, manual);
     }
     true
 }
-fn dispatch(s: &mut State, payload: Request, initial: bool) {
+fn dispatch(s: &mut State, payload: Request, manual: bool) {
     let c=&mut s.plugins.calendar_collection;
     if let Err(e)=payload.validate() {c.error=Some(e);return;}
-    let request=json!({"requestId":uuid::Uuid::new_v4().to_string(),"operation":"refresh","reviewedAt":wall(),"origin":if initial {"first-open"} else {"manual"},"payload":payload});
+    let request=json!({"requestId":uuid::Uuid::new_v4().to_string(),"operation":"refresh","reviewedAt":wall(),"origin":if manual {"manual"} else {"browse"},"payload":payload});
     let j=c.journal.clone(); c.dispatching=true;
     c.worker.request((s.port,j,request,payload),move |(port,j,request,payload)| {
         let plugins=client::get(port,"/api/plugins").and_then(crate::plugins::decode)?;
@@ -57,7 +53,7 @@ fn dispatch(s: &mut State, payload: Request, initial: bool) {
             Ok(response)=>{j.receipt(id,json!({"id":id,"state":"succeeded","updatedAt":wall(),"meaning":"Refresh request acknowledged, not report completion"}))?;Some(response)},
             Err(e)=>{j.receipt(id,json!({"id":id,"state":"unknown","updatedAt":wall(),"error":format!("{e}. Collection may have started. No automatic refresh/retry; inspect read-only status and other clients before releasing the local guard.")}))?;None}
         };
-        if initial && response.is_some() { j.dismiss(id)?; }
+        if response.is_some() { j.dismiss(id)?; }
         Ok(Outcome {record:load(&j)?, response:response.map(|out| (payload, out))})
     });
 }
@@ -66,7 +62,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
     if let Some(result)=c.worker.take() {
         changed=true;c.dispatching=false;c.loading=false;c.ready=true;c.next_poll=now+2.0;
         match result {
-            Ok(out)=>{c.record=out.record;c.error=None;if c.record.is_some(){c.reviewed=None;}
+            Ok(out)=>{c.record=out.record;c.error=None;
                 if let Some((payload,out))=out.response {
                     if Some(&payload)==s.plugins.calendar_view.request.as_ref() && s.plugins.calendar_view.saved.is_none() {calendar::accept_collection(&mut s.plugins.calendar_view,out,now);}
                 }
@@ -75,7 +71,7 @@ pub fn poll(s: &mut State, now: f64) -> bool {
         }
     }
     let c=&mut s.plugins.calendar_collection;
-    if !c.loading && !c.dispatching && c.reviewed.is_none() && !c.checked && now>=c.next_poll {
+    if !c.loading && !c.dispatching && !c.checked && now>=c.next_poll {
         c.loading=true;let j=c.journal.clone();c.worker.request(j,|j|Ok(Outcome {record:load(&j)?,response:None}));
     }
     changed
@@ -94,7 +90,7 @@ pub fn status(s: &State) -> El {
         if let Some(e)=r.receipt.as_ref().and_then(|v|v["error"].as_str()) {out=out.child(crate::proposals::copy(s,e).role("alert"));}
         if let Ok(payload)=retained(r) {
             out=out.child(crate::proposals::copy(s,format!("Retained range: {} – {} · {} · projects {:?}",payload.from,payload.to,payload.timezone,payload.projects)))
-                .child(button(s,"calendar-collection-read","Read retained range (never collect)",move |s,_|calendar::browse(s,payload.clone())).disabled(s.plugins.calendar_view.busy || c.dispatching));
+                .child(button(s,"calendar-collection-read","Read retained range (never collect)",move |s,_|calendar::inspect_retained(s,payload.clone())).disabled(s.plugins.calendar_view.busy || c.dispatching));
         }
         out=out.child(button(s,"calendar-collection-dismiss",if c.checked {"I inspected status and other clients; release local guard"} else if ack {"Dismiss acknowledged collection request"} else {"Review releasing uncertain collection guard…"},|s,_|dismiss(s)).disabled(c.dispatching || c.loading))
             .child(button(s,"calendar-collection-context-toggle",if c.context {"Hide retained collection context"} else {"Inspect retained collection context"},|s,_|s.plugins.calendar_collection.context=!s.plugins.calendar_collection.context));
@@ -103,17 +99,6 @@ pub fn status(s: &State) -> El {
     }
     out
 }
-pub fn review(s: &State) -> El {
-    let c=&s.plugins.calendar_collection;let Some(r)=&c.reviewed else {return rune::el();};let t=s.preferences.theme();
-    rune::el().key("calendar-collection-review").role("dialog").label("Review Calendar collection").absolute(0.0,0.0).w_full().h_full().center().fill(crate::appearance::hex("#000000").alpha(0.65)).focus_return("calendar-collect").modal_tx(true,|s: &mut State,_|{if !s.plugins.calendar_collection.dispatching{s.plugins.calendar_collection.reviewed=None;}})
-        .child(col().w_full().max_w(620.0).padding(24.0).gap(16.0).fill(t.surface).border(1.0,t.rule).radius(12.0)
-            .child(crate::proposals::copy(s,"Collect Calendar activity?").font(TextStyle::new(18.0,500.0)))
-            .child(crate::proposals::copy(s,format!("{} – {} (inclusive)\nReporting timezone: {}\nProjects: {}",r.from,r.to,r.timezone,if r.projects.is_empty(){"All".into()}else{r.projects.join("\n")})).key("calendar-collection-reviewed-range"))
-            .child(crate::proposals::copy(s,"This reads retained agent activity and Git evidence with WeekTrace and saves a new local report. No agent or model call is requested. Collection uses backend resources and may share an existing same-range job; another range can be rejected. Leaving this view does not cancel collection. A lost acknowledgement will not be automatically retried.").role("alert"))
-            .child(button(s,"calendar-collection-confirm","Confirm collect reviewed range",|s,_|submit(s)).disabled(!writable(s)))
-            .child(button(s,"calendar-collection-cancel","Cancel without collecting",|s,_|s.plugins.calendar_collection.reviewed=None).disabled(c.dispatching)))
-}
-pub(crate) fn reviewing(s:&State)->bool {s.plugins.calendar_collection.reviewed.is_some()}
 
 #[cfg(test)] mod tests {
     use super::*;

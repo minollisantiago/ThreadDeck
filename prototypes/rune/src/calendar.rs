@@ -110,11 +110,27 @@ pub(crate) fn decode(raw: Value, request: &Request, saved: Option<&str>) -> Resu
     if saved.is_some() && status.refreshing { return Err("Saved snapshots cannot be collecting".into()); }
     Ok(Loaded { status, raw })
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadMode { Status, Browse, Force }
+
+impl ReadMode {
+    fn needs_refresh(self, status: &Status, now: chrono::DateTime<Utc>) -> bool {
+        if status.refreshing || self == Self::Status { return false; }
+        if self == Self::Force { return true; }
+        if status.error.is_some() { return false; }
+        let Some(report) = &status.report else { return true; };
+        // Same cache lifetime as Electron's useCalendar, in the reporting timezone.
+        let Ok(zone) = report.request.timezone.parse::<chrono_tz::Tz>() else { return false; };
+        let today = now.with_timezone(&zone).date_naive().to_string();
+        let ttl = if report.request.to >= today { Duration::minutes(2) } else { Duration::days(1) };
+        now.timestamp_millis() - report.generated_at > ttl.num_milliseconds()
+    }
+}
+
 pub struct Workspace {
     picking: Option<dates::Picker>,
     preview: Option<document::Preview>,
-    first_read: bool,
-    pub(crate) initial_collection: bool,
+    read_mode: ReadMode,
     pub(crate) loom: crate::loading_loom::Motion,
     pub visible: bool, pub(crate) request: Option<Request>, pub(crate) report: Option<Report>, raw: Option<Value>, pub(crate) saved: Option<String>,
     from: TextEdit, to: TextEdit, zone: TextEdit, projects: TextEdit, saved_input: TextEdit,
@@ -129,7 +145,7 @@ pub struct Workspace {
     settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { picking: None, preview: None, first_read: false, initial_collection: false, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
+    pub fn new() -> Self { Self { picking: None, preview: None, read_mode: ReadMode::Status, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -139,24 +155,27 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     s.plugins.calendar_view.timeline_restore = true;
     if s.plugins.calendar_view.request.is_none() {
         let zone = s.plugins.calendar().unwrap().timezone.clone();
-        match Request::week(&zone) { Ok(r) => { s.plugins.calendar_view.form(&r); s.plugins.calendar_view.request = Some(r); s.plugins.calendar_view.first_read = true; }, Err(e) => s.plugins.calendar_view.error = Some(e) }
+        match Request::week(&zone) { Ok(r) => { s.plugins.calendar_view.form(&r); s.plugins.calendar_view.request = Some(r); }, Err(e) => s.plugins.calendar_view.error = Some(e) }
     }
-    read(s); tx.focus("calendar-read", true);
+    read(s, ReadMode::Browse); tx.focus("calendar-read", true);
 }
-fn read(s: &mut State) {
+fn read(s: &mut State, mode: ReadMode) {
     if s.demo || !allowed(s) || s.plugins.calendar_collection.dispatching { return; } let w = &mut s.plugins.calendar_view;
     if w.busy { return; } let Some(request) = w.request.clone() else { return; };
-    let saved = w.saved.clone(); w.busy = true; w.error = None; w.initial_collection = false;
+    let saved = w.saved.clone(); w.busy = true; w.error = None;
+    w.read_mode = if saved.is_some() { ReadMode::Status } else { mode };
     w.worker.request((s.port, request, saved), |(port, request, saved)| {
         let (operation, input) = if let Some(id) = &saved { ("saved", json!({"id":id})) } else { ("read", json!(request)) };
         let raw = client::post_timeout(port, &format!("/api/plugins/calendar/{operation}"), &input, std::time::Duration::from_secs(15))?;
         decode(raw, &request, saved.as_deref())
     });
 }
-pub(crate) fn browse(s: &mut State, r: Request) {
+fn browse(s: &mut State, r: Request) { load_range(s, r, ReadMode::Browse); }
+pub(crate) fn inspect_retained(s: &mut State, r: Request) { load_range(s, r, ReadMode::Status); }
+fn load_range(s: &mut State, r: Request, mode: ReadMode) {
     if s.plugins.calendar_view.busy || s.plugins.calendar_collection.dispatching { return; }
     if let Err(e) = r.validate() { s.plugins.calendar_view.error = Some(e); return; }
-    let w = &mut s.plugins.calendar_view; w.form(&r); w.request = Some(r); w.saved = None; w.report = None; w.raw = None; w.selected = None; w.repository_selected = None; w.filter = None; w.refreshing = false; w.evidence = false; w.feedback = None; w.settings = false; read(s);
+    let w = &mut s.plugins.calendar_view; w.form(&r); w.request = Some(r); w.saved = None; w.report = None; w.raw = None; w.selected = None; w.repository_selected = None; w.filter = None; w.refreshing = false; w.evidence = false; w.feedback = None; w.settings = false; read(s, mode);
 }
 fn apply(s: &mut State) {
     let w = &s.plugins.calendar_view;
@@ -173,7 +192,7 @@ fn saved(s: &mut State) {
     let input = s.plugins.calendar_view.saved_input.text.trim();
     let id = url::Url::parse(input).ok().and_then(|url| url.query_pairs().find(|(k,_)| k == "calendar-report").map(|(_,v)| v.into_owned())).unwrap_or_else(|| input.to_owned());
     if uuid::Uuid::parse_str(&id).is_err() { s.plugins.calendar_view.validation = Some((true,"Enter the saved report UUID, or copy it from a calendar-report link. No saved-report listing API is published.".into())); return; }
-    let w = &mut s.plugins.calendar_view; if w.busy { return; } w.saved = Some(id); w.report = None; w.raw = None; w.selected = None; w.filter = None; w.evidence = false; w.settings = false; read(s);
+    let w = &mut s.plugins.calendar_view; if w.busy { return; } w.saved = Some(id); w.report = None; w.raw = None; w.selected = None; w.filter = None; w.evidence = false; w.settings = false; w.refreshing = false; read(s, ReadMode::Status);
 }
 fn confirmed(snapshot: client::Snapshot, session: &Session, now: u64) -> Result<client::Session, String> {
     if snapshot.health.as_deref() != Some("connected") || snapshot.last_success_at.is_none_or(|t| now.saturating_sub(t) >= 75_000) { return Err("Fresh connected inventory is required".into()); }
@@ -199,17 +218,18 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= document::poll_preview(s, now, tx);
     let visible = s.plugins.visible && s.plugins.calendar_view.visible && allowed(s);
     let w = &mut s.plugins.calendar_view;
-    if !visible { w.first_read = false; w.initial_collection = false; }
+    if !visible { w.read_mode = ReadMode::Status; }
     if let Some(result) = w.worker.take() {
         changed = true; w.busy = false; w.next_poll = now + 1.2;
-        // Only the first explicit open of the current week can generate a report.
-        // Status polling, saved links, manual ranges and failures stay read-only.
-        w.initial_collection = std::mem::take(&mut w.first_read) && w.saved.is_none()
-            && result.as_ref().is_ok_and(|v| !v.status.refreshing && v.status.report.is_none() && v.status.error.is_none());
+        if !result.as_ref().is_ok_and(|v| w.read_mode.needs_refresh(&v.status, Utc::now())) {
+            w.read_mode = ReadMode::Status;
+        }
         match result { Ok(out) => accept_collection(w,out,now), Err(e) => { w.error = Some(e); w.refreshing = false; } }
     }
-    if w.initial_collection && crate::calendar_collection::start_initial(s) {
-        s.plugins.calendar_view.initial_collection = false;
+    // Keep the intent only until the cross-window guard finishes loading.
+    let mode = w.read_mode;
+    if !w.busy && mode != ReadMode::Status && crate::calendar_collection::start(s, mode == ReadMode::Force) {
+        s.plugins.calendar_view.read_mode = ReadMode::Status;
         changed = true;
     }
     let w = &mut s.plugins.calendar_view;
@@ -220,7 +240,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         }
     }
     let w = &s.plugins.calendar_view;
-    if s.plugins.visible && w.visible && allowed(s) && !w.busy && w.refreshing && w.saved.is_none() && now >= w.next_poll { read(s); }
+    if visible && !w.busy && w.refreshing && w.saved.is_none() && now >= w.next_poll { read(s, ReadMode::Status); }
     let w = &mut s.plugins.calendar_view;
     if s.plugins.visible && w.visible && w.timeline_restore && w.report.is_some() {
         let xy=w.scrolls.get(&serde_json::to_string(&w.report.as_ref().unwrap().request).unwrap()).map(|v|v.get()).unwrap_or([0.0,364.0]);
@@ -284,6 +304,31 @@ pub fn sidebar(s: &State) -> El {
         "notes":["Coverage incomplete"],"method":"Retained evidence only","summary":{"lines":["Synthetic activity summary"],"followups":[]},
         "repositoryActivity":[{"directory":"/fixture","days":[{"available":false,"commits":0}]}],"inventory":[{"project":"Café","sessions":1}]
     }},"refreshing":false,"error":null}) }
+    #[test] fn browsing_uses_reporting_day_for_cache_expiry_and_never_retries_polls() {
+        let mut status = decode(fixture(), &request(), None).unwrap().status;
+        // Still Dec 6 in New York, already Dec 7 in UTC.
+        let now = "2026-12-07T04:59:59Z".parse::<chrono::DateTime<Utc>>().unwrap();
+        status.report.as_mut().unwrap().generated_at = now.timestamp_millis() - 120_000;
+        assert!(!ReadMode::Browse.needs_refresh(&status, now));
+        assert!(ReadMode::Force.needs_refresh(&status, now));
+        status.report.as_mut().unwrap().generated_at -= 1;
+        assert!(ReadMode::Browse.needs_refresh(&status, now));
+        let midnight = now + Duration::seconds(1);
+        assert!(!ReadMode::Browse.needs_refresh(&status, midnight));
+        status.report.as_mut().unwrap().generated_at = midnight.timestamp_millis() - 86_400_001;
+        assert!(ReadMode::Browse.needs_refresh(&status, midnight));
+        assert!(!ReadMode::Status.needs_refresh(&status, midnight));
+        status.report = None;
+        assert!(ReadMode::Browse.needs_refresh(&status, now));
+        assert!(!ReadMode::Status.needs_refresh(&status, now));
+        status.error = Some("Collection failed".into());
+        assert!(!ReadMode::Browse.needs_refresh(&status, now));
+        assert!(ReadMode::Force.needs_refresh(&status, now));
+        status.error = None;
+        status.refreshing = true;
+        assert!(!ReadMode::Browse.needs_refresh(&status, now));
+        assert!(!ReadMode::Force.needs_refresh(&status, now));
+    }
     #[test] fn request_dates_ranges_and_timezones_are_exact() {
         assert!(request().validate().is_ok());
         for (from,to,zone) in [("2026-02-30","2026-03-01","UTC"),("2026-12-6","2026-12-06","UTC"),("2026-12-06","2026-12-13","UTC"),("2026-12-06","2026-12-05","UTC"),("2026-12-06","2026-12-06","Mars/Unknown")] {

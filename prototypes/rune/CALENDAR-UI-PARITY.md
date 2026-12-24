@@ -43,14 +43,16 @@ Hidden sidebars are not duplicated below the timeline.
 
 ## Retained evidence and safety
 
-- First open checks the current week and starts one guarded collection only
-  on a clean cache miss with no job in progress. Status polling, manual ranges,
-  week navigation and saved snapshots use read/saved operations only.
-- Manual Refresh opens collection review. Lost acknowledgements retain their
-  durable guard. Errors and TTL expiry do not trigger automatic retries.
+- Opening Calendar or changing ranges reads the cache and refreshes missing or
+  stale reports (over two minutes for ranges ending today or later in the
+  reporting timezone, over one day otherwise). There is no periodic collection.
+- Refresh requests collection in one click, even for fresh reports. Cached events
+  stay visible under a yellow status dot while collecting. An existing job is
+  polled every 1.2 seconds while visible. Saved snapshots and status reads never
+  collect. Lost acknowledgements retain their durable guard against resends.
 - Calendar navigation is exposed after a first-party settings GET confirms it
   enabled/available. Listing does not load a plugin runtime or collect a report.
-- Activity, repository and collection dialogs are mounted at the workspace root
+- Activity and repository dialogs are mounted at the workspace root
   so modal focus/backdrop covers both sidebar and document. Escape/close restores
   the original trigger. Modal details do not submit prompts or modify evidence.
 - Open thread retains fresh, unique registered-inventory verification; no
@@ -73,9 +75,9 @@ Hidden sidebars are not duplicated below the timeline.
   light/dark, project filtering/clearing, linked/unlinked details, source details,
   close/focus recovery, unavailable/available repository details, token/coverage
   disclosures, settings/invalid range/saved snapshot, week navigation, status
-  reads with preserved scroll, explicit collection review, errors/cached errors,
-  collecting states, hidden sidebar and 125% scale. Only the first-open fixtures
-  allow synthetic refresh requests, including a lost acknowledgement case.
+  reads with preserved scroll, errors/cached errors, collecting states, hidden
+  sidebar and 125% scale. `--refresh-only` exercises stale and manual refresh,
+  pending and ready colors, and updated events against synthetic jobs.
 - Event cards open on hover or keyboard focus. Date fields support YYYY-MM-DD
   text entry and a native month grid. Arrow keys move the cursor, Enter selects,
   and Escape cancels. Only Show range applies the settings to the report.

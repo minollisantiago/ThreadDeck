@@ -498,7 +498,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             operation = self.path.rsplit('/', 1)[1]
             value = json.loads(body)
             state.setdefault('calendar_calls', []).append((operation, value))
-            assert operation in ('read', 'saved') or operation == 'refresh' and state['mode'].startswith('calendar-collect'), 'Cached exploration must never start collection'
+            assert operation in ('read', 'saved') or operation == 'refresh' and (state['mode'].startswith('calendar-collect') or state['mode'] == 'calendar-empty'), 'Unexpected calendar collection'
             if operation == 'saved':
                 assert value == {'id': UUID}
                 report = calendar_fixture({'from': '2026-12-06', 'to': '2026-12-06', 'timezone': 'America/Bogota', 'projects': []})
@@ -516,7 +516,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 if state['mode'] == 'calendar-collect-bad-ack':
                     report['request']['timezone'] = 'UTC'
-                self.respond({'report': report, 'refreshing': True, 'error': None})
+                self.respond({'report': None if state['mode'] == 'calendar-empty' else report, 'refreshing': True, 'error': None})
                 return
             if state.get('calendar_refreshed'):
                 report['id'] = PROPOSAL
@@ -2021,9 +2021,10 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                     reset(mode)
                     nodes, _ = capture(mode, [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open')], 3.5)
                     assert any(n.get('key') == 'calendar-workspace' for n in nodes), mode
-                    assert state.get('calendar_calls') and all(op == 'read' for op, _ in state['calendar_calls'])
+                    ops = [op for op, _ in state['calendar_calls']]
+                    assert ops == (['read', 'refresh', 'read'] if mode == 'calendar-empty' else ['read']), ops
                     assert not state.get('plugin_posts') and not state['submits']
-                    assert any(n.get('key') == ('calendar-error' if mode in ('calendar-error', 'calendar-invalid') else 'calendar-empty' if mode == 'calendar-empty' else 'calendar-report') for n in nodes), mode
+                    assert any(n.get('key') == ('calendar-error' if mode in ('calendar-error', 'calendar-invalid') else 'calendar-empty' if mode == 'calendar-empty' else 'calendar-status') for n in nodes), mode
                     if mode == 'calendar':
                         for key in ('calendar-sidebar', 'calendar-summary', 'calendar-timeline', 'calendar-repository-table', 'calendar-repository-0-0'):
                             assert any(n.get('key') == key for n in nodes), key
@@ -2065,33 +2066,33 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 reset('calendar')
                 nodes, _ = capture('calendar-return', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-close')], 3)
                 assert any(n.get('key') == 'plugins-workspace' for n in nodes)
-                print('PASS: native Calendar cache/saved POST contracts, exact range/timezone evidence, honest empty/error states, activity details and fresh exact session navigation without collection or prompts.')
+                print('PASS: native Calendar cache/saved POST contracts, cache miss collection, empty/error states, activity details and fresh exact session navigation.')
                 for mode in ('calendar-collect', 'calendar-collect-lost', 'calendar-collect-rejected', 'calendar-collect-bad-ack'):
                     reset(mode)
-                    nodes, saved = capture(mode, [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-collect'), tap(2.5, 'calendar-collection-confirm')], 5.5, state_name=mode)
+                    nodes, saved = capture(mode, [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-collect')], 5.5, state_name=mode)
                     refreshes = [v for op, v in state['calendar_calls'] if op == 'refresh']
                     assert len(refreshes) == 1, (mode, state.get('calendar_calls'))
                     journal = saved / f'ThreadDeckRunePrototype/calendar-collections-{server.server_port}/current.json'
+                    if mode == 'calendar-collect':
+                        assert not journal.exists()
+                        assert any(n.get('key') == 'calendar-collect' and n.get('focusable') is True for n in nodes)
+                        assert state['calendar_calls'][-1][0] == 'read'
+                        continue
                     record = json.loads(journal.read_text())
-                    expected = 'succeeded' if mode == 'calendar-collect' else 'unknown'
-                    assert record['receipt']['state'] == expected, (mode, record)
+                    assert record['receipt']['state'] == 'unknown', (mode, record)
                     assert record['request']['payload'] == refreshes[0] and 'requestId' not in refreshes[0]
                     nodes, _ = capture(f'{mode}-restart', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(2.1, 'calendar-collect')], 3.5, state_name=mode)
                     assert len([op for op, _ in state['calendar_calls'] if op == 'refresh']) == 1
-                    assert json.loads(journal.read_text())['receipt']['state'] == expected
+                    assert json.loads(journal.read_text())['receipt']['state'] == 'unknown'
                     assert any(n.get('key') == 'calendar-collection-status' for n in nodes)
-                    assert not any(n.get('key') == 'calendar-collection-review' for n in nodes)
+                    assert any(n.get('key') == 'calendar-collect' and n.get('focusable') is False for n in nodes)
                     assert not state['submits'] and not state.get('plugin_posts')
                     if mode == 'calendar-collect-lost':
                         nodes, _ = capture(f'{mode}-dismiss', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'),
                             tap(1.9, 'calendar-collection-dismiss'), tap(2.6, 'calendar-collection-dismiss')], 4, state_name=mode)
                         assert not journal.exists() and not any(n.get('key') == 'calendar-collection-status' for n in nodes)
                         assert len([op for op, _ in state['calendar_calls'] if op == 'refresh']) == 1
-                reset('calendar-collect')
-                nodes, _ = capture('calendar-collection-cancel', [tap(.7, 'rail-plugins'), tap(1.3, 'plugin-calendar-open'), tap(1.9, 'calendar-collect'), tap(2.5, 'calendar-collection-cancel')], 4)
-                assert all(op != 'refresh' for op, _ in state['calendar_calls'])
-                assert not any(n.get('key') == 'calendar-collection-review' for n in nodes)
-                print('PASS: reviewed Calendar collection journals the exact strict range before one POST, acknowledges request rather than completion, retains lost/rejected/mismatched results across restart and never automatically recollects.')
+                print('PASS: Calendar journals the range before one POST, polls for completion and retains lost/rejected/mismatched results across restart.')
                 if '--calendar-only' in sys.argv:
                     return
             if '--schedules-only' not in sys.argv and '--proposals-only' not in sys.argv:
