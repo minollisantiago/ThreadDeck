@@ -2,9 +2,10 @@
 import { afterEach, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { calendarDataSchema } from '../../../shared/calendar'
-import { reportData } from '../../../server/plugins/fixtures.test-support'
+import { reportData, request } from '../../../server/plugins/fixtures.test-support'
 import { commitStats, DiffStats, SessionChanges } from './diff-stats'
-import { SummaryEvidence, SummaryUsage, TokenBreakdown } from './summary-sections'
+import { TokenBreakdown } from './summary-sections'
+import { CalendarSummary } from './summary'
 
 afterEach(cleanup)
 it('keeps optional WeekTrace usage, branches and diff statistics while accepting older snapshots', () => {
@@ -38,9 +39,9 @@ it('does not invent missing token breakdown fields in old snapshots', () => {
   expect(document.body.textContent).toContain('Reasoning¹Unavailable')
 })
 it('shows missing token days and unavailable delegated/branch evidence explicitly', () => {
-  render(<><SummaryUsage data={reportData()} /><SummaryEvidence data={reportData()} /></>)
-  expect(screen.getByRole('heading', { name: 'Tokens by day' })).toBeTruthy()
-  expect(screen.getByRole('heading', { name: 'Delegated calls' })).toBeTruthy()
+  render(<CalendarSummary report={{ id: 'test', request, generatedAt: Date.now(), data: reportData() }} project="" selectProject={() => {}} />)
+  expect(screen.getByLabelText('Tokens by day')).toBeTruthy()
+  expect(screen.getByText('Subagent data unavailable.')).toBeTruthy()
   expect(screen.getByText('Historical branch evidence unavailable.')).toBeTruthy()
   expect(document.querySelectorAll('.calendar-token-bars .calendar-bar')).toHaveLength(7)
   expect(document.querySelector('.calendar-token-bars')?.textContent).toContain('—')

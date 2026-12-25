@@ -35,6 +35,16 @@ it('loads an installed engine in a real child process without writing its artifa
   const result = await collectCalendar(directory)(request, new AbortController().signal)
   expect(result).toEqual(reportData())
 })
+it('counts distinct subagent sources within the report separately from delegated calls', async () => {
+  const data = reportData(), usage = { total: 30, recorded: 3, missing: 0, delegated: 3 }
+  const evidence = { start: 10, end: 20, usage: [
+    ['ses_calendar', 10], ['a', 10], ['a', 11], ['b', 19], ['c', 20], ['d', 9],
+  ].map(([source, time]) => ({ session: 'ses_calendar', source, time })).concat([{ session: 'other', source: 'e', time: 12 }]) }
+  const directory = await engine(`export async function collect(){return ${JSON.stringify(evidence)}}
+    export function buildReport(){return {data:${JSON.stringify({ ...data, usage, projects: [{ ...data.projects[0], usage }] })}}}`)
+  const result = await collectCalendar(directory)(request, new AbortController().signal)
+  expect(result).toMatchObject({ usage: { subagentRuns: 2, delegated: 3 }, projects: [{ usage: { subagentRuns: 2 } }] })
+})
 it('accepts an older running backend without parent-owned scratch storage', async () => {
   const directory = await engine(), marker = path.join(directory, 'legacy-scratch.txt')
   await writeFile(path.join(directory, 'dist/index.js'), `

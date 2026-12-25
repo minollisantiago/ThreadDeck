@@ -28,7 +28,7 @@ export const calendarRequestSchema = z.object({
 }, 'Choose 1–7 inclusive calendar days')
 export type CalendarRequest = z.infer<typeof calendarRequestSchema>
 const count = z.number().finite().nonnegative()
-const usage = z.object({ total: z.number(), recorded: z.number(), missing: z.number(), input: count.optional(), output: count.optional(), reasoning: count.optional(), cache: z.object({ read: count, write: count }).optional(), delegated: count.optional() }).passthrough()
+const usage = z.object({ total: z.number(), recorded: z.number(), missing: z.number(), input: count.optional(), output: count.optional(), reasoning: count.optional(), cache: z.object({ read: count, write: count }).optional(), delegated: count.optional(), subagentRuns: count.optional() }).passthrough()
 const diff = { added: count, deleted: count, binary: count }
 const commit = z.object({ hash: z.string(), subject: z.string(), files: z.array(z.string()), stats: z.object(diff).optional() }).passthrough()
 export const calendarDataSchema = z.object({
