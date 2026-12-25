@@ -65,9 +65,14 @@ all examples are ASCII. These observations record gaps, not passing tests.
    lines. Native tests cover resize, Unicode, blank rows, Visual and operator
    ranges. `python3 prototypes/rune/scripts/verify-chat.py --vim-wrap` checks
    cursor geometry, persisted offsets, counts, deletion and undo at two widths.
-3. **Paired insertion.** On an empty draft, typing `(` in plain mode or `i(`
-   from Vim Normal produced `()` with the caret inside in CodeMirror, but only
-   `(` in Rune. Check overtyping, paired backspace, undo and IME before adding it.
+3. **Paired insertion — fixed after audit.** Typing `(` in plain mode or `i(`
+   from Vim Normal now produces `()` with the caret inside. Single-caret plain
+   and Vim Insert editing pair parentheses, brackets, braces and single/double
+   quotes, wrap selections and skip generated closers. Backspace removes empty
+   pairs. Compact, multi-caret and Replace editing retain native behavior.
+   `python3 prototypes/rune/scripts/verify-chat.py --editor-pairs` verifies both
+   editors on Windows; native checks also cover reverse Unicode selections,
+   literal clipboard and IME input, and undo.
 4. **Macro playback.** On two lines `ab` and `cd`, `qaxqj@a` produced `b` and
    `d` in CodeMirror. Rune reported unavailable commands; the direct `x` changed
    the first line to `b`, but the second stayed `cd`. Any future replay must be

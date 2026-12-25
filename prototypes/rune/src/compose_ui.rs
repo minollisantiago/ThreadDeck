@@ -21,6 +21,7 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if s.draft_key().is_none() || s.demo || s.replay_mode { return; }
     s.composer.editor_prefix = None;
     s.composer.editor_layout.completion=None;
+    s.composer.editor_layout.pairs.clear();
     s.composer.expanded = !s.composer.expanded;
     if !s.composer.expanded && let Some(key)=s.draft_key().cloned() && let Some(draft)=s.composer.drafts.get_mut(&key) {
         draft.text.clear_replacements();
@@ -121,7 +122,7 @@ fn toggle_vim(s: &mut State, tx: &mut Tx) {
     let previous = s.preferences.vim;
     s.preferences.vim = Some(!s.preferences.vim_enabled());
     match appearance::save(&s.preferences) {
-        Ok(()) => { s.composer.vim_editor = None; },
+        Ok(()) => { s.composer.vim_editor = None; s.composer.editor_layout.pairs.clear(); },
         Err(error) => { s.preferences.vim = previous; s.composer.error = Some(format!("Vim preference was not saved: {error}")); },
     }
     if let Some(thread) = s.draft_key() { tx.focus(format!("composer-{thread}"), true); }
@@ -205,6 +206,13 @@ pub fn view(s: &State) -> El {
                 let insert = s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.mode() == modalkit::env::vim::VimMode::Insert);
                 if (!vim || insert && event.key != rune::Key::Escape) && crate::command_picker::inline_key(s, event, tx) { return true; }
                  if completion::key(s,event,tx){return true;}
+                 if s.composer.expanded && let Some(key) = s.draft_key().cloned()
+                     && let Some(draft) = s.composer.drafts.get_mut(&key) {
+                     let pairs = &mut s.composer.editor_layout.pairs;
+                     if !vim || s.composer.vim_editor.as_ref().is_some_and(|(k,e)| k == &key && e.label() == "INSERT") {
+                         if pairs.key(&key, &mut draft.text, event) { return true; }
+                     } else { pairs.clear(); }
+                 }
                  let handled = vim_key(s, event);
                  if s.composer.vim_editor.as_ref().is_some_and(|(_, editor)| editor.command.is_some()) { tx.focus("vim-command-line", true); }
                  handled
@@ -367,6 +375,78 @@ pub fn outgoing(s: &State) -> El {
     fn press(rt: &mut Runtime<State>, key: rune::Key, ctrl: bool) {
         rt.key(rune::KeyEvent { key, mods: rune::Mods { cmd: ctrl, ctrl, ..Default::default() } });
         rt.frame(0.0);
+    }
+    #[test] fn expanded_pairs_nest_skip_backspace_and_undo_in_both_editors() {
+        for vim in [false,true] {
+            let mut rt = input_runtime(true,false);
+            rt.update(|s,_| {
+                s.preferences.vim = Some(vim);
+                s.composer.drafts.get_mut(THREAD).unwrap().text.replace_text("");
+            });
+            let type_keys = |rt: &mut Runtime<State>, keys: &str| {
+                for c in keys.chars() { press(rt, rune::Key::Text(c.to_string()), false); }
+            };
+            if vim { type_keys(&mut rt,"i"); }
+            type_keys(&mut rt,"([{");
+            let edit = &rt.state.composer.drafts[THREAD].text;
+            assert_eq!((&*edit.text, edit.focus), ("([{}])", 3));
+            press(&mut rt, rune::Key::Backspace, false);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, "([])");
+            type_keys(&mut rt,"\"尾\"])");
+            let edit = &rt.state.composer.drafts[THREAD].text;
+            assert_eq!((&*edit.text, edit.focus), ("([\"尾\"])", 9));
+            if vim {
+                press(&mut rt, rune::Key::Escape, false);
+                type_keys(&mut rt,"u");
+                assert_eq!(rt.state.composer.drafts[THREAD].text.text, "");
+            }
+            assert!(rt.state.composer.outgoing.is_empty());
+        }
+    }
+    #[test] fn expanded_pairs_wrap_reverse_unicode_selection_and_undo() {
+        for vim in [false,true] {
+            let mut rt = input_runtime(true,vim);
+            press(&mut rt, rune::Key::Text("[".into()), false);
+            let edit = &rt.state.composer.drafts[THREAD].text;
+            assert_eq!((&*edit.text, edit.anchor, edit.focus), ("one [café] tail",10,5));
+            press(&mut rt, rune::Key::Command('z'), true);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, "one café tail");
+        }
+    }
+    #[test] fn expanded_pairs_respect_literal_input_ime_clipboard_and_mode() {
+        for (expanded, vim, initial, at, key, expected) in [
+            (false, false, "", 0, "(", "("),
+            (true, false, "word", 0, "(", "(word"),
+            (true, false, "don", 3, "'", "don'"),
+            (true, false, "尾", 0, "\"", "\"尾"),
+            (true, false, "", 0, "'", "''"),
+            (true, false, ";", 0, "[", "[];"),
+            (true, false, ")", 0, ")", "))"),
+            (true, false, "", 0, "`", "`"),
+            (true, false, "", 0, "<", "<"),
+            (true, true, "one", 0, "(", "one"),
+        ] {
+            let mut rt = input_runtime(expanded,false);
+            rt.update(|s,_| {
+                s.preferences.vim = Some(vim);
+                let edit = &mut s.composer.drafts.get_mut(THREAD).unwrap().text;
+                edit.replace_text(initial);
+                edit.set_caret(at);
+            });
+            press(&mut rt, rune::Key::Text(key.into()), false);
+            assert_eq!(rt.state.composer.drafts[THREAD].text.text, expected);
+        }
+        let mut rt = input_runtime(true,false);
+        let board = rune::clipboard::memory();
+        rt.use_clipboard(&board);
+        board.set_text("(");
+        rt.update(|_, tx| tx.request_paste());
+        rt.frame(0.0);
+        rt.ime(rune::Ime::Preedit("[".into(), Some((0,1)), vec![]));
+        rt.frame(0.0);
+        rt.ime(rune::Ime::Commit("[".into()));
+        rt.frame(0.0);
+        assert_eq!(rt.state.composer.drafts[THREAD].text.text, "one ([ tail");
     }
     #[test] fn wrapped_screen_keys_follow_the_drawn_rows_and_keep_logical_j() {
         let mut rt = input_runtime(true, false);

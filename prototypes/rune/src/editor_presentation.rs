@@ -7,7 +7,8 @@ use std::{borrow::Cow,rc::Rc};
 #[path="editor_cursor.rs"] mod cursor;
 pub use cursor::{poll,screen_target};
 
-pub struct Layout{pub wrap_width:f32,pub height:f32,pub completion:Option<(String,usize)>,blink:cursor::Blink}
+#[path="editor_pairs.rs"] mod pairs;
+pub struct Layout{pub wrap_width:f32,pub height:f32,pub completion:Option<(String,usize)>,pub pairs:pairs::Pairs,blink:cursor::Blink}
 
 // CodeMirror checks the character before an empty caret first. Scan only
 // nearby source, never the rendered gutter or an IME's temporary display.
@@ -53,7 +54,7 @@ pub fn bracket_highlights(edit: &TextEdit) -> Vec<TextHighlight> {
     }
     marks
 }
-impl Default for Layout{fn default()->Self{Self{wrap_width:600.0,height:300.0,completion:None,blink:Default::default()}}}
+impl Default for Layout{fn default()->Self{Self{wrap_width:600.0,height:300.0,completion:None,pairs:Default::default(),blink:Default::default()}}}
 struct SourceLine{start:usize,y:f32,height:f32}
 struct Prepared{source:String,width:f32,decorated:bool,lines:Vec<SourceLine>,numbers:String,spans:Vec<Span>,strikes:Vec<(usize,usize,Option<rune::Color>)>}
 fn decorations(source:&str)->(Vec<Span>,Vec<(usize,usize,Option<rune::Color>)>){

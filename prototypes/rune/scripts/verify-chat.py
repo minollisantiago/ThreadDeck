@@ -1125,6 +1125,31 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert not state['submits'] and not state['uploads']
                 print('PASS: review tabs follow session and draft targets; closing review returns to the intact unsent draft.')
                 return
+            if '--editor-pairs' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
+                opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, 'test'), tap(1.7, 'toggle-composer')]
+                for vim in (False, True):
+                    base = opened + ([{'t': 2.2, 'type': 'key', 'name': 'A'}] if vim else [tap(2.2, 'toggle-vim')])
+                    for case, keys, expected, head in [
+                        ('open', ['('], 'test()', 5),
+                        ('nest', list('(["x"])'), 'test(["x"])', 11),
+                        ('erase', ['{', 'Backspace'], 'test', 4),
+                        ('selection', ['select', '['], '[test]', 5),
+                        ('undo', ['select', '[', 'undo'], 'test', None),
+                        ('apostrophe', ["'", 's'], "test's", 6),
+                    ]:
+                        reset()
+                        events = list(base)
+                        for i, key in enumerate(keys):
+                            shortcut = {'select': 'a', 'undo': 'z'}.get(key)
+                            events.append({'t': 2.6 + .13*i, 'type': 'key', 'name': shortcut or key,
+                                           'cmd': bool(shortcut), 'ctrl': bool(shortcut)})
+                        nodes, folder = capture(f'vim-native-pair-{vim}-{case}', events, 4.4)
+                        saved = json.loads((folder / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                        assert saved['text'] == expected and (head is None or saved['head'] == head), (vim, case, saved)
+                        if case == 'selection': assert saved['anchor'] == 1, saved
+                        assert not state['submits'] and not state['uploads']
+                print('PASS: plain and Vim Insert pairing, nested overtype, Backspace, selection, undo and apostrophes.')
+                if '--editor-pairs' in sys.argv: return
             if '--vim-wrap' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
                 sample = 'alpha beta gamma ' * 12
                 breaks = []
