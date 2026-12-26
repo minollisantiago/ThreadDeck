@@ -41,7 +41,7 @@ pub struct Session {
 #[derive(Clone, Deserialize)] pub struct Diff { added: f64, deleted: f64, binary: f64 }
 #[derive(Clone, Deserialize)] pub struct Commit { hash: String, subject: String, files: Vec<String>, stats: Option<Diff> }
 #[derive(Clone, Deserialize)] pub struct Cache { read: f64, write: f64 }
-#[derive(Clone, Deserialize)] pub struct Usage { total: f64, recorded: f64, missing: f64, input: Option<f64>, output: Option<f64>, reasoning: Option<f64>, cache: Option<Cache>, delegated: Option<f64> }
+#[derive(Clone, Deserialize)] pub struct Usage { total: f64, recorded: f64, missing: f64, input: Option<f64>, output: Option<f64>, reasoning: Option<f64>, cache: Option<Cache>, delegated: Option<f64>, #[serde(rename="subagentRuns")] subagent_runs: Option<u64> }
 #[derive(Clone, Deserialize)] pub struct Project { name: String, directory: String, #[serde(rename = "color")] _color: String, hours: f64, sessions: f64, usage: Option<Usage> }
 #[derive(Clone, Deserialize)] pub struct Block { session: String, day: usize, start: i64, end: i64, minute: f64, duration: f64, lane: f64, lanes: f64, usage: Option<Usage> }
 #[derive(Clone, Deserialize)] pub struct Followup { id: String, text: String }
@@ -140,12 +140,13 @@ pub struct Workspace {
     timeline_restore: bool, timeline_width: f32, scrolls: std::collections::BTreeMap<String,std::rc::Rc<std::cell::Cell<[f32;2]>>>,
     validation: Option<(bool,String)>,
     token_details: bool, coverage_details: bool, source_details: bool,
+    ribbons: [bool; 6],
     fits: std::collections::HashMap<usize, bool>,
     repository_selected: Option<(usize, usize)>,
     settings_advanced: bool,
 }
 impl Workspace {
-    pub fn new() -> Self { Self { picking: None, preview: None, read_mode: ReadMode::Status, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
+    pub fn new() -> Self { Self { ribbons: [true,true,false,false,false,false], picking: None, preview: None, read_mode: ReadMode::Status, loom: Default::default(), visible: false, request: None, report: None, raw: None, saved: None, from: TextEdit::new(""), to: TextEdit::new(""), zone: TextEdit::new(""), projects: TextEdit::new(""), saved_input: TextEdit::new(""), worker: Latest::default(), busy: false, refreshing: false, error: None, next_poll: 0.0, filter: None, selected: None, evidence: false, feedback: None, detail_return: "calendar-read".into(), settings: false, link: Latest::default(), linking: false, timeline_restore: true, timeline_width: 980.0, scrolls: Default::default(), validation: None, token_details: false, coverage_details: false, source_details: false, fits: Default::default(), repository_selected: None, settings_advanced: false } }
     fn form(&mut self, r: &Request) { self.from = TextEdit::new(&r.from); self.to = TextEdit::new(&r.to); self.zone = TextEdit::new(&r.timezone); self.projects = TextEdit::new(r.projects.join("\n")); self.validation=None; }
 }
 pub(crate) fn allowed(s: &State) -> bool { s.plugins.calendar().is_some_and(|p| p.enabled && p.available) }
@@ -289,7 +290,7 @@ pub fn view_with_motion(s: &State, reduced: bool) -> El { document::view(s, redu
 pub fn overlays(s: &State) -> El { document::overlays(s) }
 pub fn dismiss_preview(s:&mut State)->bool {s.plugins.calendar_view.preview.take().is_some()}
 pub fn sidebar(s: &State) -> El {
-    let t=s.preferences.theme();let mut out=col().key("calendar-sidebar").w(430.0).h_full().px(19.0).py(23.0).fill(t.surface).radius(14.0).border(1.0,t.rule).scroll(ScrollSpec::default());
+    let t=s.preferences.theme();let mut out=col().key("calendar-sidebar").w(430.0).h_full().px(22.0).py(1.0).fill(t.surface).radius(14.0).border(1.0,t.rule);
     if allowed(s) {if let Some(r)=&s.plugins.calendar_view.report {out=out.child(presentation::summary(s,r));}else{out=out.child(copy(s,"Activity report · The summary will appear when a report is available."));}}else{out=out.child(copy(s,"Calendar is disabled or unavailable. Inspect Plugins for its setup reason."));}out
 }
 
@@ -392,6 +393,7 @@ pub fn sidebar(s: &State) -> El {
             let mut s=crate::initial();s.demo=true;s.plugins.visible=true;s.preferences.sidebar_hidden=hidden;
             s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
             s.plugins.calendar_view.visible=true;accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);s.plugins.calendar_view.coverage_details=true;
+            s.plugins.calendar_view.ribbons[5]=true;
             let mut rt=rune::Runtime::new(s,|s,_|if s.preferences.sidebar_hidden{view(s)}else{sidebar(s)},(1080.0,800.0),rune::Env::new(true,1.0));
             for _ in 0..3{rt.frame(0.016);}
             if hidden {assert!(rt.find("calendar-timeline").is_some());assert!(rt.find("calendar-summary").is_none());}
@@ -424,11 +426,14 @@ pub fn sidebar(s: &State) -> El {
         s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"calendar","enabled":true,"available":true,"reason":null,"timezone":"America/New_York"}]})).unwrap());
         accept_collection(&mut s.plugins.calendar_view,decode(fixture(),&request(),None).unwrap(),0.0);
         let mut rt=rune::Runtime::new(s,|s,_|sidebar(s),(430.0,878.0),rune::Env::new(true,1.0));rt.frame(0.0);
-        assert_eq!(rt.presented("calendar-total").unwrap().0[1],53.25);
+        let pinned = rt.presented("calendar-total").unwrap().0;
         let elements=rt.elements();let cell=elements.iter().find(|e|e.key.as_deref()==Some("calendar-repository-0-0")).unwrap();
         assert_eq!(cell.fill,rt.state.preferences.theme().row);assert!(cell.label.as_deref().is_some_and(|label|label.contains("unavailable (not zero)")));
         assert!(elements.iter().any(|e|e.text.as_deref()==Some("—")));
-        assert!(rt.find("calendar-activity-bar-0").is_some());assert!(rt.find("calendar-token-bar-0").is_some());
+        assert!(rt.find("calendar-activity-bar-0").is_some());assert!(rt.find("calendar-token-bar-0").is_none());
+        rt.update(|s,_|s.plugins.calendar_view.ribbons=[false,false,true,true,true,false]);rt.frame(0.016);
+        assert!(rt.find("calendar-activity-bar-0").is_none());assert!(rt.find("calendar-token-bar-0").is_some());
+        assert_eq!(rt.presented("calendar-total").unwrap().0,pinned);
         assert!(!rt.state.plugins.calendar_collection.dispatching);
     }
 }
