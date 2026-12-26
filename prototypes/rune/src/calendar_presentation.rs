@@ -115,7 +115,7 @@ fn section() -> El { col().w_full().mt(20.0).pt(19.0) }
 fn ruled(s: &State) -> El { section().border_sides([1.0, 0.0, 0.0, 0.0], s.preferences.theme().rule) }
 fn bars(s: &State, r: &Report, token: bool) -> El {
     let d = &r.data; let t = s.preferences.theme(); let max = if token { d.daily_usage.as_ref().map_or(1.0, |rows| rows.iter().filter(|u| u.recorded > 0.0).map(|u| u.total).fold(1.0, f64::max)) } else { d.daily.iter().copied().fold(1.0, f64::max) };
-    let mut bars = row().w_full().h(88.0).mb(14.0).items_end();
+    let mut bars = row().w_full().h(88.0).items_end();
     let today = Utc::now().with_timezone(&d.timezone.parse::<chrono_tz::Tz>().unwrap()).format("%Y-%m-%d").to_string();
     let color = if token { crate::appearance::hex("#b1a7f2") } else { t.accent };
     for (i, stamp) in d.dates.iter().enumerate() {
@@ -146,6 +146,10 @@ fn token_total(usage: Option<&Usage>) -> String {
 fn breakdown(s: &State, r: &Report, token: bool) -> El {
     let w = &s.plugins.calendar_view; let t = s.preferences.theme();
     let mut projects = col().w_full().child(bars(s,r,token));
+    if !r.data.projects.is_empty() {
+        projects = projects.child(text("By project").role("heading")
+            .font(TextStyle::new(11.0, 600.0).lh(17.0)).color(t.muted).mt(24.0).mb(8.0));
+    }
     let mut ordered: Vec<_> = r.data.projects.iter().enumerate().map(|(i,p)| {
         let value = if token { p.usage.as_ref().filter(|u|u.recorded > 0.0).map_or(0.0,|u|u.total) } else { p.hours };
         (i,p,value)
@@ -298,7 +302,7 @@ pub(super) fn summary(s:&State,r:&Report) -> El {
         if partial {name=name.child(text("Partial").font(font(10.0)).color(crate::appearance::hex("#f2be7e")));}
         col().grow(1.0).gap(5.0).child(name).child(text(value).font(font(20.0).tracking(-0.7)).color(t.text))
     };
-    let totals=row().key("calendar-total").w_full().py(22.0).center_y().gap(12.0)
+    let totals=row().key("calendar-total").w_full().pt(22.0).pb(28.0).center_y().gap(12.0)
         .child(metric("Session time",duration(chosen.map_or(d.hours,|p|p.hours)),false))
         .child(el().size(1.0,46.0).fill(t.rule)).child(metric("Commits",commits,partial))
         .child(el().size(1.0,46.0).fill(t.rule)).child(metric("Tokens",token_total(usage),usage.is_some_and(|u|u.missing>0.0)));
@@ -330,7 +334,7 @@ pub(super) fn summary(s:&State,r:&Report) -> El {
                 0=>breakdown(s,r,false),1=>heatmap(s,d),2=>token_breakdown(s,r,usage),
                 3=>subagents(s,d),4=>branch_tree(s,d),_=>report_details(s,d),
             };
-            body=body.child(col().w_full().pt(10.0).pb(17.0).child(content));
+            body=body.child(col().w_full().pt(20.0).pb(24.0).child(content));
         }
     }
     col().key("calendar-summary").w_full().h_full().child(header).child(totals).child(body)
