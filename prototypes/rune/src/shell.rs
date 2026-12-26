@@ -209,7 +209,15 @@ fn filter_tab(s: &State, filter: Filter, label: &str) -> El {
         .h(40.0).px(5.0).pb(2.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(copy)
         .on_press(move |s: &mut State| { s.preferences.filter = filter; s.finder.clear(); s.save_preferences(); })
 }
-fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) -> El {
+fn thread_line(s: &State, active: bool) -> (f32, rune::Color) {
+    let t = s.preferences.theme();
+    if active {
+        (2.0, if s.preferences.mode == Mode::Light { s.preferences.light_cards().selection_ink } else { t.accent })
+    } else {
+        (1.0, appearance::mix(t.subtle, t.surface, 0.65))
+    }
+}
+fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, continues: bool) -> El {
     let session = &s.projects[project].sessions[index]; let t = s.preferences.theme();
     let selected = s.thread.is_some() && s.thread == session.thread_id; let is_unread = unread(s, session);
     let selection = (selected && s.preferences.mode == Mode::Light).then(|| s.preferences.light_cards());
@@ -232,7 +240,6 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
     }
     let menu_session = session.clone(); let menu_anchor = format!("thread-{flat}");
     let attention = is_unread || ["input", "permission", "error"].contains(&session.status.as_str());
-    let marker = el().absolute(6.0, 11.0).size(3.0, 20.0).radius(2.0).fill(if selected { selection.as_ref().map_or(t.accent, |c| c.selection_ink) } else { t.surface.alpha(0.0) });
     let mut flags = row().gap(5.0).center_y();
     if is_unread { flags = flags.child(status(s, "Unread", "unread")); }
     if session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)) { flags = flags.child(status(s, "Later", "idle")); }
@@ -241,23 +248,31 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool) 
         .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(42.0).gap(6.0).center_y()
         .child(col().grow(1.0).min_w(0.0).pl(6.0).pr(58.0)
             .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(12.0, if attention { 600.0 } else { 400.0 }).lh(19.8))
-                .color(if selection.is_some() { t.text } else if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
+                .color(if selected { t.text } else if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
                 .group_color(t.text).group_motion(sidebar_motion(), sidebar_motion()).w_full().truncate().help_when_truncated(session.title.clone())))
         .child(flags)
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
-    let connector = t.subtle.alpha(0.4);
+    let (width, connector) = thread_line(s, selected);
     let mut branch = el().key(format!("thread-branch-{flat}")).w(20.0).h(42.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
-        .child(el().key(format!("thread-elbow-{flat}")).absolute(-2.0, 0.0).size(22.0, 21.0).transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
-        .border_sides([0.0, 0.0, 2.0, 2.0], connector).corners([0.0, 0.0, 0.0, 5.0]));
-    if !last { branch = branch.child(el().key(format!("thread-stem-{flat}")).absolute(-2.0, 21.0).size(2.0, 21.0).frame_motion(rune::Anim::INSTANT).fill(connector)); }
+        .child(el().key(format!("thread-elbow-{flat}")).absolute(-1.0, 0.0).size(21.0, 22.0).transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
+        .border_sides([0.0, 0.0, width, width], connector).corners([0.0, 0.0, 0.0, 11.0]));
+    if !last {
+        let (stem_width, ink) = thread_line(s, continues);
+        let start = if selected { 11.0 } else { 0.0 };
+        branch = branch.child(el().key(format!("thread-stem-{flat}")).absolute(-1.0, start).size(stem_width, 42.0 - start).frame_motion(rune::Anim::INSTANT).fill(ink));
+    }
     let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(42.0).gap(6.0).px(6.0).center_y().radius(7.0);
     let content = match selection {
         Some(card) => content.fill(card.selection).border(1.0, card.neutral_edge),
         None => content.fill(if selected { t.row } else { t.surface }),
     };
-    row().key(format!("thread-row-{flat}")).w_full().min_h(42.0)
-        .child(branch).child(content.child(body).child(actions).child(marker))
+    let mut content = content.child(body).child(actions);
+    if selected {
+        content = content.child(crate::accent_card::frame(format!("thread-selection-{flat}"), 7.0, t.surface.alpha(0.0), connector)
+            .absolute(0.0, 0.0).h_full().inert().a11y_hidden());
+    }
+    row().key(format!("thread-row-{flat}")).w_full().min_h(42.0).child(branch).child(content)
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();
@@ -331,14 +346,21 @@ pub fn browser(s: &State) -> El {
                 header = header.child(sidebar_tool(s, &format!("project-create-{name}"), &format!("New session in {name}"), "Plus", false,
                     move |s, tx| crate::project_create::open(s, &id, tx)).size(26.0, 26.0).disabled(s.demo || !crate::identity::valid_id(&project.id)));
             }
-            if !collapsed { header = header.child(el().key(format!("project-stem-{name}")).absolute(42.0, 39.0).size(2.0, 15.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(t.subtle.alpha(0.4))); }
+            // Resolve the path in visible order, after filters and grouping.
+            let active = s.thread.as_ref().and_then(|id| rows.iter().position(|&(p, i, _)| s.projects[p].sessions[i].thread_id.as_ref() == Some(id)));
+            if !collapsed {
+                let (width, ink) = thread_line(s, active.is_some());
+                header = header.child(el().key(format!("project-stem-{name}")).absolute(43.0, 39.0).size(width, 15.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(ink));
+            }
             let mut group = col().key(format!("group-{name}")).w_full().radius(15.0);
             if let Some(card) = light { group = group.padding(1.0).fill(t.surface).border(1.0, card.edge); }
             group = group.child(header);
             if !collapsed {
                 let mut children = col().key(format!("rows-{name}")).w_full().pl(44.0).pr(14.0).pb(16.0);
                 let count = rows.len();
-                for (n, (p, i, f)) in rows.into_iter().enumerate() { children = children.child(thread_row(s, p, i, f, n + 1 == count)); }
+                for (n, (p, i, f)) in rows.into_iter().enumerate() {
+                    children = children.child(thread_row(s, p, i, f, n + 1 == count, active.is_some_and(|end| n < end)));
+                }
                 group = group.child(children);
             }
             list = list.child(group);
@@ -492,6 +514,25 @@ mod thread_sidebar_tests {
         }
         assert_eq!(rect("sidebar-search")[1], 118.0);
         assert_eq!(rect("group-ThreadDeck")[1], 264.0);
+    }
+    #[test] fn selected_path_meets_the_card_and_stops_at_the_selected_thread() {
+        for mode in [Mode::Dark, Mode::Light] {
+            let mut rt = runtime(mode);
+            rt.update(|s, _| {
+                s.preferences.filter = Filter::All;
+                s.thread = s.projects[0].sessions[1].thread_id.clone();
+            });
+            rt.frame(0.0);
+            let rect = |key| rt.presented(key).unwrap().0;
+            let card = rect("thread-content-1");
+            let elbow = rect("thread-elbow-1");
+            assert_eq!(rect("thread-selection-1-accent"), [card[0], card[1], 4.0, card[3]]);
+            assert_eq!(elbow[0] + elbow[2], card[0]);
+            assert_eq!(rect("project-stem-ThreadDeck")[2], 2.0);
+            assert_eq!(rect("thread-stem-0")[2], 2.0);
+            assert_eq!(rect("thread-stem-1")[2], 1.0);
+            assert!(rt.presented("thread-stem-2").is_none());
+        }
     }
     #[test] fn collapse_reopen_keeps_connectors_at_the_project_not_an_unrelated_old_position() {
         for mode in [Mode::Dark, Mode::Light] {
