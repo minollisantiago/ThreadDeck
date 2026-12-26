@@ -43,7 +43,36 @@
 .chat-manager .session-row[data-selected=true] { background: var(--row); }
 .chat-manager .session-row .session-copy { padding-left: 6px; }
 /* Use the copy's pseudo-element: the row's own pseudo-elements draw tree connectors. */
-.chat-manager .session-row[data-selected=true] .session-copy::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; max-height: calc(100% - 16px); border-radius: 2px; background: var(--accent); pointer-events: none; }
+.chat-manager .session-row[data-selected=true]:not([data-session-id]) .session-copy::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; max-height: calc(100% - 16px); border-radius: 2px; background: var(--accent); pointer-events: none; }
+/* Trace only the visible path, in display order (including pinned and filtered rows). */
+.chat-manager #thread-projects {
+  --thread-path: var(--selection-ink, var(--accent));
+  --thread-line: color-mix(in srgb, var(--subtle) 65%, var(--surface));
+}
+.chat-manager #thread-projects .project-heading[data-connected=true]::after {
+  width: 1px; opacity: 1; background: var(--thread-line);
+}
+.chat-manager #thread-projects .project-panel:has(.session-row[data-selected=true]) .project-heading[data-connected=true]::after {
+  width: 2px; background: var(--thread-path);
+}
+.chat-manager #thread-projects .project-sessions .session-row::before,
+.chat-manager #thread-projects .project-sessions .session-row::after {
+  border-width: 0 0 0 1px; border-color: var(--thread-line); opacity: 1;
+}
+.chat-manager #thread-projects .project-sessions .session-row::after {
+  height: calc(50% + 1px); border-bottom-width: 1px; border-bottom-left-radius: 11px;
+}
+.chat-manager #thread-projects .session-row:last-child::before { display: none; }
+.chat-manager #thread-projects .session-row:has(~ .session-row[data-selected=true])::before {
+  border-left: 2px solid var(--thread-path); z-index: 1;
+}
+.chat-manager #thread-projects .project-sessions .session-row[data-selected=true]::after {
+  border-width: 0 0 2px 2px; border-color: var(--thread-path);
+}
+.chat-manager #thread-projects .session-row[data-selected=true] .session-title { color: var(--text); }
+.chat-manager #thread-projects .session-row[data-selected=true] .session-copy {
+  border-radius: inherit; --chat-container-accent: var(--thread-path);
+}
 .chat-manager button.session-title { padding: 0; width: 100%; text-align: left; }
 /* Quieter sidebar titles; retain the existing row height and badge hierarchy. */
 .chat-manager .session-row .session-title { font-size: 12px; color: color-mix(in srgb, var(--muted) 86%, var(--ground)); }
@@ -154,7 +183,8 @@
 .chat-container { padding: 17px; border: 0; border-radius: 12px; background: var(--surface); margin: 16px 0; }
 /* A full-height strip clipped by the card silhouette, with a straight inner edge. */
 .chat-container, .chat-markdown blockquote, .chat-project-browser [role=alert] { position: relative; }
-.chat-container::before, .chat-markdown blockquote::before, .chat-project-browser [role=alert]::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to right, var(--chat-container-accent, var(--accent)) 4px, transparent 4px); pointer-events: none; }
+.chat-container::before, .chat-markdown blockquote::before, .chat-project-browser [role=alert]::before,
+.chat-manager #thread-projects .session-row[data-selected=true] .session-copy::before { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to right, var(--chat-container-accent, var(--accent)) 4px, transparent 4px); pointer-events: none; }
 .chat-embed { width: min(440px, 100%); display: flow-root; }
 .chat-embed-title { display: block; overflow-wrap: anywhere; }.chat-embed-title a { color: var(--accent-ink); }
 .chat-embed-image { clear: both; margin-top: 12px; }.chat-embed-image img { width: 100%; max-height: 300px; object-fit: contain; }

@@ -30,6 +30,7 @@ test('lifted light cards and state contrast survive every theme and accent witho
   const selected = page.locator('.session-row[data-selected=true]')
   const dark = await card.evaluate(node => getComputedStyle(node).backgroundColor)
   await page.getByRole('button', { name: 'Switch to light mode' }).click()
+  await page.getByRole('button', { name: 'App controls' }).click()
   for (const [theme, surface] of [['Original', 'rgb(255, 255, 255)'], ['Porcelain', 'rgb(255, 255, 255)'], ['Warm paper', 'rgb(255, 253, 247)'], ['Cool slate', 'rgb(248, 251, 255)']]) {
     await page.getByRole('button', { name: `${theme} theme`, exact: true }).click()
     await expect(card).toHaveCSS('background-color', surface)
@@ -46,12 +47,12 @@ test('lifted light cards and state contrast survive every theme and accent witho
         const ratio = (a: string, b: string) => (Math.max(lum(a), lum(b)) + .05) / (Math.min(lum(a), lum(b)) + .05)
         const style = (selector: string) => getComputedStyle(document.querySelector(selector)!)
         const row = style('.session-row[data-selected=true]'), title = style('.session-row[data-selected=true] .session-title')
-        const rail = getComputedStyle(document.querySelector('.session-row[data-selected=true] .session-copy')!, '::before')
+        const rail = getComputedStyle(document.querySelector('.session-row[data-selected=true] .session-copy')!, '::before').backgroundImage.match(/rgb\([^)]+\)/)![0]
         return {
           pills: ['.status-idle', '.project-total', '.status-just-finished'].map(s => { const c = style(s); return ratio(c.color, c.backgroundColor) }),
           selectedText: ratio(title.color, row.backgroundColor),
-          rail: ratio(rail.backgroundColor, row.backgroundColor),
-          cardRail: ratio(rail.backgroundColor, style('.project-panel').backgroundColor),
+          rail: ratio(rail, row.backgroundColor),
+          cardRail: ratio(rail, style('.project-panel').backgroundColor),
         }
       })
       for (const contrast of contrasts.pills) expect(contrast, `${theme} / ${accent} pill`).toBeGreaterThanOrEqual(4.5)
@@ -66,6 +67,7 @@ test('lifted light cards and state contrast survive every theme and accent witho
       expect(await other.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(background)
     }
   }
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Switch to dark mode' }).click()
   await expect(card).toHaveCSS('background-color', dark)
   await expect(fresh.locator('.finished-check')).toBeHidden()
