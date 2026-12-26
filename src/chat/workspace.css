@@ -48,26 +48,31 @@
 .chat-manager #thread-projects {
   --thread-path: var(--selection-ink, var(--accent));
   --thread-line: color-mix(in srgb, var(--subtle) 65%, var(--surface));
+  --thread-stroke: 1.5px;
+  --thread-active-stroke: 2.5px;
 }
 .chat-manager #thread-projects .project-heading[data-connected=true]::after {
-  width: 1px; opacity: 1; background: var(--thread-line);
+  width: var(--thread-stroke); opacity: 1; background: var(--thread-line);
 }
 .chat-manager #thread-projects .project-panel:has(.session-row[data-selected=true]) .project-heading[data-connected=true]::after {
-  width: 2px; background: var(--thread-path);
+  width: var(--thread-active-stroke); background: var(--thread-path);
 }
+/* Draw at double size: Chromium rounds fractional border widths before painting. */
 .chat-manager #thread-projects .project-sessions .session-row::before,
 .chat-manager #thread-projects .project-sessions .session-row::after {
-  border-width: 0 0 0 1px; border-color: var(--thread-line); opacity: 1;
+  transform-origin: top left; transform: scale(.5); height: 200%;
+  border-width: 0 0 0 calc(2 * var(--thread-stroke)); border-color: var(--thread-line); opacity: 1;
 }
 .chat-manager #thread-projects .project-sessions .session-row::after {
-  height: calc(50% + 1px); border-bottom-width: 1px; border-bottom-left-radius: 11px;
+  width: calc(2 * (var(--project-branch-width) + 1px)); height: calc(100% + 2px);
+  border-bottom-width: calc(2 * var(--thread-stroke)); border-bottom-left-radius: 22px;
 }
 .chat-manager #thread-projects .session-row:last-child::before { display: none; }
 .chat-manager #thread-projects .session-row:has(~ .session-row[data-selected=true])::before {
-  border-left: 2px solid var(--thread-path); z-index: 1;
+  border-left: calc(2 * var(--thread-active-stroke)) solid var(--thread-path); z-index: 1;
 }
 .chat-manager #thread-projects .project-sessions .session-row[data-selected=true]::after {
-  border-width: 0 0 2px 2px; border-color: var(--thread-path);
+  border-left-width: calc(2 * var(--thread-active-stroke)); border-bottom-width: calc(2 * var(--thread-active-stroke)); border-color: var(--thread-path);
 }
 .chat-manager #thread-projects .session-row[data-selected=true] .session-title { color: var(--text); }
 .chat-manager #thread-projects .session-row[data-selected=true] .session-copy {
