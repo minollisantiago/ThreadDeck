@@ -1125,6 +1125,30 @@ Write-Output "Peak working set: $([Math]::Round($peak / 1MB, 1)) MiB"''')
                 assert not state['submits'] and not state['uploads']
                 print('PASS: review tabs follow session and draft targets; closing review returns to the intact unsent draft.')
                 return
+            if '--vim-replay' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
+                for case, sample, keys, expected, head in [
+                    ('dot', 'one two\nthree four', 'ciwX\x1bj0.', 'X two\nX four', 6),
+                    ('next-edit', 'one two\nthree four', 'ciwX\x1bj0.x', 'X two\n four', 6),
+                    ('recording', 'ab\ncd', 'qa', 'ab\ncd', 0),
+                    ('play', 'ab\ncd', 'qaxqj@a', 'b\nd', 2),
+                    ('count', 'ab\ncdefgh', 'qaxqj@a2@@', 'b\nfgh', 2),
+                    ('undo', 'ab\ncdefgh', 'qaxqj@a2@@u', 'b\ndefgh', None),
+                    ('paired', 'a\nb', 'qaA(x)!\x1bqj@a', 'a(x)!\nb(x)!', None),
+                    ('limit', 'ab\ncd', 'qaxqj101@a', 'b\ncd', 2),
+                    ('nested', 'ab\ncd', 'qa@aq@a', 'ab\ncd', 0),
+                ]:
+                    reset()
+                    events = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, sample), tap(1.8, 'toggle-composer')]
+                    events += [{'t': 2.2 + i*.12, 'type': 'key', 'name': 'Escape' if k == '\x1b' else k}
+                               for i,k in enumerate('gg0' + keys)]
+                    nodes, folder = capture('vim-native-replay-'+case, events, 3.7 + .12*len(keys))
+                    saved = json.loads((folder / f'ThreadDeckRunePrototype/drafts/{A}.json').read_text())['data']
+                    assert saved['text'] == expected and (head is None or saved['head'] == head), (case, saved)
+                    assert any(n.get('key') == 'vim-macro-recording' and n.get('text') == 'Recording @a' for n in nodes) == (case == 'recording'), case
+                    if case in ('limit','nested'): assert any(n.get('key') == 'vim-status' for n in nodes), case
+                    assert not state['submits'] and not state['uploads']
+                print('PASS: dot caret, next edit, recording indicator, playback, counts, undo, paired insertion and refusal bounds.')
+                if '--vim-replay' in sys.argv: return
             if '--editor-pairs' in sys.argv or '--vim-only' in sys.argv or len(sys.argv) == 1:
                 opened = [tap(.6, 'thread-0'), tap(.9, f'composer-{A}'), typing(1, 'test'), tap(1.7, 'toggle-composer')]
                 for vim in (False, True):

@@ -12,6 +12,7 @@ use rune::{Caret, TextEdit};
 use modalkit::editing::context::Resolve;
 use std::{cell::RefCell, ops::Range};
 #[path="vim_transform.rs"] mod transform;
+#[path="vim_macros.rs"] mod macros;
 
 #[derive(Default)]
 struct SearchPaint {
@@ -22,6 +23,7 @@ struct SearchPaint {
 }
 
 pub struct Editor {
+    macros: macros::Macros,
     pub wrap_width: f32,
     visual_head: Option<usize>,
     operator_pending: bool,
@@ -137,7 +139,7 @@ impl Editor {
         let mut buffer = EditBuffer::from_str(String::new(), &format!("{}\n", edit.text));
         let group = buffer.create_group();
         buffer.set_leader(group, cursor(&edit.text, edit.focus));
-        Self { wrap_width: 600.0, visual_head: None, operator_pending: false, keys: default_vim_keys(), buffer, group, store: Store::default(),
+        Self { macros: Default::default(), wrap_width: 600.0, visual_head: None, operator_pending: false, keys: default_vim_keys(), buffer, group, store: Store::default(),
             // The engine currently has only a location. Import a pre-existing
             // native selection even when this is the first key after expansion.
             exported: (edit.text.clone(), vec![Caret::caret(edit.focus)]), command: None, status: None,
@@ -204,6 +206,30 @@ impl Editor {
         }
     }
     pub fn mode(&self) -> VimMode { self.keys.mode() }
+    pub fn macro_indicator(&self) -> Option<String> { self.macros.indicator() }
+    /// Pairing is a native edit. Capture the equivalent local keys only when
+    /// the exact pre-edit model matched, never deriving keys from pasted text.
+    pub fn recording_pair(&self, edit: &TextEdit) -> bool {
+        self.macros.recording() && edit.anchor == edit.focus && self.exported.0 == edit.text
+            && self.exported.1 == edit.carets()
+    }
+    pub fn capture_pair(&mut self, edit: &TextEdit) {
+        use modalkit::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut record = |code| self.macros.record(KeyEvent::new(code, KeyModifiers::NONE).into());
+        match edit.text.len().cmp(&self.exported.0.len()) {
+            std::cmp::Ordering::Greater => {
+                record(KeyCode::Char(edit.text.as_bytes()[edit.focus-1] as char));
+                record(KeyCode::Char(edit.text.as_bytes()[edit.focus] as char));
+                record(KeyCode::Left);
+            }
+            std::cmp::Ordering::Equal => record(KeyCode::Right),
+            std::cmp::Ordering::Less => { record(KeyCode::Backspace); record(KeyCode::Delete); }
+        }
+        let viewport = ViewportContext { corner: Cursor::default(), dimensions: (100, 30), wrap: false };
+        if self.import(edit, &viewport).is_ok() {
+            self.exported = (edit.text.clone(), edit.carets());
+        } else { self.macros.reject(); }
+    }
     /// Reflect native drags immediately, before the next key imports the range.
     /// Engine-owned line/block selections keep their actual moving cursor.
     pub fn native_visual(editor: Option<&Self>, edit: &TextEdit) -> (&'static str, usize) {
@@ -431,15 +457,55 @@ impl Editor {
             *self = Self { wrap_width: self.wrap_width, ..Self::new(edit) };
         }
         let viewport = ViewportContext { corner: Cursor::default(), dimensions: (100, 30), wrap: false };
-        if (edit.text != self.exported.0 || edit.carets() != self.exported.1) && let Err(error) = self.import(edit, &viewport) {
-            self.status = Some(error); return;
+        if edit.text != self.exported.0 || edit.carets() != self.exported.1 {
+            // A mouse, clipboard or IME edit has no equivalent recorded key.
+            self.macros.reject();
+            if let Err(error) = self.import(edit, &viewport) { self.status = Some(error); return; }
         }
+        self.macros.record(key);
         self.keys.input_key(key);
+        let mut queued = Vec::new().into_iter();
+        let mut playing = false;
+        let mut dot = false;
+        let mut insert_exit = false;
         // Bound repeat/macro expansion. Editor-only actions have no app authority.
         let mut remaining = 4096;
         while remaining > 0 {
-            let Some((action, context)) = self.keys.pop() else { break; };
+            let Some((action, context)) = self.keys.pop() else {
+                if self.status.is_some() { break; }
+                let Some(next) = queued.next() else { break; };
+                playing = true;
+                dot = false;
+                self.keys.input_key(next);
+                continue;
+            };
             remaining -= 1;
+            if playing && matches!(action, Action::Macro(_) | Action::CommandBar(_) | Action::Prompt(_)) {
+                self.status = Some("Macro stopped: nested playback and command lines are unavailable.".into());
+                break;
+            }
+            if let Action::Macro(action) = action {
+                match self.macros.action(action, &context) {
+                    Ok(keys) => queued = keys.into_iter(),
+                    Err(error) => self.status = Some(error.into()),
+                }
+                continue;
+            }
+            // The repeat sequence retains Insert actions and follower cleanup,
+            // but modalkit omits Escape's final one-column motion. Restore it
+            // before the checkpoint, using the same line-local engine motion.
+            if dot && context.get_insert_style().is_some() { insert_exit = true; }
+            if matches!(action, Action::Editor(EditorAction::History(HistoryAction::Checkpoint))) {
+                if insert_exit {
+                    let left = EditorAction::Edit(Specifier::Exact(EditAction::Motion),
+                        EditTarget::Motion(MoveType::Column(MoveDir1D::Previous, false), Count::Exact(1)));
+                    if let Err(error) = self.buffer.editor_command(&left, &(self.group, &viewport, &context), &mut self.store) {
+                        self.status = Some(format!("Vim: {error}"));
+                    }
+                    insert_exit = false;
+                }
+                if playing { continue; } // One undo checkpoint for the whole invocation.
+            }
             let register = context.get_register().unwrap_or_else(|| self.store.registers.get_default_register());
             let register_size = self.store.registers.get(&register).map_or(0, |cell| cell.value.len());
             let estimate = self.buffer.get().len().saturating_add(register_size).saturating_mul(4).max(1);
@@ -449,6 +515,7 @@ impl Editor {
             }
             match action {
                 Action::CommandBar(CommandBarAction::Focus(prompt, kind, action)) => {
+                    self.macros.reject();
                     // The engine owns the selection endpoints and adjusted marks.
                     // Ex from Visual mode initially addresses those full lines,
                     // including a rectangular selection, as in Vim/CodeMirror.
@@ -526,12 +593,26 @@ impl Editor {
                         self.status = Some(format!("Vim: {error}"));
                     }
                 }
-                Action::Repeat(sequence) => self.keys.repeat(sequence, Some(context)),
+                Action::Repeat(sequence) => {
+                    dot = sequence == RepeatType::EditSequence;
+                    self.keys.repeat(sequence, Some(context));
+                }
                 Action::NoOp => {},
                 _ => self.status = Some("This Vim command is not available in the prompt editor; it never sends or executes anything.".into()),
             }
         }
-        if remaining == 0 { self.keys = default_vim_keys(); self.status = Some("Vim repeat limit reached; returned to Normal without executing application commands.".into()); }
+        if self.status.is_some() { self.macros.reject(); }
+        if remaining == 0 || playing && (self.status.is_some() || self.mode() != VimMode::Normal) {
+            self.keys = default_vim_keys();
+            self.macros.cancel();
+            self.status.get_or_insert_with(|| "Vim replay stopped; returned to Normal.".into());
+        }
+        if playing {
+            let checkpoint = EditorAction::History(HistoryAction::Checkpoint);
+            if let Err(error) = self.buffer.editor_command(&checkpoint, &(self.group, &viewport, &Default::default()), &mut self.store) {
+                self.status = Some(format!("Vim: {error}"));
+            }
+        }
         // Operator-pending is a fallthrough in modalkit, so mode() stays
         // Normal. Read a snapshot: keys.context() would consume the operator.
         self.operator_pending = self.mode()==VimMode::Normal && {
@@ -642,6 +723,62 @@ impl Editor {
             edit.set_caret(4);
             run(&mut editor, &mut edit, "x");
             assert_eq!(edit.text, "one wo three");
+        }
+    }
+    #[test] fn replay_dot_leaves_the_caret_on_the_final_inserted_character() {
+        for value in ["X", "hello", "é尾"] {
+            let mut edit = TextEdit::new("one two\nthree four"); edit.set_caret(0);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, &format!("ciw{value}\u{1b}j0."));
+            let expected = format!("{value} two\n{value} four");
+            assert_eq!(edit.text, expected);
+            assert_eq!(edit.focus, expected[..expected.rfind(' ').unwrap()].char_indices().next_back().unwrap().0);
+            run(&mut editor, &mut edit, "x");
+            assert_eq!(edit.text, format!("{value} two\n{} four", &value[..value.char_indices().next_back().unwrap().0]));
+        }
+    }
+    #[test] fn replay_macro_records_plays_repeats_counts_and_undoes() {
+        let mut edit = TextEdit::new("ab\ncdefgh"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "qaxqj@a");
+        assert_eq!(edit.text,"b\ndefgh");
+        run(&mut editor, &mut edit,"2@@");
+        assert_eq!(edit.text,"b\nfgh");
+        run(&mut editor, &mut edit,"u");
+        assert_eq!(edit.text,"b\ndefgh");
+    }
+    #[test] fn replay_macro_append_unicode_and_limits_are_local() {
+        let mut edit = TextEdit::new("a\nb"); edit.set_caret(0);
+        let mut editor = Editor::new(&edit);
+        run(&mut editor, &mut edit, "qaA尾\u{1b}qqAA!\u{1b}qj@a");
+        assert_eq!(edit.text, "a尾!\nb尾!");
+        run(&mut editor, &mut edit, "101@a");
+        assert!(editor.status.as_ref().unwrap().contains("100 repetitions"));
+        run(&mut editor, &mut edit, &format!("qb{}q", "h".repeat(257)));
+        assert!(editor.status.as_ref().unwrap().contains("discarded"));
+        run(&mut editor, &mut edit, "@b");
+        assert_eq!(edit.text, "a尾!\nb尾!");
+        assert!(editor.status.is_some());
+        edit.clear();
+        run(&mut editor, &mut edit, "@a");
+        assert_eq!(edit.text, "");
+        assert!(editor.status.is_some());
+    }
+    #[test] fn replay_macro_rejects_commands_nested_calls_and_external_text() {
+        for keys in ["qa:!never\nq", "qa@aq", "qa/foo\nq"] {
+            let mut edit = TextEdit::new("foo bar"); edit.set_caret(0);
+            let mut editor = Editor::new(&edit);
+            run(&mut editor, &mut edit, keys);
+            assert!(editor.macro_indicator().is_none());
+            run(&mut editor, &mut edit, "@a");
+            assert!(editor.status.as_ref().unwrap().contains("No recording"));
+            assert!(editor.command.is_none());
+            assert_eq!(edit.text,"foo bar");
+            run(&mut editor, &mut edit,"qbi");
+            edit.insert(":send\n");
+            run(&mut editor, &mut edit,"\u{1b}q@b");
+            assert!(editor.status.as_ref().unwrap().contains("No recording"));
+            assert_eq!(edit.text.matches(":send").count(),1);
         }
     }
     #[test] fn grammar_operators_counts_text_objects_registers_and_dot_are_engine_owned() {

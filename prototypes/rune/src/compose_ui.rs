@@ -210,7 +210,12 @@ pub fn view(s: &State) -> El {
                      && let Some(draft) = s.composer.drafts.get_mut(&key) {
                      let pairs = &mut s.composer.editor_layout.pairs;
                      if !vim || s.composer.vim_editor.as_ref().is_some_and(|(k,e)| k == &key && e.label() == "INSERT") {
-                         if pairs.key(&key, &mut draft.text, event) { return true; }
+                         let macro_editor = s.composer.vim_editor.as_mut().filter(|(k,e)|
+                             vim && *k == key && e.recording_pair(&draft.text));
+                         if pairs.key(&key, &mut draft.text, event) {
+                             if let Some((_,editor)) = macro_editor { editor.capture_pair(&draft.text); }
+                             return true;
+                         }
                      } else { pairs.clear(); }
                  }
                  let handled = vim_key(s, event);
@@ -277,6 +282,9 @@ pub fn view(s: &State) -> El {
             if !small {
                 let mode = draft.map_or("NORMAL", |d| crate::vim_editor::Editor::native_visual(current, &d.text).0);
                 tools = tools.child(text(mode).key("vim-mode").role("status").label("Vim mode").font(font(10.0).tracking(0.6)).color(t.ink));
+            }
+            if let Some(recording) = current.and_then(|editor| editor.macro_indicator()) {
+                tools = tools.child(text(recording).key("vim-macro-recording").role("status").font(font(10.0)).color(t.ink));
             }
             if let Some(status) = current.and_then(|editor| editor.status.as_ref()) {
                 panel = panel.child(text(status).key("vim-status").role("status").font(font(10.0)).color(t.warning).w_full().wrap());
@@ -375,6 +383,20 @@ pub fn outgoing(s: &State) -> El {
     fn press(rt: &mut Runtime<State>, key: rune::Key, ctrl: bool) {
         rt.key(rune::KeyEvent { key, mods: rune::Mods { cmd: ctrl, ctrl, ..Default::default() } });
         rt.frame(0.0);
+    }
+    #[test] fn macro_replays_generated_pairs_and_literal_insert_keys_locally() {
+        let mut rt = input_runtime(true, false);
+        rt.update(|s,_| {
+            s.preferences.vim = Some(true);
+            let edit = &mut s.composer.drafts.get_mut(THREAD).unwrap().text;
+            edit.replace_text("a\nb"); edit.set_caret(0);
+        });
+        for ch in "qaA(x)!\u{1b}qj@a".chars() {
+            let key = if ch == '\u{1b}' { rune::Key::Escape } else { rune::Key::Text(ch.to_string()) };
+            press(&mut rt, key, false);
+        }
+        assert_eq!(rt.state.composer.drafts[THREAD].text.text, "a(x)!\nb(x)!");
+        assert!(rt.state.composer.outgoing.is_empty());
     }
     #[test] fn expanded_pairs_nest_skip_backspace_and_undo_in_both_editors() {
         for vim in [false,true] {
