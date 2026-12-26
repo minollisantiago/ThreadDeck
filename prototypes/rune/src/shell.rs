@@ -212,9 +212,9 @@ fn filter_tab(s: &State, filter: Filter, label: &str) -> El {
 fn thread_line(s: &State, active: bool) -> (f32, rune::Color) {
     let t = s.preferences.theme();
     if active {
-        (2.0, if s.preferences.mode == Mode::Light { s.preferences.light_cards().selection_ink } else { t.accent })
+        (2.5, if s.preferences.mode == Mode::Light { s.preferences.light_cards().selection_ink } else { t.accent })
     } else {
-        (1.0, appearance::mix(t.subtle, t.surface, 0.65))
+        (1.5, appearance::mix(t.subtle, t.surface, 0.65))
     }
 }
 fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, continues: bool) -> El {
@@ -528,9 +528,9 @@ mod thread_sidebar_tests {
             let elbow = rect("thread-elbow-1");
             assert_eq!(rect("thread-selection-1-accent"), [card[0], card[1], 4.0, card[3]]);
             assert_eq!(elbow[0] + elbow[2], card[0]);
-            assert_eq!(rect("project-stem-ThreadDeck")[2], 2.0);
-            assert_eq!(rect("thread-stem-0")[2], 2.0);
-            assert_eq!(rect("thread-stem-1")[2], 1.0);
+            assert_eq!(rect("project-stem-ThreadDeck")[2], 2.5);
+            assert_eq!(rect("thread-stem-0")[2], 2.5);
+            assert_eq!(rect("thread-stem-1")[2], 1.5);
             assert!(rt.presented("thread-stem-2").is_none());
         }
     }
