@@ -298,8 +298,9 @@ collapsed, with at most 100 entries of at most 4 KiB per history. Refused Ex com
 can be recalled but must pass the same allowlist again on explicit Enter. History is
 not persisted and is dropped with the modal editor on navigation/reset/toggle.
 
-This is **core modal editing progress, not full CodeMirror Vim parity**. Macro
-actions and application commands are refused. Wrapped-screen motions now follow
+This is **core modal editing progress, not full CodeMirror Vim parity**. Named
+macros support bounded local edits and single-invocation undo (`--vim-replay`).
+Nested macros and application commands are refused. Wrapped-screen motions follow
 Rune's measured rows (`--vim-wrap`). Native clipboard behavior in every modal shape,
 advanced Ex/incremental search/macro integration and broader IME/human
 acceptance still need completion. The overall Vim backlog stays open. Repeat/count

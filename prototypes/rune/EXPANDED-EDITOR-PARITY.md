@@ -73,13 +73,18 @@ all examples are ASCII. These observations record gaps, not passing tests.
    `python3 prototypes/rune/scripts/verify-chat.py --editor-pairs` verifies both
    editors on Windows; native checks also cover reverse Unicode selections,
    literal clipboard and IME input, and undo.
-4. **Macro playback.** On two lines `ab` and `cd`, `qaxqj@a` produced `b` and
-   `d` in CodeMirror. Rune reported unavailable commands; the direct `x` changed
-   the first line to `b`, but the second stayed `cd`. Any future replay must be
-   bounded and restricted to local edits; never route it through app shortcuts.
-5. **Dot-repeat caret.** `ciwX<Esc>j0.` on `one two` and `three four` produced
-   `X two` and `X four` in both, with the final caret at 6 in CodeMirror and 7
-   in Rune. Verify the next edit as well as final text.
+4. **Macro playback — fixed for local editing.** On two lines `ab` and `cd`,
+   `qaxqj@a` now produces `b` and `d`. Use `qa` to record, `q` to stop, `qA`
+   to append, `@a` to play and `@@` to repeat. Counts apply to playback; `u`
+   undoes the invocation. Recordings live only in this editor. Limits: 256 keys
+   per named register, 100 repetitions and 1024 replayed keys per invocation.
+   Nested calls, command/search prompts and unrecordable native changes discard
+   the recording. Playback feeds only the local Vim engine, never app shortcuts.
+5. **Dot-repeat caret — fixed after audit.** `ciwX<Esc>j0.` on `one two` and
+   `three four` produces `X two` and `X four`, with the final caret at 6 in
+   both clients. The following `x` removes `X` instead of the adjacent space.
+   `python3 prototypes/rune/scripts/verify-chat.py --vim-replay` checks both
+   replay paths, the recording indicator, paired insertion, undo and refusals.
 
 Controls: keyboard Visual deletion (`vllld` on `one two three`) and committed
 search (`/two<Enter>` on `one two two`) agreed. Rune also paints incremental
