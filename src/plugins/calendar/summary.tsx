@@ -45,6 +45,7 @@ function Breakdown({ data, project, selectProject, metric, today }: Filter & { d
         </div>
       })}
     </div>
+    {rows.length > 0 && <h3 className="calendar-project-heading">By project</h3>}
     {rows.map(({ p, value }) => <button key={p.directory} className="calendar-project-row" aria-pressed={project === p.directory}
       title={`${p.directory} · ${!time && value !== undefined ? `${value.toLocaleString()} tokens` : format(value)}`}
       onClick={() => selectProject(project === p.directory ? '' : p.directory)}>
