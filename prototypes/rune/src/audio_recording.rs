@@ -93,6 +93,7 @@ pub fn start(s: &mut State, _: &mut rune::Tx) {
     }
 }
 pub fn discard(s: &mut State, _: &mut rune::Tx) {
+    if s.voice_call.active() { s.composer.recording.status=Some("End the voice call before recording a note.".into()); return; }
     if s.composer.recording.uploading { return; } // Never abandon an in-flight acknowledged result.
     s.inline_audio.stop();s.composer.recording = Recorder::default(); s.composer.error = None;
 }

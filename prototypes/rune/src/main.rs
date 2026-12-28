@@ -55,6 +55,7 @@ mod proposal_launch;
 mod proposal_delivery;
 mod proposal_resolution;
 mod plugins;
+mod voice_call;
 mod calendar;
 mod calendar_collection;
 mod upload_storage;
@@ -166,6 +167,7 @@ struct State {
     schedules: schedules::Workspace,
     proposals: proposals::Workspace,
     plugins: plugins::Workspace,
+    voice_call: voice_call::Call,
     upload_refs: upload_refs::References,
     window_state: window_state::Store,
     later: later::Shared,
@@ -465,6 +467,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= schedules::poll(s, now, tx);
     changed |= proposals::poll(s, now, tx);
     changed |= plugins::poll(s, now);
+    changed |= voice_call::poll(s, now);
     changed |= calendar::poll(s, now, tx);
     changed |= upload_refs::poll(s, now, tx);
     changed |= window_state::poll(s, tx);
@@ -539,6 +542,7 @@ fn initial() -> State {
         schedules: schedules::Workspace::new(port),
         proposals: proposals::Workspace::new(port),
         plugins: plugins::Workspace::new(port),
+        voice_call: Default::default(),
         upload_refs: Default::default(),
         window_state: window_state::Store::new("main".into()),
         later: later::new(demo),

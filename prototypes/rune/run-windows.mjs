@@ -27,6 +27,11 @@ const toolchain = path.join(process.env.XDG_CACHE_HOME || path.join(homedir(), '
 const runtime = path.join(toolchain, 'x86_64-w64-mingw32/bin')
 const runtimeFiles = new Map((await readdir(runtime)).map(file => [file.toLowerCase(), file]))
 const pending = [path.join(directory, executable)]
+for (const file of ['threaddeck-voice.exe', 'WebView2Loader.dll']) {
+  const destination = path.join(directory, file)
+  await copyFile(path.join(root, 'target/x86_64-pc-windows-gnu/preview', file), destination)
+  pending.push(destination)
+}
 const copied = new Set()
 while (pending.length) {
   const imports = run(path.join(toolchain, 'bin/llvm-readobj'), ['--coff-imports', pending.pop()])

@@ -30,7 +30,7 @@ export async function startProof(desktop = false) {
     const body = files.get(req.url)
     if (!body || req.method !== 'GET' || req.headers.host !== host || (desktop && ['/','/client.js'].includes(req.url))) return res.writeHead(404).end()
     res.writeHead(200, {
-      'Content-Type': req.url === '/' ? 'text/html; charset=utf-8' : 'text/javascript',
+      'Content-Type': ['/', '/native'].includes(req.url) ? 'text/html; charset=utf-8' : 'text/javascript',
       'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src ws://${host}; frame-ancestors 'none'; base-uri 'none'`,
     }).end(body)

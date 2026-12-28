@@ -4,7 +4,7 @@ use crate::{State, appearance::Theme, load_older, show_live};
 use rune::{Curve, Cx, Easing, El, GrowthSpec, ScrollSpec, TextStyle, Tx, col, el, row, text, text_input};
 
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
-fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bool,
+pub(crate) fn button(t: Theme, key: impl Into<String>, label: impl Into<String>, active: bool,
     action: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let label = label.into();
     el().key(key).role("button").label(label.clone()).focusable(true).min_h(36.0).px(12.0).center().radius(8.0)
@@ -24,6 +24,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // The image lightbox covers/centers in the full window, including its custom
     // titlebar, like Electron's fixed dialog even when the window is maximized.
     let root = el().w_full().h_full().on_key_preview(crate::finder::shortcuts)
+        .on_physical_input(crate::voice_call::shortcut)
         .on_layout_tx(crate::responsive::observe)
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
         .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
@@ -153,6 +154,7 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let hidden = s.preferences.sidebar_hidden||narrow;
     let sidebar_width = crate::sidebar_resize::width(s.preferences.sidebar_width, window_size.0);
     let browser_content=if s.plugins.visible && s.plugins.calendar_view.visible { crate::calendar::sidebar(s) } else if s.proposals.visible { crate::proposals::sidebar(s) } else if s.schedules.visible { crate::schedules::sidebar(s) } else { crate::shell::browser(s) };
+    let browser_content = crate::voice_call::sidebar(s,browser_content);
     let mut browser = (if narrow{el()}else{browser_content.clone()}).w(sidebar_width).absolute(0.0, 0.0).offset(if hidden { -sidebar_width } else { 0.0 }, 0.0)
         .offset_motion(chrome_motion);
     if hidden { browser = browser.inert().a11y_hidden(); }
