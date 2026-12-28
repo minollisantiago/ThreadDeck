@@ -47,7 +47,8 @@ export async function startProof(desktop = false, workspace) {
         env, execArgv: [], serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       })
       owner = child
-      let selection = '', selected = ''
+      let selection = ''
+      const selections = new Map()
       const cancel = new AbortController()
       const tools = workspace?.(cancel.signal, ({ announce, ...update }) => {
         if (cancel.signal.aborted || ws.readyState !== ws.OPEN) return
@@ -88,11 +89,10 @@ export async function startProof(desktop = false, workspace) {
       })
       child.on('message', message => {
         if (stopped || ws.readyState !== ws.OPEN) return
-        if (message.turn === 'user' || message.capture) selected = selection
-        if (message.capture) return
+        if (message.capture) { selections.set(message.capture, selection); return }
         if (message.rpc && tools) {
           const reply = result => { if (!stopped && child.connected) child.send({ rpc: message.rpc, result }) }
-          void tools(message.input, selected, message.turnId).then(reply, () => reply({ unavailable: true }))
+          void tools(message.input, selections.get(message.turnId) ?? '', message.turnId).then(reply, () => reply({ unavailable: true }))
           return
         }
         if (message.error) return stop(message.error)

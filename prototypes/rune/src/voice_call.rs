@@ -98,8 +98,8 @@ pub fn sidebar(s:&State,content:El)->El {
         let animate=c.since.is_some()&&!c.muted&&!s.transcript_reduced_motion.get()&&s.window_visible;
         let controls=row().w_full().gap(5.0).center_y()
             .child(if let Some(action)=&c.action {button(t,"voice-target",action,false,|s,tx|{
-                if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|Some(&item.thread_id)==s.voice_call.target.as_ref()).cloned(){crate::open_thread(s,session,tx);}
-            }).grow(1.0).min_w(0.0).clip()}else{el().w(0.0)})
+                if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|item.thread_id.is_some() && item.thread_id==s.voice_call.target).cloned(){crate::open_thread(s,session,tx);}
+            }).grow(1.0).min_w(0.0).clip_x()}else{el().w(0.0)})
             .child(text(status).color(t.ink).grow(1.0))
             .child(text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60)).color(t.muted))
             .child(button(t,"voice-mute",if c.muted{"Unmute"}else{"Mute"},c.muted,|s,_|{
@@ -115,5 +115,5 @@ pub fn sidebar(s:&State,content:El)->El {
             .uniform_f32(c.level).uniform_f32(c.at).uniform_f32(if animate{1.0}else{0.0});
         hub=hub.child(controls).child(el().key("voice-call-wave").w_full().h(54.0).a11y_hidden().shader(wave));
     }
-    col().key("voice-sidebar").h_full().w_full().gap(8.0).child(el().grow(1.0).min_h(0.0).w_full().clip().child(content)).child(hub)
+    col().key("voice-sidebar").h_full().w_full().gap(8.0).child(el().grow(1.0).min_h(0.0).w_full().clip_y().child(content)).child(hub)
 }

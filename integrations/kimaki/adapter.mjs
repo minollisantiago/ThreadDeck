@@ -217,6 +217,22 @@ export function attachThreadDeckBridge(bot) {
       async apply(sessionId, model) { result(await switchModel(bot, { sessionId, model })) },
     },
     models,
+    async subscription(input, threadId) {
+      // A provider name or a cached OAuth token alone is not proof of the
+      // effective route. Inspect the resolved provider in this exact project.
+      const sessionID = threadId && bot.store.getState().roots[threadId]
+      if (threadId && !sessionID) return false
+      const directory = sessionID ? result(await sessionDirectory(bot, sessionID)) : await projectDirectory(input.projectId)
+      const location = { directory }
+      const provider = result(await oc(bot, 'provider.get', client => client.provider.get({ providerID: 'openai', location }))).data
+      const integration = result(await oc(bot, 'integration.get', client => client.integration.get({ integrationID: 'openai', location }))).data
+      if (provider?.id !== 'openai' || provider.integrationID !== 'openai' || provider.package !== '@opencode/ai/providers/openai' ||
+          provider.settings?.baseURL !== 'https://chatgpt.com/backend-api/codex' || !provider.headers?.['chatgpt-account-id'] ||
+          integration?.connections?.length !== 1 || integration.connections[0].method !== 'oauth') return false
+      if (!sessionID) return true
+      const session = result(await oc(bot, 'session.get', client => client.session.get({ sessionID })))
+      return session.model?.providerID === 'openai' && bot.store.getState().roots[threadId] === sessionID
+    },
     async abort(threadId) { result(await abort(bot, { threadId })) },
     async file(input) {
       const channel = await thread(input.threadId)
