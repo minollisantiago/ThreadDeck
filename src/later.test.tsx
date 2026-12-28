@@ -19,7 +19,7 @@ it('only marks threads through the menu, persists Later, and lets the user remov
   expect(first.textContent).not.toContain('Later')
   fireEvent.contextMenu(first)
   fireEvent.click(screen.getByRole('menuitem', { name: 'Save for later' }))
-  expect(view.container.querySelector('[data-session-id="one"]')).toBeNull()
+  expect(view.container.querySelector('[data-session-id="one"]')?.textContent).toContain('Later')
   fireEvent.click(screen.getByRole('button', { name: 'Later' }))
   expect(view.container.querySelector('[data-session-id="two"]')).toBeNull()
   expect(view.container.querySelector('[data-session-id="one"]')).toBeTruthy()
@@ -28,7 +28,14 @@ it('only marks threads through the menu, persists Later, and lets the user remov
   expect(screen.getByText('No matching sessions')).toBeTruthy()
   view.unmount()
 
-  const restored = render(<Dashboard snapshot={snapshot} now={100} />)
+  const idle = structuredClone(snapshot)
+  idle.projects[0].sessions[0].status = 'idle'
+  idle.projects[0].sessions[0].agentCount = 0
+  const restored = render(<Dashboard snapshot={idle} now={100} />)
+  expect(restored.container.querySelector('[data-session-id="one"]')).toBeNull()
+  restored.rerender(<Dashboard snapshot={snapshot} now={100} />)
+  expect(restored.container.querySelector('[data-session-id="one"]')?.textContent).toContain('Later')
+  restored.rerender(<Dashboard snapshot={idle} now={100} />)
   expect(restored.container.querySelector('[data-session-id="one"]')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
   const row = restored.container.querySelector<HTMLElement>('[data-session-id="one"]')!

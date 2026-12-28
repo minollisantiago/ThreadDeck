@@ -107,11 +107,12 @@ it('keeps the open read thread in Active only until navigation leaves it', () =>
   expect(visibleProjects(idle, 'no match', 'active', 100, true, new Set(), new Set(), 'a')).toHaveLength(0)
 })
 
-it.each([true, false])('excludes Later from Active even when pinned, unread, working or selected (verified=%s)', verified => {
-  const later = new Set(['a', 'b']), pinned = new Set(['a']), unread = new Set(['b'])
-  expect(visibleProjects(projects, '', 'active', 100, verified, unread, pinned, 'a', later)).toEqual([])
-  expect(visibleProjects(projects, '', 'later', 100, verified, unread, pinned, 'a', later)).toHaveLength(2)
-  expect(visibleProjects(projects, '', 'all', 100, verified, unread, pinned, 'a', later)).toHaveLength(2)
+it.each([true, false])('shows Later in Active only for verified work (verified=%s)', verified => {
+  const later = new Set(['a', 'b']), pinned = new Set(['b']), unread = new Set(['b'])
+  const active = visibleProjects(projects, '', 'active', 100, verified, unread, pinned, 'b', later)
+  expect(active.map(p => p.id)).toEqual(verified ? ['one'] : [])
+  expect(visibleProjects(projects, '', 'later', 100, verified, unread, pinned, 'b', later)).toHaveLength(2)
+  expect(visibleProjects(projects, '', 'all', 100, verified, unread, pinned, 'b', later)).toHaveLength(2)
 })
 
 it('limits legacy pin-only Active inclusion to ten per project, using recency before search/grouping', () => {

@@ -4,6 +4,7 @@ import { pinnedThreadLimit } from './thread-window'
 export type Filter = 'active' | 'all' | 'working' | 'attention' | 'recent' | 'later'
 export type Grouping = 'project' | 'state'
 export const isGrouping = (value: unknown): value is Grouping => value === 'project' || value === 'state'
+const isWorking = (session: Session) => session.agentCount > 0 || session.status === 'working'
 
 export function stateGroups(projects: Project[], verified: boolean, unread: ReadonlySet<string>, pinned: ReadonlySet<string> = new Set()) {
   const groups = [
@@ -13,7 +14,7 @@ export function stateGroups(projects: Project[], verified: boolean, unread: Read
     { id: 'unknown', label: 'Status unavailable' },
   ].map(group => ({ ...group, threads: [] as { session: Session; project: Project }[] }))
   for (const project of projects) for (const session of project.sessions) {
-    const state = verified && (session.agentCount > 0 || session.status === 'working') ? 'working'
+    const state = verified && isWorking(session) ? 'working'
       : unread.has(session.id) || verified && isAttention(session.status) ? 'attention' : !verified ? 'unknown' : 'idle'
     groups.find(group => group.id === state)!.threads.push({ session, project })
   }
@@ -33,7 +34,10 @@ export function visibleProjects(projects: Project[], query: string, filter: Filt
     const matches = !search || `${project.name} ${session.title}`.toLocaleLowerCase().includes(search)
     if (!matches) return false
     if (filter === 'later') return later.has(session.id)
-    if (filter === 'active') return !later.has(session.id) && (!verified || isActive(session) || unread.has(session.id) || activePins.has(session.id) || session.id === selectedSession)
+    if (filter === 'active') {
+      if (later.has(session.id)) return verified && isWorking(session)
+      return !verified || isActive(session) || unread.has(session.id) || activePins.has(session.id) || session.id === selectedSession
+    }
     if (filter === 'working') return verified && session.agentCount > 0
     if (filter === 'attention') return unread.has(session.id) || verified && isAttention(session.status)
     if (filter === 'recent') return session.updatedAt >= now - 24 * 60 * 60 * 1000
@@ -47,7 +51,7 @@ export function projectOrder(projects: Project[], verified: boolean, unread: Rea
   })
 }
 function compareSessions(a: Session, b: Session, verified: boolean, unread: ReadonlySet<string>, pinned: ReadonlySet<string>) {
-  const priority = (session: Session) => verified && (session.agentCount > 0 || session.status === 'working') ? 0 : unread.has(session.id) ? 1 : verified && isAttention(session.status) ? 2 : 3
+  const priority = (session: Session) => verified && isWorking(session) ? 0 : unread.has(session.id) ? 1 : verified && isAttention(session.status) ? 2 : 3
   return priority(a) - priority(b) || Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)
 }
 export function sessionOrder(sessions: Session[], verified: boolean, unread: ReadonlySet<string> = new Set(), pinned: ReadonlySet<string> = new Set()) {
