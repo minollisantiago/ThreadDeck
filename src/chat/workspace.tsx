@@ -269,7 +269,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
       <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}>
         <div style={{ display: calendarSection ? 'none' : 'block', height: '100%' }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></div>
         {calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}
-        <VoiceHub reveal={() => narrow ? setDrawer(true) : setSidebar(true)} />
+        <VoiceHub thread={documentSection ? undefined : active?.threadId} open={id => { const session = sessions.find(s => s.threadId === id); if (session) open(session) }} reveal={() => narrow ? setDrawer(true) : setSidebar(true)} />
       </aside>
     </div>}
     {!detached && hasPane && !narrow && sidebar && <div className="chat-resizer" role="separator" tabIndex={0} aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={sidebarMinWidth} aria-valuemax={maxWidth} aria-valuenow={sidebarWidth} onPointerDown={event => {

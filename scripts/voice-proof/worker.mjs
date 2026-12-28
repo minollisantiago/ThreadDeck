@@ -11,8 +11,19 @@ const local = createRequire(cli)
 const load = name => import(new URL(name, pathToFileURL(cli)))
 const abort = new AbortController()
 let input = () => {}
+const pending = new Map()
+let sequence = 0
+function workspace(input, turnId) {
+  return new Promise(resolve => {
+    const rpc = ++sequence
+    const timer = setTimeout(() => { pending.delete(rpc); resolve({ unavailable: true }) }, 15000)
+    pending.set(rpc, value => { clearTimeout(timer); resolve(value) })
+    process.send({ rpc, input, turnId })
+  })
+}
 process.on('message', message => {
   if (message === 'stop') abort.abort()
+  else if (message.rpc) { pending.get(message.rpc)?.(message.result); pending.delete(message.rpc) }
   else input(message)
 })
 process.on('disconnect', () => process.exit())
@@ -40,7 +51,7 @@ async function main() {
     }
     if (url === agent.DEFAULT_RESPONSES_URL) {
       const body = JSON.parse(init.body)
-      body.tools = body.tools.filter(t => t.type === 'function' && t.name === 'active_sessions')
+      body.tools = body.tools.filter(t => t.type === 'function' && ['active_sessions', 'workspace'].includes(t.name))
       init = { ...init, body: JSON.stringify(body) }
     }
     return request(url, { ...init, redirect: 'error' })
@@ -51,7 +62,7 @@ async function main() {
       login: () => voice.chatGPTCredential({ dbFile: server.opencodeDbFile() }),
       decoder: () => new Opus(48000, 2, Opus.Application.VOIP),
     },
-    signal: abort.signal, lookup, receive: handler => { input = handler },
+    signal: abort.signal, lookup, workspace: process.argv[3] === 'desktop' ? workspace : undefined, receive: handler => { input = handler },
     send: data => { if (!abort.signal.aborted && process.connected) process.send(data) },
   })
 }

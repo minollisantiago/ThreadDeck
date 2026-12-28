@@ -8,7 +8,7 @@ import { usePlugins } from './context'
 import './voice.css'
 
 type Call = { media?: ReturnType<typeof connectMedia>; since?: number }
-export function VoiceHub({ reveal }: { reveal: () => void }) {
+export function VoiceHub({ reveal, thread, open }: { reveal: () => void; thread?: string; open: (id: string) => void }) {
   const plugin = usePlugins()?.plugins.find(p => p.id === 'voice')
   const call = useRef<Call | null>(null)
   const [view, setView] = useState<MediaUpdate>({})
@@ -54,6 +54,7 @@ export function VoiceHub({ reveal }: { reveal: () => void }) {
     return () => window.removeEventListener('keydown', key, true)
   }, [plugin, reveal])
   useEffect(() => () => stop(), [])
+  useEffect(() => { if (view.ready) call.current?.media?.select(thread) }, [thread, view.ready])
   useEffect(() => {
     if (!view.ready) return
     const id = setInterval(() => { if (call.current?.since) setElapsed((performance.now() - call.current.since) / 1000) }, 500)
@@ -62,7 +63,7 @@ export function VoiceHub({ reveal }: { reveal: () => void }) {
   if (!plugin?.enabled) return null
   if (!calling) return <div className="voice-start">{view.error ? <><span role="alert">{view.error}</span><button aria-label="Dismiss" onClick={() => stop()}><X /></button></> : <button onClick={toggle}><AudioLines />Voice Hub <kbd>Ctrl+Shift+Space</kbd></button>}</div>
   return <section className="voice-hub" aria-label="Voice Hub"><div>
-    <strong>Voice Hub</strong><span role="status">{!view.ready ? 'Connecting…' : view.muted ? 'Muted' : view.speaking ? 'Speaking' : 'Listening'}</span>
+    {view.action ? <button className="voice-target" title={view.action} disabled={!view.thread} onClick={() => view.thread && open(view.thread)}>{view.action}</button> : <strong>Voice Hub</strong>}<span role="status">{!view.ready ? 'Connecting…' : view.muted ? 'Muted' : view.speaking ? 'Speaking' : 'Listening'}</span>
     <time>{audioTime(elapsed)}</time>
     <button disabled={!view.ready} aria-label={view.muted ? 'Unmute' : 'Mute'} onClick={() => call.current?.media?.mute(!view.muted)}>{view.muted ? <MicOff /> : <Mic />}</button>
     <button className="voice-end" aria-label="End call" onClick={() => stop()}><PhoneOff /></button>

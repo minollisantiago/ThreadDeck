@@ -38,7 +38,7 @@ const proposalStore = new ProposalStore()
 const retention = retentionHandler(port, new Retention(path.join(process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck'), 'session-exports'), source, monitor,
   () => proposalStore.references()))
 const proposals = proposalHandler(port, proposalStore, monitor)
-const pluginHost = createPluginHost()
+const pluginHost = createPluginHost(undefined, () => monitor.read())
 const plugins = pluginHandler(port, pluginHost)
 const vite = production ? null : await (await import('vite')).createServer({
   root, server: { middlewareMode: true, hmr: { port: port + 1, host: '127.0.0.1' } }, appType: 'spa',
