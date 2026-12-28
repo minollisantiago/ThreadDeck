@@ -26,6 +26,7 @@ import { CatchUpPane } from './catch-up'
 import { SidebarToggle } from './sidebar-toggle'
 import { ManagementHost } from './sections'
 import { PluginsProvider } from '../plugins/context'
+import { VoiceHub } from '../plugins/voice-hub'
 import { PluginManager, PluginWorkspace, requestedPluginSection } from '../plugins/views'
 import { ReviewSummaryCache } from './review-summary'
 import './workspace.css'
@@ -255,7 +256,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const navigateSection = (value: WorkspaceSection) => {
     setSection(value)
     if (value === 'management' || section === 'management' && value === 'threads') { setDrawer(false); return }
-    if (value === 'plugins') { setDrawer(false); setSidebar(false) } else if (narrow) setDrawer(true); else setSidebar(true)
+    if (value === 'plugins' && !document.body.dataset.voiceCall) { setDrawer(false); setSidebar(false) } else if (narrow) setDrawer(true); else setSidebar(true)
   }
   const selectedId = documentSection && section !== 'management' ? null : active?.id || null
   return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={selectedId}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
@@ -265,7 +266,11 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {!detached && <div className="workspace-rail-host" ref={setRailHost} />}
     {!detached && hasPane && narrow && <button className="chat-drawer-backdrop" data-open={drawer} aria-hidden={!drawer} tabIndex={drawer ? 0 : -1} aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
     {!detached && <div className={`chat-sidebar-slot ${hasPane && narrow ? 'mobile' : ''}`} data-open={sidebarOpen}>
-      <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}><div style={{ display: calendarSection ? 'none' : 'contents' }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></div>{calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}</aside>
+      <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}>
+        <div style={{ display: calendarSection ? 'none' : 'block', height: '100%' }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></div>
+        {calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}
+        <VoiceHub reveal={() => narrow ? setDrawer(true) : setSidebar(true)} />
+      </aside>
     </div>}
     {!detached && hasPane && !narrow && sidebar && <div className="chat-resizer" role="separator" tabIndex={0} aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={sidebarMinWidth} aria-valuemax={maxWidth} aria-valuenow={sidebarWidth} onPointerDown={event => {
       const element = event.currentTarget; element.setPointerCapture(event.pointerId)

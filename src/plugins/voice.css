@@ -1,0 +1,13 @@
+.chat-manager:has(.voice-hub,.voice-start) { display:flex;flex-direction:column }
+.chat-manager:has(.voice-hub,.voice-start) > div:first-child { flex:1;min-height:0;overflow:hidden }
+.voice-hub,.voice-start { flex:none;margin:10px 15px 15px;font:12px var(--font-mono,monospace) }
+.voice-hub { padding:14px 15px 8px;border:1px solid #4b435c;border-radius:14px;background:linear-gradient(115deg,#252431,#1e1d29);color:#ededf3 }
+.voice-hub > div,.voice-start,.voice-start button { display:flex;align-items:center;gap:9px }
+.voice-start button { padding:7px 9px;flex:1;justify-content:center;border-radius:8px;color:inherit;background:var(--row);cursor:pointer }
+.voice-start kbd { margin-left:auto;font-size:10px }.voice-start svg,.voice-hub svg { width:17px;height:17px }
+.voice-hub time { margin-left:auto;color:#c4c2d4 }.voice-hub span { color:#99e6c9;font-size:11px }
+.voice-hub button { display:grid;place-items:center;width:34px;height:34px;border:1px solid #454553;color:#ededf3;border-radius:50%;background:#31313e;cursor:pointer }
+.voice-hub .voice-end { color:#ff92ab;background:#492530;border-color:#713a4a }
+.voice-hub .chat-audio-track { height:60px;margin-top:5px }.voice-hub button:hover,.voice-start button:hover { filter:brightness(1.3) }
+body[data-voice-call] .chat-record-button { visibility:hidden }
+@container threaddeck-manager (max-width:360px) { .voice-hub strong { display:none } }

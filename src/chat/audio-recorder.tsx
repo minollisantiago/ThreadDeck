@@ -66,6 +66,7 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
     setSeconds(Math.floor(elapsed() / 1000))
   }
   async function start() {
+    if (document.body.dataset.voiceCall) return
     if (!enabled || !supported || recorder.current) return
     const token = ++generation.current
     submitOnStop.current = false; setPeaks([])
