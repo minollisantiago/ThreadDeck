@@ -221,6 +221,25 @@ export function attachThreadDeckBridge(bot) {
       async apply(sessionId, model) { result(await switchModel(bot, { sessionId, model })) },
     },
     models,
+    async voiceResult(threadId, messageId) {
+      const sessionID = bot.store.getState().roots[threadId]
+      const page = result(await oc(bot, 'message.list', client => client.message.list({ sessionID, order: 'desc', limit: 100 })))
+      const timeline = page.data.slice().reverse()
+      const index = timeline.findIndex(m => m.type === 'user' && m.id === `msg_discord_${messageId}`)
+      if (index < 0) return { state: 'submitted' }
+      // Don't attribute a later user's answer to this prompt or infer success
+      // from a quiet session, a tool step or a Discord acknowledgement.
+      for (const message of timeline.slice(index + 1)) {
+        if (message.type === 'user') return { state: 'unknown' }
+        if (message.type !== 'assistant') continue
+        if (message.error) return { state: 'failed' }
+        if (message.time.completed && message.finish === 'stop') {
+          const answer = message.content.filter(p => p.type === 'text').map(p => p.text).join(' ').trim()
+          return { state: 'completed', summary: answer.slice(0, 320) }
+        }
+      }
+      return { state: 'running' }
+    },
     async subscription(input, threadId) {
       // A provider name or a cached OAuth token alone is not proof of the
       // effective route. Inspect the resolved provider in this exact project.

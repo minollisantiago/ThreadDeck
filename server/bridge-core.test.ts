@@ -19,6 +19,13 @@ async function setup(overrides: Partial<BridgeAdapter> = {}) {
   const call = (route: string, input: Record<string, unknown> = {}) => bridge.handle(route, input, new AbortController().signal)
   return { get bridge() { return bridge }, adapter, call, filename, async restart() { await bridge.stop(); bridge = createClientBridge(adapter, filename) } }
 }
+it('blocks unverifiable voice routes before publication and keeps manual chat usable', async () => {
+  const { call, adapter } = await setup()
+  const input = { threadId: id, text: 'check search', requestId: crypto.randomUUID(), delivery: 'send' }
+  expect(await call('voice-submit', input)).toMatchObject({ data: { ok: false, error: { code: 'model_unavailable' } } })
+  expect(adapter.publish).not.toHaveBeenCalled()
+  expect(await call('submit', input)).toMatchObject({ data: { ok: true } })
+})
 it('returns the published payload including Components V2, never a harness transcript', async () => {
   const { call } = await setup()
   const result = await call('snapshot', { threadId: id })

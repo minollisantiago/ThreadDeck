@@ -13,6 +13,7 @@ export { invocation, modelControls, parseInvocation } from '../../shared/slash.t
 
 export interface BridgeAdapter {
   subscription?(input: ChatSubmission, thread?: string): Promise<boolean>
+  voiceResult?(thread: string, message: string): Promise<unknown>
   pendingThreads?(): Promise<string[]>
   action?(threadId: string, input: ChatAction): Promise<unknown>
   schedules?: ScheduleAdapter
@@ -265,6 +266,14 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
         }
         case 'submit': value = await submit(input); break
         case 'voice-submit': value = await submit(input, signal); break
+        case 'voice-result': {
+          const row = select.get(z.uuid().parse(input.id))
+          if (!row || !adapter.voiceResult) throw new ChatError('not_found', 'Unknown voice operation')
+          const receipt = receiptSchema.parse(JSON.parse(String(row.receipt)))
+          value = receipt.state === 'submitted' && receipt.threadId && receipt.messageIds[0]
+            ? await adapter.voiceResult(target(receipt.threadId), receipt.messageIds[0]) : { state: receipt.state }
+          break
+        }
         case 'operation': {
           const row = select.get(String(input.id)); if (!row) throw new ChatError('not_found', 'Unknown operation')
           value = JSON.parse(String(row.receipt)); break
