@@ -8,6 +8,10 @@ import type { Workspace } from '../../scripts/voice-proof/host.mjs'
 const query = z.object({ operation: z.enum(['projects', 'active', 'find', 'report', 'create', 'send', 'queue', 'confirm', 'cancel']), project: z.string().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(4000).optional() }).strict()
 const normalize = (value = '') => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const brief = (value: string) => value.replace(/\s+/g, ' ').slice(0, 90)
+function componentText(value: unknown, depth = 0): string {
+  if (!Array.isArray(value) || depth > 4) return ''
+  return value.map(part => part?.type === 10 && typeof part.content === 'string' ? part.content : componentText(part?.components, depth + 1)).join(' ').trim()
+}
 
 export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = localChatBridge()): Workspace {
   return (signal, display) => {
@@ -16,6 +20,46 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
     let pending: { intent: Intent; label: string; turn: string; expires: number } | undefined
     const submitted = new Set<string>()
     let unknown = false
+    let latest: string | undefined
+    function watch(intent: Intent, label: string) {
+      const id = intent.requestId
+      let last = '', thread = intent.threadId, timer: NodeJS.Timeout
+      const cancel = () => clearTimeout(timer)
+      signal.addEventListener('abort', cancel, { once: true })
+      async function check() {
+        if (signal.aborted) return
+        try {
+          const receipt = receiptSchema.parse(await bridge.call('operation', { id }, signal))
+          if (signal.aborted || receipt.id !== id) return
+          if (receipt.threadId) {
+            thread = receipt.threadId
+            if (latest === id) previous = thread
+          }
+          let state: string = receipt.state, summary = ''
+          if (state === 'submitted') {
+            const result = z.object({ state: z.enum(['submitted','running','completed','failed','unknown']), summary: z.string().max(320).optional() }).parse(await bridge.call('voice-result', { id }, signal))
+            if (signal.aborted) return
+            state = result.state
+            summary = result.summary || ''
+            if (state === 'submitted') state = intent.delivery === 'queue' ? 'queued' : 'accepted'
+            const snapshot = inventory?.()
+            const session = snapshot?.projects.flatMap(p => p.sessions).find(s => s.threadId === thread)
+            if (state === 'running' && session && snapshot?.health === 'connected' && ['input', 'permission'].includes(session.status)) state = 'waiting'
+          }
+          const final = ['failed','completed','unknown'].includes(state)
+          if (state === 'unknown') unknown = true
+          const action = `${state} · ${label}`
+          if (last !== action || final) display({ action, thread, ...(final && { announce: `${action}. ${state === 'unknown' ? 'Inspect delivery manually.' : summary}` }) })
+          last = action
+          if (final) { signal.removeEventListener('abort', cancel); return }
+        } catch {
+          if (!signal.aborted && last !== 'unavailable') display({ action: `Checking delivery · ${label}`, thread })
+          last = 'unavailable'
+        }
+        if (!signal.aborted) timer = setTimeout(check, last === 'unavailable' ? 8000 : 2500)
+      }
+      timer = setTimeout(check, 500)
+    }
     return async (input, selection, turn) => {
       const request = query.parse(input)
       const snapshot = inventory?.()
@@ -33,16 +77,19 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
         if (!snapshot.attentionAvailable || (intent.threadId ? !target || ['input','permission'].includes(target.status) : !snapshot.projects.some(p => p.id === intent.projectId))) return { blocked: 'Target unavailable or needs manual input.' }
         if (target && (target.status === 'working' || target.agentCount)) intent.delivery = 'queue'
         submitted.add(turn)
+        latest = intent.requestId
         try {
           const receipt = receiptSchema.parse(await bridge.call('voice-submit', intent, signal))
           if (receipt.id !== intent.requestId) throw new Error()
           if (signal.aborted) return { ended: true }
           previous = receipt.threadId
           display({ action: `${receipt.state} · ${label}`, thread: previous })
+          watch(intent, label)
           return { state: receipt.state, label, delivery: intent.delivery }
         } catch (error) {
           if (error instanceof ChatError && ['unsupported', 'model_unavailable', 'invalid', 'unlinked'].includes(error.code)) return { blocked: 'Cannot verify a supported ChatGPT subscription route and linked target. Check the prepared fork and model in manual chat.' }
           unknown = true
+          if (!signal.aborted) watch(intent, label)
           return { unknown: true, instruction: 'Inspect manual chat before resending. Never retry automatically.' }
         }
       }
@@ -73,6 +120,7 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
         return { clarify: true, matches: matches.slice(0, 6).map(describe) }
       }
       const match = matches[0], thread = match.s.threadId
+      latest = undefined
       previous = thread
       if (request.operation === 'send' || request.operation === 'queue') {
         if (['permission', 'input'].includes(match.status)) return { blocked: 'Resolve the pending request manually.' }
@@ -81,9 +129,9 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       display({ thread, action: `${match.status} · ${match.title}` })
       if (request.operation !== 'report') return describe(match)
       const result = await bridge.call('snapshot', { threadId: thread }, signal)
-      const messages = z.object({ messages: z.array(z.object({ content: z.string(), author: z.object({ bot: z.boolean().optional() }) })) }).parse(result).messages
-      const report = messages.reverse().find(m => m.author.bot && m.content.trim() && !m.content.startsWith('**ThreadDeck · local operator'))
-      return { ...describe(match), untrustedReport: report?.content.slice(0, 1200) ?? null }
+      const messages = z.object({ messages: z.array(z.object({ content: z.string(), components: z.unknown(), author: z.object({ bot: z.boolean().optional() }) })) }).parse(result).messages
+      const report = messages.reverse().filter(m => m.author.bot).map(m => m.content.trim() || componentText(m.components)).find(text => text && !text.startsWith('**ThreadDeck · local operator'))
+      return { ...describe(match), untrustedReport: report?.slice(0, 1200) ?? null }
     }
   }
 }

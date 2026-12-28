@@ -1,5 +1,6 @@
 // Durable submissions + Discord-message projection. No OpenCode messages enter this module.
 import { DatabaseSync } from 'node:sqlite'
+import { receiptSchema } from '../../shared/chat.ts'
 import { createHash, randomUUID } from 'node:crypto'
 import { z, ZodError } from 'zod'
 import { ChatError, defaultModelSchema, submitSchema, publishedMessageSchema, threadIdSchema, type ChatSubmission, type PublishedMessage, type MessageChange, type OperationReceipt, type ModelCatalog, type ModelChoice } from '../../shared/chat.ts'
@@ -13,6 +14,7 @@ export { invocation, modelControls, parseInvocation } from '../../shared/slash.t
 
 export interface BridgeAdapter {
   subscription?(input: ChatSubmission, thread?: string): Promise<boolean>
+  voiceResult?(thread: string, message: string): Promise<unknown>
   action?(threadId: string, input: ChatAction): Promise<unknown>
   schedules?: ScheduleAdapter
   profile?(userId?: string): Promise<unknown>
@@ -253,6 +255,14 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
         }
         case 'submit': value = await submit(input); break
         case 'voice-submit': value = await submit(input, signal); break
+        case 'voice-result': {
+          const row = select.get(z.uuid().parse(input.id))
+          if (!row || !adapter.voiceResult) throw new ChatError('not_found', 'Unknown voice operation')
+          const receipt = receiptSchema.parse(JSON.parse(String(row.receipt)))
+          value = receipt.state === 'submitted' && receipt.threadId && receipt.messageIds[0]
+            ? await adapter.voiceResult(target(receipt.threadId), receipt.messageIds[0]) : { state: receipt.state }
+          break
+        }
         case 'operation': {
           const row = select.get(String(input.id)); if (!row) throw new ChatError('not_found', 'Unknown operation')
           value = JSON.parse(String(row.receipt)); break

@@ -49,7 +49,7 @@ export function connectMedia(ticket, worklet, update) {
         context.createMediaStreamSource(stream).connect(node).connect(context.destination)
         update({ ready: true })
       }
-      if (event.action) update(event)
+      if (event.action) update({ ...event, thread: event.thread })
     }
   }
   start().catch(() => stop('Check microphone permission and audio devices.'))

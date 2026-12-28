@@ -12,7 +12,8 @@ async function setup() {
   const directory = await mkdtemp(path.join(tmpdir(), 'threaddeck-plugin-http-'))
   cleanup.push(() => rm(directory, { recursive: true, force: true }))
   const runtime = { execute: vi.fn(async () => ({ report: null, refreshing: false, error: null })), dispose: vi.fn(async () => {}) }
-  const host = new PluginHost(path.join(directory, 'plugins.json'), { calendar: { inspect: async () => ({ available: true, reason: null, timezone: 'UTC' }), load: async () => runtime } })
+  const adapter = { inspect: async () => ({ available: true, reason: null, timezone: 'UTC' }), load: async () => runtime }
+  const host = new PluginHost(path.join(directory, 'plugins.json'), { calendar: adapter, voice: adapter })
   cleanup.push(() => host.dispose())
   let handler: ReturnType<typeof pluginHandler>
   const server: Server = createServer((request, response) => { if (!handler(request, response)) response.writeHead(404).end() })
@@ -24,6 +25,17 @@ async function setup() {
   const post = (route: string, value: unknown, headers: Record<string, string> = {}) => fetch(`${url}/api/plugins${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(value) })
   return { url, post, runtime }
 }
+it('negotiates opt-in Voice and tears down only on disable', async () => {
+  const { url, post, runtime } = await setup()
+  expect((await (await fetch(`${url}/api/plugins`)).json()).plugins).toHaveLength(1)
+  expect((await (await fetch(`${url}/api/plugins?v=2`)).json()).plugins[1]).toMatchObject({ id: 'voice', enabled: false })
+  expect((await post('/voice/connect', {})).status).toBe(409)
+  await post('', { id: 'voice', enabled: true })
+  expect(runtime.execute).not.toHaveBeenCalled()
+  expect((await post('/voice/connect', {})).status).toBe(200)
+  await post('', { id: 'voice', enabled: false })
+  expect(runtime.dispose).toHaveBeenCalledOnce()
+})
 it('shares persistent enablement and enforces it on every backend operation', async () => {
   const { url, post, runtime } = await setup()
   expect((await (await fetch(`${url}/api/plugins`)).json()).plugins[0].enabled).toBe(false)
