@@ -4,7 +4,8 @@ import { pluginsResponseSchema, type PluginId, type PluginState } from '../../sh
 async function request(input?: { id: PluginId; enabled: boolean }) {
   const response = await fetch('/api/plugins', {
     signal: AbortSignal.timeout(12_000),
-    ...(input && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) }),
+    headers: { 'X-ThreadDeck-Plugins': '2', ...(input && { 'Content-Type': 'application/json' }) },
+    ...(input && { method: 'POST', body: JSON.stringify(input) }),
   })
   const value = await response.json()
   if (!response.ok) throw new Error(value.error || 'Plugins unavailable')

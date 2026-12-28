@@ -7,8 +7,9 @@ export const pluginDefinitions = [{
   capabilities: ['activity:read', 'git:read', 'conversation:open'],
   view: { section: 'plugin:calendar', label: 'Calendar', reportParameter: 'calendar-report' },
 }] as const
-export type PluginId = typeof pluginDefinitions[number]['id']
-export const pluginIdSchema = z.enum(['calendar'])
+// Voice contributes a persistent sidebar control, not a navigable report.
+export const pluginIdSchema = z.enum(['calendar', 'voice'])
+export type PluginId = z.infer<typeof pluginIdSchema>
 export const pluginStateSchema = z.object({
   id: pluginIdSchema, enabled: z.boolean(), available: z.boolean(), reason: z.string().nullable(),
   timezone: z.string(),

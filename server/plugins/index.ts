@@ -6,6 +6,17 @@ import { PluginHost } from './host.ts'
 export const weektraceDirectory = () => path.resolve(process.env.THREADDECK_WEEKTRACE_DIR || path.join(homedir(), '.calendar'))
 export function createPluginHost(dataDirectory = process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck')) {
   return new PluginHost(path.join(dataDirectory, 'plugins.json'), {
+    voice: {
+      async inspect() {
+        try {
+          const manifest = JSON.parse(await readFile(path.join(dataDirectory, 'kimaki-fork.json'), 'utf8'))
+          if (manifest.protocol !== 1 || manifest.upstreamVersion !== '1.4.0') throw new Error()
+          await access(path.join(path.dirname(manifest.cli), 'live-call.js'))
+          return { available: true, reason: null, timezone: 'UTC' }
+        } catch { return { available: false, reason: 'Prepare the ThreadDeck Kimaki fork to use Voice.', timezone: 'UTC' } }
+      },
+      async load() { throw new Error('Voice transport unavailable') },
+    },
     calendar: {
       async inspect() {
         const directory = weektraceDirectory()
