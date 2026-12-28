@@ -6,14 +6,14 @@ use rune::{El, ElementShader, Live, Phase, el};
 // Exponential retargeting is the closed form of Electron's
 // `value += (target - value) * (1 - exp(-dt * 7))`.
 // Live uniforms let the GPU ease between input events without rebuilding the UI per frame.
-struct PointerWarp { from: Live<[f32; 4]>, target: Live<[f32; 4]> }
-impl Default for PointerWarp {
-    fn default() -> Self { Self { from: Live::new([0.5, 0.5, 0.0, 0.0]), target: Live::new([0.5, 0.5, 0.0, 0.0]) } }
-}
+struct PointerWarp { from: Live<[f32; 4]>, target: Live<[f32; 4]>, rest: [f32; 4], rate: f64 }
 impl PointerWarp {
+    fn new(rest: [f32; 4], rate: f64) -> Self {
+        Self { from: Live::new(rest), target: Live::new(rest), rest, rate }
+    }
     fn sample(&self, now: f64) -> [f32; 3] {
         let from = self.from.get(); let target = self.target.get();
-        let ease = 1.0 - (-7.0 * (now - f64::from(target[3])).max(0.0)).exp() as f32;
+        let ease = 1.0 - (-self.rate * (now - f64::from(target[3])).max(0.0)).exp() as f32;
         std::array::from_fn(|i| from[i] + (target[i] - from[i]) * ease)
     }
     fn retarget(&self, value: [f32; 3], now: f64) {
@@ -23,13 +23,37 @@ impl PointerWarp {
         self.target.set([value[0], value[1], value[2], now as f32]);
     }
     fn reset(&self) {
-        self.from.set([0.5, 0.5, 0.0, 0.0]); self.target.set([0.5, 0.5, 0.0, 0.0]);
+        self.from.set(self.rest); self.target.set(self.rest);
     }
 }
 
-#[derive(Default)]
-pub struct Motion { paused_at: Option<f64>, offset: f64, pointer: PointerWarp }
+pub struct Motion {
+    paused_at: Option<f64>, offset: f64, pointer: PointerWarp,
+    eye_center: [f32; 2], gaze: PointerWarp,
+}
+impl Default for Motion {
+    fn default() -> Self {
+        Self { paused_at: None, offset: 0.0, pointer: PointerWarp::new([0.5, 0.5, 0.0, 0.0], 7.0),
+            eye_center: [0.0; 2], gaze: PointerWarp::new([0.0; 4], 22.0) }
+    }
+}
 impl Motion {
+    pub fn startup_mark(&self, mark: El, reduced: bool, visible: bool) -> El {
+        let (animate, offset) = self.timing(reduced, visible, 0.0);
+        mark.on_layout_tx(|s: &mut State, [x, y, w, h], tx| {
+            s.startup_loom.eye_center = [x + w * 0.5, y + h * 75.3 / 128.0];
+            tx.live_only();
+        }).shader(ElementShader::new(include_str!("loading/startup-mark.wgsl")).clock(animate)
+            .uniform_f32(offset).uniform_f32(if reduced { 1.0 } else { 0.0 })
+            .live_vec4(&self.gaze.from).live_vec4(&self.gaze.target).uniform_f32(self.gaze.rate as f32))
+    }
+    fn look_at(&self, [x, y]: [f32; 2], now: f64) {
+        // In the 128-unit brand artwork, both pupils have 5.25 units of safe travel.
+        let dx = x - self.eye_center[0];
+        let dy = y - self.eye_center[1];
+        let scale = 5.25 / (dx * dx + dy * dy + 90.0 * 90.0).sqrt();
+        self.gaze.retarget([dx * scale, dy * scale, 0.0], self.pointer_time(now));
+    }
     pub fn paused(&self) -> bool { self.paused_at.is_some() }
     pub fn toggle(&mut self, now: f64) {
         if let Some(at) = self.paused_at.take() { self.offset -= now - at; }
@@ -58,7 +82,11 @@ pub fn startup_input(view: El, reduced: bool) -> El {
     view.on_pointer_move_local(move |s: &mut State, p, tx| {
         if !reduced && s.window_visible && s.window_focused && !s.startup_loom.paused() {
             s.startup_loom.move_pointer(p.x, p.y, p.w, p.h, tx.t());
+            if !p.touch() { s.startup_loom.look_at([p.window_x, p.window_y], tx.t()); }
         }
+        tx.live_only();
+    }).on_hover_change(|s: &mut State, inside, tx| {
+        if !inside { s.startup_loom.gaze.retarget([0.0; 3], s.startup_loom.pointer_time(tx.t())); }
         tx.live_only();
     }).on_drag(move |s: &mut State, d, tx| {
         // Capture belongs to the non-control startup surface only. Rune delivers Up
@@ -66,11 +94,12 @@ pub fn startup_input(view: El, reduced: bool) -> El {
         if d.phase == Phase::Up { s.startup_loom.release_pointer(tx.t()); }
         else if !reduced && s.window_visible && s.window_focused && !s.startup_loom.paused() {
             s.startup_loom.move_pointer(d.x, d.y, d.w, d.h, tx.t());
+            if !d.touch() { s.startup_loom.look_at(d.window_point(), tx.t()); }
             if d.phase == Phase::Down { s.startup_loom.press_pointer(tx.t()); }
         }
         tx.live_only();
     }).child(el().key(if reduced { "startup-pointer-reduced" } else { "startup-pointer-active" }).size(0.0, 0.0).a11y_hidden()
-        .on_mount(|s: &mut State, tx| { s.startup_loom.pointer.reset(); tx.live_only(); }))
+        .on_mount(|s: &mut State, tx| { s.startup_loom.pointer.reset(); s.startup_loom.gaze.reset(); tx.live_only(); }))
 }
 
 pub fn background(s: &State, startup: bool, reduced: bool) -> El {

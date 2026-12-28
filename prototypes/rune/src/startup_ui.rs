@@ -13,10 +13,7 @@ fn action(s: &State, key: &str, label: &str, callback: impl Fn(&mut State, &mut 
 }
 fn brand(s: &State, reduced: bool) -> El {
     let t = s.preferences.theme();
-    let (animate, offset) = s.startup_loom.timing(reduced, s.window_visible, 0.0);
-    let mark = crate::shell::icon(s, "Brand", 62.0, t.accent)
-        .shader(ElementShader::new(include_str!("loading/startup-mark.wgsl")).clock(animate)
-            .uniform_f32(offset).uniform_f32(if reduced { 1.0 } else { 0.0 }));
+    let mark = s.startup_loom.startup_mark(crate::shell::icon(s, "Brand", 62.0, t.accent), reduced, s.window_visible);
     el().key("startup-brand").size(90.0, 90.0).a11y_hidden().center().child(mark)
 }
 fn hatch(color: Color, width: f32) -> El {
