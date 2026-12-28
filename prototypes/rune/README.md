@@ -33,8 +33,9 @@ eleventh pin in that project without restricting other projects. The disk update
 counts that project's thread IDs under the same OS lock, and pinning waits for
 project membership to be available rather than guessing a missing thread's channel.
 Legacy saved flags are retained; each project's newest ten non-Later pins keep
-otherwise-idle sessions in Active. Later remains excluded from Active, and All
-keeps its independent 30-session budget per project. Finder/history are unchanged.
+otherwise-idle sessions in Active. Threads saved for Later also appear in Active
+while live status confirms work is running. They stay saved in Later throughout.
+All keeps its independent 30-session budget per project. Finder/history are unchanged.
 
 Open a thread in a separate native window from its header. Each window has its
 own retained GPU tree, polling, reading position, editor and focus; opening an
