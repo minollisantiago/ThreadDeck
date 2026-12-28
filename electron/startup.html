@@ -31,7 +31,16 @@
     <div class="brand-mark" aria-hidden="true">
       <svg viewBox="0 0 32 32">
         <defs>
-          <image id="mark" href="brand.png" width="32" height="32"/>
+          <!-- Keep the eye artwork from favicon.svg inside both passes of the scan. -->
+          <linearGradient id="eye-fill" x2="0" y2="1"><stop stop-color="#fff8d2"/><stop offset="1" stop-color="#ffc879"/></linearGradient>
+          <g id="mark" transform="scale(.25)">
+            <image href="brand.png" width="128" height="128"/>
+            <g fill="url(#eye-fill)"><circle cx="42.85" cy="75.3" r="17"/><circle cx="85.15" cy="75.3" r="17"/></g>
+            <g class="hush-pupils" fill="#251533">
+              <circle cx="45.2" cy="73.42" r="9.78"/><circle cx="82.8" cy="73.42" r="9.78"/>
+              <circle fill="#fff5dd" cx="48.49" cy="68.72" r="3.1"/><circle fill="#fff5dd" cx="79.51" cy="68.72" r="3.1"/>
+            </g>
+          </g>
           <linearGradient id="scan-gradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="white" stop-opacity="0"/><stop offset=".45" stop-color="white" stop-opacity=".15"/><stop offset=".85" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
           <mask id="scan-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="32" height="32"><rect class="scan-band" x="0" y="-40" width="32" height="40" fill="url(#scan-gradient)"/></mask>
         </defs>

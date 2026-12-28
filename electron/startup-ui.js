@@ -30,3 +30,20 @@ desktop.onMaximized(maximized => {
   button.firstElementChild.toggleAttribute('hidden', maximized)
   button.lastElementChild.toggleAttribute('hidden', !maximized)
 })
+
+const mark = document.querySelector('.brand-mark svg')
+const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+function restEyes() { mark.style.removeProperty('--gaze') }
+window.addEventListener('pointermove', event => {
+  if (reducedMotion?.matches || event.pointerType === 'touch') return
+  const { left, top, width, height } = mark.getBoundingClientRect()
+  const dx = event.clientX - (left + width / 2)
+  const dy = event.clientY - (top + height * 75.3 / 128)
+  // Ease into the full 5.25-unit gaze, keeping both pupils inside their eyes.
+  const scale = 5.25 / Math.hypot(dx, dy, 90)
+  mark.style.setProperty('--gaze', `translate(${dx * scale}px, ${dy * scale}px)`)
+})
+document.documentElement.addEventListener('pointerleave', restEyes)
+window.addEventListener('blur', restEyes)
+window.addEventListener('pointercancel', restEyes)
+reducedMotion?.addEventListener('change', restEyes)
