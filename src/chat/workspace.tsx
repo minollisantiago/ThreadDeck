@@ -215,7 +215,9 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   useEffect(() => {
     if (!drawer || !narrow) return
     const previous = document.activeElement
-    manager.current?.querySelector<HTMLElement>('button,input,a')?.focus()
+    const voice = section === 'plugins' && manager.current?.querySelector<HTMLElement>('.voice-start button,.voice-end')
+    const focusFrame = voice ? requestAnimationFrame(() => voice.focus({ preventScroll: true })) : 0
+    if (!voice) manager.current?.querySelector<HTMLElement>('button,input,a')?.focus()
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.closest('[role="menu"]'))) return
       if (document.querySelector('dialog[open], .profile-popup:popover-open')) return
@@ -228,7 +230,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
       }
     }
     window.addEventListener('keydown', key)
-    return () => { window.removeEventListener('keydown', key); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
+    return () => { cancelAnimationFrame(focusFrame); window.removeEventListener('keydown', key); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() }
   }, [drawer, narrow])
   const active = target?.session ? sessions.find(s => s.id === target.session!.id) || target.session : undefined
   const selected = target ? { ...target, ...(active && { session: active }) } : null
@@ -240,6 +242,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const maxWidth = Math.max(sidebarMinWidth, Math.floor((viewportWidth - (detached ? 0 : 88)) * sidebarMaxRatio)), sidebarWidth = Math.max(sidebarMinWidth, Math.min(width, maxWidth))
   const hasPane = Boolean(target) || documentSection || summaryPreparing
   const sidebarOpen = !detached && (!hasPane || (narrow ? drawer : sidebar))
+  const revealSidebar = () => narrow ? setDrawer(true) : setSidebar(true)
   const toggleSidebar = () => { if (hasPane) { if (narrow) setDrawer(value => !value); else setSidebar(value => !value) } }
   const closeCatchUp = () => {
     catchUp.close()
@@ -256,7 +259,10 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const navigateSection = (value: WorkspaceSection) => {
     setSection(value)
     if (value === 'management' || section === 'management' && value === 'threads') { setDrawer(false); return }
-    if (value === 'plugins' && !document.body.dataset.voiceCall) { setDrawer(false); setSidebar(false) } else if (narrow) setDrawer(true); else setSidebar(true)
+    // Settings must be reachable behind the narrow drawer. Never persist a
+    // collapsed desktop sidebar just because the user opened Plugins.
+    if (value === 'plugins' && narrow) setDrawer(false)
+    else revealSidebar()
   }
   const selectedId = documentSection && section !== 'management' ? null : active?.id || null
   return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={selectedId}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
@@ -269,7 +275,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
       <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}>
         <div style={{ display: calendarSection ? 'none' : 'block', height: '100%' }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></div>
         {calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}
-        <VoiceHub thread={documentSection ? undefined : active?.threadId} open={id => { const session = sessions.find(s => s.threadId === id); if (session) open(session) }} reveal={() => narrow ? setDrawer(true) : setSidebar(true)} />
+        <VoiceHub thread={documentSection ? undefined : active?.threadId} open={id => { const session = sessions.find(s => s.threadId === id); if (session) open(session) }} reveal={revealSidebar} />
       </aside>
     </div>}
     {!detached && hasPane && !narrow && sidebar && <div className="chat-resizer" role="separator" tabIndex={0} aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={sidebarMinWidth} aria-valuemax={maxWidth} aria-valuenow={sidebarWidth} onPointerDown={event => {
@@ -280,7 +286,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     }} onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setWidth(Math.max(sidebarMinWidth, Math.min(maxWidth, sidebarWidth + (e.key === 'ArrowRight' ? 20 : -20)))) } }} />}
     {scheduleSection && <SchedulePane projects={projects} sidebar={toggleSidebar} sidebarOpen={sidebarOpen} />}
     {section === 'proposals' && <ProposalPane projects={projects} open={open} sidebar={toggleSidebar} sidebarOpen={sidebarOpen} narrow={narrow} />}
-    {section === 'plugins' && <Suspense fallback={<main className="chat-pane"><p role="status">Loading Plugins…</p></main>}><PluginManager /></Suspense>}
+    {section === 'plugins' && <Suspense fallback={<main className="chat-pane"><p role="status">Loading Plugins…</p></main>}><PluginManager showVoiceHub={revealSidebar} /></Suspense>}
     {section.startsWith('plugin:') && <PluginWorkspace section={section} projects={projects} open={open} sidebarHost={pluginSidebarHost} />}
     {section === 'threads' && hasPane && <div className="catch-up-workspace">
     {catchUp.tabOpen && <nav className="catch-up-tabs" aria-label="Workspace tabs"><div className="catch-up-tab" data-active={summaryVisible}><button onClick={showCatchUp} aria-pressed={summaryVisible}><Newspaper size={13} />Review summary</button><button onClick={closeCatchUp} aria-label="Close review summary tab"><X size={12} /></button></div>{target && <button className="catch-up-session-tab" onClick={() => catchUp.leave()} aria-pressed={!summaryVisible}>{target.session?.title || 'New thread'}</button>}</nav>}
