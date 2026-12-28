@@ -94,12 +94,16 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
     if (type === 'MESSAGE_DELETE') return record(id, { type: 'delete', id: String(data.id) })
     if (type === 'MESSAGE_DELETE_BULK') { for (const mid of data.ids as string[] || []) record(id, { type: 'delete', id: mid }); return }
     if (type !== 'MESSAGE_CREATE' && type !== 'MESSAGE_UPDATE') return
+    // discord.js mutates nested raw fields after this listener returns (e.g.
+    // mention.member.user points back to mention). Own the wire data before
+    // either the change log or a pending partial edit can retain those cycles.
+    const update = structuredClone(data)
     const old = projections.get(id)!.messages.get(String(data.id))
-    const parsed = publishedMessageSchema.safeParse({ ...old, ...data })
+    const parsed = publishedMessageSchema.safeParse({ ...old, ...update })
     if (parsed.success) record(id, { type: 'upsert', message: parsed.data })
     else {
       const p = projections.get(id)!
-      p.partial.set(String(data.id), { ...p.partial.get(String(data.id)), ...data })
+      p.partial.set(String(data.id), { ...p.partial.get(String(data.id)), ...update })
       if (p.partial.size > 500) p.partial.delete(p.partial.keys().next().value!)
       epoch = randomUUID()
       for (const wake of p.wake) wake()

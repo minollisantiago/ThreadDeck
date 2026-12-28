@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, it, vi } from 'vitest'
-import { chatHandler } from './chat'
+import { chatHandler, localChatBridge } from './chat'
 import { mkdtemp, rm, readFile, stat, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
@@ -19,6 +19,19 @@ async function setup(data?: string, download?: typeof fetch) {
   server.on('request', (request, response) => { if (!handler(request, response)) response.writeHead(404).end() })
   return { url: `http://127.0.0.1:${port}`, call }
 }
+it('distinguishes Kimaki lock server failures after HTTP 200 from incompatible responses', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'threaddeck-lock-')); directories.push(directory)
+  await writeFile(path.join(directory, 'lock-token'), 'a'.repeat(64))
+  vi.stubEnv('KIMAKI_DATA_DIR', directory)
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(Response.json({ error: 'Kimaki request failed. Check kimaki logs.' }))
+    .mockResolvedValueOnce(Response.json({ unexpected: true })))
+  try {
+    const bridge = localChatBridge()
+    await expect(bridge.call('snapshot', {})).rejects.toMatchObject({ code: 'unavailable' })
+    await expect(bridge.call('snapshot', {})).rejects.toMatchObject({ code: 'version_mismatch' })
+  } finally { vi.unstubAllGlobals(); vi.unstubAllEnvs() }
+})
 it('rejects cross-origin writes before contacting Kimaki', async () => {
   const { url, call } = await setup()
   const response = await fetch(`${url}/api/chat/submit`, { method: 'POST', headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' }, body: '{}' })
