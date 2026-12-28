@@ -2,9 +2,10 @@ import { access, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { PluginHost } from './host.ts'
+import type { Snapshot } from '../../shared/model.ts'
 
 export const weektraceDirectory = () => path.resolve(process.env.THREADDECK_WEEKTRACE_DIR || path.join(homedir(), '.calendar'))
-export function createPluginHost(dataDirectory = process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck')) {
+export function createPluginHost(dataDirectory = process.env.THREADDECK_DATA_DIR || path.join(homedir(), '.local/share/threaddeck'), inventory?: () => Snapshot) {
   return new PluginHost(path.join(dataDirectory, 'plugins.json'), {
     voice: {
       async inspect() {
@@ -17,7 +18,8 @@ export function createPluginHost(dataDirectory = process.env.THREADDECK_DATA_DIR
       },
       async load() {
         const { startProof } = await import('../../scripts/voice-proof/host.mjs')
-        const transport = await startProof(true)
+        const { voiceTools } = await import('./voice.ts')
+        const transport = await startProof(true, voiceTools(inventory))
         return {
           async execute(operation, input) {
             if (operation !== 'connect') throw new Error('Unknown voice operation')

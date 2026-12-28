@@ -35,7 +35,7 @@ const sessions = sessionHandler(port, monitor)
 const schedules = scheduleHandler(port)
 const proposalStore = new ProposalStore()
 const proposals = proposalHandler(port, proposalStore, monitor)
-const pluginHost = createPluginHost()
+const pluginHost = createPluginHost(undefined, () => monitor.read())
 const plugins = pluginHandler(port, pluginHost)
 const vite = production ? null : await (await import('vite')).createServer({
   root, server: { middlewareMode: true, hmr: { port: port + 1, host: '127.0.0.1' } }, appType: 'spa',

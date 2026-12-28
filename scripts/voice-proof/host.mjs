@@ -17,7 +17,7 @@ const files = new Map(await Promise.all(['index.html', 'client.js', 'audio.js'].
   file === 'index.html' ? '/' : `/${file}`, await readFile(new URL(file, import.meta.url)),
 ])))
 
-export async function startProof(desktop = false) {
+export async function startProof(desktop = false, workspace) {
   let capability = randomBytes(32).toString('hex')
   let origin, validUntil = 0, disposed = false
   if (desktop) {
@@ -43,10 +43,17 @@ export async function startProof(desktop = false) {
       // Whitelist the environment, never pass provider API keys or debugging flags.
       const env = Object.fromEntries(['PATH', 'HOME', 'XDG_DATA_HOME', 'KIMAKI_DATA_DIR', 'OPENCODE_DB', 'KIMAKI_OPENCODE_SERVICE_FILE']
         .filter(key => process.env[key]).map(key => [key, process.env[key]]))
-      const child = fork(new URL('worker.mjs', import.meta.url), [manifest.cli], {
+      const child = fork(new URL('worker.mjs', import.meta.url), [manifest.cli, ...(workspace ? ['desktop'] : [])], {
         env, execArgv: [], serialization: 'advanced', stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       })
       owner = child
+      let selection = '', selected = ''
+      const cancel = new AbortController()
+      const tools = workspace?.(cancel.signal, ({ announce, ...update }) => {
+        if (cancel.signal.aborted || ws.readyState !== ws.OPEN) return
+        ws.send(JSON.stringify(update))
+        if (announce && child.connected) child.send({ announce })
+      })
       let ready = false, stopped = false, alive = true, queued = 0
       const setup = setTimeout(() => stop('Connection timed out.'), 45000)
       const limit = desktop ? undefined : setTimeout(() => stop('Ten-minute proof complete.'), 600000)
@@ -58,6 +65,7 @@ export async function startProof(desktop = false) {
       function stop(error) {
         if (stopped) return
         stopped = true
+        cancel.abort()
         clearTimeout(setup); clearTimeout(limit); clearInterval(heartbeat)
         if (error && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ error }))
         ws.close()
@@ -74,11 +82,19 @@ export async function startProof(desktop = false) {
           queued++
           child.send(frame, error => { queued--; if (error) stop('Audio channel closed.') })
         }
+        else if (!binary && desktop && /^select:(?:\d{17,20})?$/.test(frame.toString())) selection = frame.toString().slice(7)
         else if (!binary && ['mute', 'resume'].includes(frame.toString())) child.send(frame.toString())
         else stop('Invalid desktop audio.')
       })
       child.on('message', message => {
         if (stopped || ws.readyState !== ws.OPEN) return
+        if (message.turn === 'user' || message.capture) selected = selection
+        if (message.capture) return
+        if (message.rpc && tools) {
+          const reply = result => { if (!stopped && child.connected) child.send({ rpc: message.rpc, result }) }
+          void tools(message.input, selected, message.turnId).then(reply, () => reply({ unavailable: true }))
+          return
+        }
         if (message.error) return stop(message.error)
         if (message.ready) { ready = true; clearTimeout(setup) }
         if (!Buffer.isBuffer(message)) ws.send(JSON.stringify(message))

@@ -31,6 +31,7 @@ pub struct Call {
     ticket:Option<mpsc::Receiver<Result<Value,String>>>, media:Option<Media>,
     starting:Option<Instant>, since:Option<Instant>, seconds:u64, muted:bool, speaking:bool,
     level:f32, at:f32, error:Option<String>,
+    selected:Option<String>, target:Option<String>, action:Option<String>,
 }
 impl Call {
     pub fn active(&self)->bool { self.starting.is_some() || self.since.is_some() }
@@ -65,16 +66,22 @@ pub fn poll(s:&mut State,now:f64)->bool {
         c.ticket=None;
         match ticket.and_then(Media::launch){Ok(m)=>c.media=Some(m),Err(e)=>return c.fail(e)}
     }
-    let Some(media)=&c.media else{return false};
+    let Some(media)=&mut c.media else{return false};
     let mut changed=false;
     for _ in 0..32 {
         let event=match media.events.try_recv(){Ok(v)=>v,Err(mpsc::TryRecvError::Empty)=>break,Err(_)=>return c.fail("Voice helper disconnected.".into())};
         changed=true;
+        if let Some(action)=event["action"].as_str(){c.action=Some(action.chars().take(19).collect());c.target=event["thread"].as_str().map(String::from);}
         if event["ended"]==true{return c.fail(event["error"].as_str().unwrap_or("Call ended").into());}
         if event["ready"]==true{c.since=Some(Instant::now());c.starting=None;}
         if let Some(level)=event["level"].as_f64(){c.level=level as f32; c.at=now as f32;}
         if let Some(muted)=event["muted"].as_bool(){c.muted=muted;}
         if let Some(speaking)=event["speaking"].as_bool(){c.speaking=speaking;}
+    }
+    let selected=if s.plugins.visible || s.schedules.visible || s.proposals.visible {None}else{s.thread.clone()};
+    if c.since.is_some() && c.selected!=selected {
+        c.selected=selected;
+        if writeln!(media.child.stdin.as_mut().unwrap(),"select:{}",c.selected.as_deref().unwrap_or("")).is_err(){return c.fail("Lost voice controls.".into());}
     }
     let seconds=c.since.map_or(0,|t|t.elapsed().as_secs());
     changed|=seconds!=c.seconds;c.seconds=seconds;changed
@@ -90,6 +97,9 @@ pub fn sidebar(s:&State,content:El)->El {
         let status=if c.starting.is_some(){"Connecting…"}else if c.muted{"Muted"}else if c.speaking{"Speaking"}else{"Listening"};
         let animate=c.since.is_some()&&!c.muted&&!s.transcript_reduced_motion.get()&&s.window_visible;
         let controls=row().w_full().gap(5.0).center_y()
+            .child(if let Some(action)=&c.action {button(t,"voice-target",action,false,|s,tx|{
+                if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|Some(&item.thread_id)==s.voice_call.target.as_ref()).cloned(){crate::open_thread(s,session,tx);}
+            }).grow(1.0).min_w(0.0).clip()}else{el().w(0.0)})
             .child(text(status).color(t.ink).grow(1.0))
             .child(text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60)).color(t.muted))
             .child(button(t,"voice-mute",if c.muted{"Unmute"}else{"Mute"},c.muted,|s,_|{

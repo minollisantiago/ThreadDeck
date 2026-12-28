@@ -55,6 +55,7 @@ export function connectMedia(ticket, worklet, update) {
   start().catch(() => stop('Check microphone permission and audio devices.'))
   return {
     stop: leave,
+    select(thread = '') { if (!stopped && socket?.readyState === WebSocket.OPEN) socket.send(`select:${thread}`) },
     mute(value) {
       if (stopped || socket?.readyState !== WebSocket.OPEN) return
       muted = value

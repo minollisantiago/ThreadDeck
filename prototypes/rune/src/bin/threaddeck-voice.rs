@@ -19,7 +19,8 @@ fn main() {
     let proxy = events.create_proxy();
     std::thread::spawn(move || {
         for cmd in std::io::stdin().lock().lines().map_while(Result::ok) {
-            if !matches!(cmd.as_str(),"mute"|"resume") || proxy.send_event(cmd).is_err(){break;}
+            let selection=cmd.strip_prefix("select:").is_some_and(|id|id.len()<=20 && id.bytes().all(|b|b.is_ascii_digit()));
+            if !(selection || matches!(cmd.as_str(),"mute"|"resume")) || proxy.send_event(cmd).is_err(){break;}
         }
         let _ = proxy.send_event("end".into());
     });
@@ -45,6 +46,7 @@ fn main() {
             match cmd.as_str(){
                 "mute"=>{let _=web.evaluate_script("window.muteVoice(true)");},
                 "resume"=>{let _=web.evaluate_script("window.muteVoice(false)");},
+                value if value.starts_with("select:")=>{let _=web.evaluate_script(&format!("window.selectVoice('{}')",&value[7..]));},
                 _=>*control=ControlFlow::Exit,
             }
         }
