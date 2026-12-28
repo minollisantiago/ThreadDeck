@@ -1,15 +1,18 @@
 // AudioWorklet process blocks are not aligned to Kimaki's 960-sample frames.
 class CallAudio extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super()
     this.input = new Int16Array(960)
     this.index = 0
     this.queue = []
     this.playing = false
     this.offset = 0
+    this.meter = options?.processorOptions?.relay
+    this.count = this.micEnergy = this.outputEnergy = 0
     this.port.onmessage = ({ data }) => {
       if (typeof data === 'boolean') {
         this.muted = data
+        this.micEnergy = 0
         this.index = 0
         return
       }
@@ -31,6 +34,15 @@ class CallAudio extends AudioWorkletProcessor {
         speaker[i] = frame[this.offset++] / 32768
         if (this.offset === frame.length) { this.queue.shift(); this.offset = 0 }
       } else this.playing = false
+      // Measure actual playout (after jitter buffering), including while muted.
+      if (this.meter) {
+        if (!this.muted && mic) this.micEnergy += mic[i] * mic[i]
+        this.outputEnergy += speaker[i] * speaker[i]
+        if (++this.count === 1920) {
+          this.port.postMessage({ mic: Math.sqrt(this.micEnergy / this.count), agent: Math.sqrt(this.outputEnergy / this.count) })
+          this.count = this.micEnergy = this.outputEnergy = 0
+        }
+      }
     }
     return true
   }

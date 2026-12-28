@@ -1,19 +1,23 @@
-import { useEffect, useRef, useState } from 'react'
-import { AudioLines, Mic, MicOff, PhoneOff, X } from 'lucide-react'
+import { createContext, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { Mic, MicOff, PhoneOff, X } from 'lucide-react'
 import { connectMedia, type MediaUpdate } from '../../shared/voice/media.js'
 import worklet from '../../scripts/voice-proof/audio.js?url&no-inline'
-import { AuroraRibbon } from '../chat/aurora-ribbon'
+import { Relay } from './voice-relay'
 import { audioTime } from '../../shared/audio'
 import { usePlugins } from './context'
 import './voice.css'
 
 type Call = { media?: ReturnType<typeof connectMedia>; since?: number }
-export function VoiceHub({ reveal, thread, open }: { reveal: () => void; thread?: string; open: (id: string) => void }) {
+export const VoiceControls = createContext<{ calling: boolean; toggle: () => void } | null>(null)
+export function VoiceHub({ reveal, thread, open, toggleRef, calling, setCalling }: {
+  reveal: () => void; thread?: string; open: (id: string) => void
+  toggleRef: Ref<() => void>; calling: boolean; setCalling: (value: boolean) => void
+}) {
   const plugin = usePlugins()?.plugins.find(p => p.id === 'voice')
   const call = useRef<Call | null>(null)
   const [view, setView] = useState<MediaUpdate>({})
   const [elapsed, setElapsed] = useState(0)
-  const [calling, setCalling] = useState(false)
+  useImperativeHandle(toggleRef, () => toggle)
   function stop(error?: string) {
     const old = call.current
     call.current = null
@@ -61,11 +65,12 @@ export function VoiceHub({ reveal, thread, open }: { reveal: () => void; thread?
     return () => clearInterval(id)
   }, [view.ready])
   if (!plugin?.enabled) return null
-  if (!calling) return <div className="voice-start">{view.error ? <><span role="alert">{view.error}</span><button aria-label="Dismiss" onClick={() => stop()}><X /></button></> : <button onClick={toggle}><AudioLines />Voice Hub <kbd>Ctrl+Shift+Space</kbd></button>}</div>
+  if (!calling) return view.error ? <div className="voice-error"><span role="alert">{view.error}</span><button aria-label="Dismiss" onClick={() => stop()}><X /></button></div> : null
+  const status = !view.ready ? 'Connecting…' : (view.output || 0) > .04 && (view.output || 0) >= (view.level || 0) ? 'Agent' : view.muted ? 'Muted' : (view.level || 0) > .04 ? 'You' : 'Listening'
   return <section className="voice-hub" aria-label="Voice Hub"><div>
-    {view.action ? <button className="voice-target" title={view.action} disabled={!view.thread} onClick={() => view.thread && open(view.thread)}>{view.action}</button> : <strong>Voice Hub</strong>}<span role="status">{!view.ready ? 'Connecting…' : view.muted ? 'Muted' : view.speaking ? 'Speaking' : 'Listening'}</span>
+    {view.action ? <button className="voice-target" title={view.action} disabled={!view.thread} onClick={() => view.thread && open(view.thread)}>{view.action}</button> : <strong>Voice Hub</strong>}<span data-speaker={status} role="status">{status}</span>
     <time>{audioTime(elapsed)}</time>
     <button disabled={!view.ready} aria-label={view.muted ? 'Unmute' : 'Mute'} onClick={() => call.current?.media?.mute(!view.muted)}>{view.muted ? <MicOff /> : <Mic />}</button>
     <button className="voice-end" aria-label="End call" onClick={() => stop()}><PhoneOff /></button>
-  </div><div className="chat-audio-track"><AuroraRibbon peaks={[(view.level || 0) ** 2 / 3]} paused={!!view.muted || !view.ready} /></div></section>
+  </div><Relay view={view} /></section>
 }

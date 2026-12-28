@@ -26,7 +26,7 @@ import { CatchUpPane } from './catch-up'
 import { SidebarToggle } from './sidebar-toggle'
 import { ManagementHost } from './sections'
 import { PluginsProvider } from '../plugins/context'
-import { VoiceHub } from '../plugins/voice-hub'
+import { VoiceControls, VoiceHub } from '../plugins/voice-hub'
 import { PluginManager, PluginWorkspace, requestedPluginSection } from '../plugins/views'
 import { ReviewSummaryCache } from './review-summary'
 import './workspace.css'
@@ -81,6 +81,8 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const detached = Boolean(detachedSession)
   const [section, setSection] = useState<WorkspaceSection>(() => !detached && requestedPluginSection(window.location.search) || 'threads')
   const [railHost, setRailHost] = useState<HTMLDivElement | null>(null)
+  const voiceToggle = useRef<(() => void) | null>(null)
+  const [calling, setCalling] = useState(false)
   const [pluginSidebarHost, setPluginSidebarHost] = useState<HTMLDivElement | null>(null)
   const [managementHost, setManagementHost] = useState<HTMLDivElement | null>(null)
   const calendarSection = section === 'plugin:calendar'
@@ -215,7 +217,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   useEffect(() => {
     if (!drawer || !narrow) return
     const previous = document.activeElement
-    const voice = section === 'plugins' && manager.current?.querySelector<HTMLElement>('.voice-start button,.voice-end')
+    const voice = manager.current?.querySelector<HTMLElement>('.voice-error button,.voice-end')
     const focusFrame = voice ? requestAnimationFrame(() => voice.focus({ preventScroll: true })) : 0
     if (!voice) manager.current?.querySelector<HTMLElement>('button,input,a')?.focus()
     const key = (event: KeyboardEvent) => {
@@ -273,9 +275,9 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {!detached && hasPane && narrow && <button className="chat-drawer-backdrop" data-open={drawer} aria-hidden={!drawer} tabIndex={drawer ? 0 : -1} aria-label="Close sidebar" onClick={() => setDrawer(false)} />}
     {!detached && <div className={`chat-sidebar-slot ${hasPane && narrow ? 'mobile' : ''}`} data-open={sidebarOpen}>
       <aside id="session-manager" ref={manager} inert={!sidebarOpen} aria-hidden={!sidebarOpen} data-open={sidebarOpen} className={`chat-manager ${hasPane && narrow ? 'drawer' : ''}`} aria-label={calendarSection ? 'Calendar summary' : 'Session manager'} {...(hasPane && narrow && drawer ? { role: 'dialog', 'aria-modal': true } : {})}>
-        <div style={{ display: calendarSection ? 'none' : 'block', height: '100%' }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></div>
+        <div style={{ display: calendarSection ? 'none' : 'block', height: '100%' }}><VoiceControls.Provider value={{ calling, toggle: () => voiceToggle.current?.() }}><ManagementHost.Provider value={managementHost}>{children}</ManagementHost.Provider></VoiceControls.Provider></div>
         {calendarSection && <div ref={setPluginSidebarHost} style={{ height: '100%', minHeight: 0 }} />}
-        <VoiceHub thread={documentSection ? undefined : active?.threadId} open={id => { const session = sessions.find(s => s.threadId === id); if (session) open(session) }} reveal={revealSidebar} />
+        <VoiceHub toggleRef={voiceToggle} calling={calling} setCalling={setCalling} thread={documentSection ? undefined : active?.threadId} open={id => { const session = sessions.find(s => s.threadId === id); if (session) open(session) }} reveal={revealSidebar} />
       </aside>
     </div>}
     {!detached && hasPane && !narrow && sidebar && <div className="chat-resizer" role="separator" tabIndex={0} aria-label="Resize sidebar" aria-orientation="vertical" aria-valuemin={sidebarMinWidth} aria-valuemax={maxWidth} aria-valuenow={sidebarWidth} onPointerDown={event => {
@@ -286,7 +288,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     }} onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setWidth(Math.max(sidebarMinWidth, Math.min(maxWidth, sidebarWidth + (e.key === 'ArrowRight' ? 20 : -20)))) } }} />}
     {scheduleSection && <SchedulePane projects={projects} sidebar={toggleSidebar} sidebarOpen={sidebarOpen} />}
     {section === 'proposals' && <ProposalPane projects={projects} open={open} sidebar={toggleSidebar} sidebarOpen={sidebarOpen} narrow={narrow} />}
-    {section === 'plugins' && <Suspense fallback={<main className="chat-pane"><p role="status">Loading Plugins…</p></main>}><PluginManager showVoiceHub={revealSidebar} /></Suspense>}
+    {section === 'plugins' && <Suspense fallback={<main className="chat-pane"><p role="status">Loading Plugins…</p></main>}><PluginManager /></Suspense>}
     {section.startsWith('plugin:') && <PluginWorkspace section={section} projects={projects} open={open} sidebarHost={pluginSidebarHost} />}
     {section === 'threads' && hasPane && <div className="catch-up-workspace">
     {catchUp.tabOpen && <nav className="catch-up-tabs" aria-label="Workspace tabs"><div className="catch-up-tab" data-active={summaryVisible}><button onClick={showCatchUp} aria-pressed={summaryVisible}><Newspaper size={13} />Review summary</button><button onClick={closeCatchUp} aria-label="Close review summary tab"><X size={12} /></button></div>{target && <button className="catch-up-session-tab" onClick={() => catchUp.leave()} aria-pressed={!summaryVisible}>{target.session?.title || 'New thread'}</button>}</nav>}

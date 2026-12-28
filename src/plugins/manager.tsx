@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef } from 'react'
+import { useContext } from 'react'
 import { AudioLines, CalendarRange, Puzzle, RefreshCw } from 'lucide-react'
 import { pluginDefinitions } from '../../shared/plugins'
 import { Button } from '../components/ui/button'
@@ -6,14 +6,9 @@ import { WorkspaceSectionsContext } from '../chat/sections'
 import { usePlugins } from './context'
 import './plugins.css'
 
-export default function PluginManager({ showVoiceHub }: { showVoiceHub: () => void }) {
+export default function PluginManager() {
   const host = usePlugins(), navigation = useContext(WorkspaceSectionsContext)
   const voice = host?.plugins.find(p => p.id === 'voice')
-  const previous = useRef(voice?.enabled)
-  useEffect(() => {
-    if (previous.current === false && voice?.enabled) showVoiceHub()
-    previous.current = voice?.enabled
-  }, [voice?.enabled, showVoiceHub])
   return <main className="chat-pane plugin-manager"><header className="chat-pane-header"><div><span className="chat-channel-name">WORKSPACE</span><strong className="chat-thread-title">Plugins</strong></div><Button variant="ghost" size="icon" aria-label="Refresh plugin settings" onClick={() => void host?.refresh()}><RefreshCw size={15} /></Button></header>
     <div className="plugin-document"><div className="plugin-kicker"><Puzzle size={15} />OPTIONAL TOOLS</div><h2>Your workspace, extended</h2><p>Enable the tools you want. Their views and processing load only when you use them.</p>
       {host?.error && <p className="plugin-error" role="alert">{host.error}</p>}
@@ -28,10 +23,10 @@ export default function PluginManager({ showVoiceHub }: { showVoiceHub: () => vo
       {voice && <section className="plugin-card" aria-labelledby="plugin-voice"><div className="plugin-card-heading">
         <AudioLines size={22} /><div><h3 id="plugin-voice">Voice Hub</h3><span>First-party · v1</span></div>
         <label className="plugin-enable"><input type="checkbox" checked={voice.enabled} disabled={host?.busy} onChange={event => void host?.enable('voice', event.target.checked)} />Enable Voice</label>
-      </div><p>Talk to ThreadDeck and direct coding sessions with your ChatGPT subscription. Start a call from the sidebar or press Ctrl+Shift+Space.</p>
+      </div><p>Talk to ThreadDeck and direct coding sessions with your ChatGPT subscription. Use the waveform button on the far-left rail or press Ctrl+Shift+Space to start or end a call.</p>
       <p className="plugin-capabilities">Access during a call: microphone audio sent to OpenAI · read and prompt linked sessions</p>
       {voice.reason && <p className="plugin-error">{voice.reason}</p>}
-      {voice.enabled && <Button variant="outline" onClick={showVoiceHub}>Show Voice Hub</Button>}</section>}
+      </section>}
       <p className="plugin-footnote">Trusted first-party plugins only. This host does not install or sandbox third-party code.</p>
     </div></main>
 }

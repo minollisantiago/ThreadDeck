@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-for (const width of [1630, 1240]) test(`enabling Voice reveals a usable sidebar control without connecting at ${width}px`, async ({ page }) => {
+for (const width of [1630, 1240]) test(`Voice appears only on the action rail until called at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 840 })
   await page.addInitScript(() => localStorage.setItem('threaddeck:chat-sidebar', 'false'))
   let enabled = false, connections = 0
@@ -9,25 +9,27 @@ for (const width of [1630, 1240]) test(`enabling Voice reveals a usable sidebar 
     if (request.method() === 'POST') enabled = request.postDataJSON().enabled
     return route.fulfill({ json: { plugins: ['calendar', 'voice'].map(id => ({ id, enabled: id === 'voice' && enabled, available: true, reason: null, timezone: 'UTC' })) } })
   })
-  await page.route('**/api/plugins/voice/connect', route => { connections++; return route.abort() })
+  let finish!: () => void
+  const pending = new Promise<void>(resolve => { finish = resolve })
+  await page.route('**/api/plugins/voice/connect', async route => { connections++; await pending; await route.abort() })
   await page.goto('/')
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
   const toggle = page.getByRole('checkbox', { name: 'Enable Voice' })
   await toggle.click()
-  const start = page.getByRole('button', { name: /^Voice Hub/ })
+  const start = page.locator('.workspace-rail-sections').getByRole('button', { name: 'Voice Hub' })
   await expect(start).toBeInViewport()
-  await start.click({ trial: true })
-  if (width === 1240) {
-    await expect(start).toBeFocused()
-    await page.keyboard.press('Escape')
-    await expect(start).toBeHidden()
-    await page.getByRole('button', { name: 'Show Voice Hub' }).click()
-    await expect(start).toBeFocused()
-    await start.click({ trial: true })
-    await page.keyboard.press('Escape')
-    await expect(start).toBeHidden()
-  }
-  await toggle.click()
-  await expect(page.locator('.voice-start')).toHaveCount(0)
+  await expect(page.locator('#session-manager')).not.toContainText('Voice Hub')
   expect(connections).toBe(0)
+  await start.click()
+  await expect(page.locator('.voice-hub canvas')).toBeInViewport()
+  await expect(page.locator('.voice-hub')).toHaveCSS('margin-top', '30px')
+  await expect.poll(() => connections).toBe(1)
+  await page.getByRole('button', { name: 'End call', exact: true }).click()
+  finish()
+  await expect(page.locator('.voice-hub')).toHaveCount(0)
+  await expect(page.locator('#session-manager')).not.toContainText('Voice Hub')
+  if (width === 1240) await page.keyboard.press('Escape')
+  await toggle.click()
+  await expect(start).toHaveCount(0)
+  expect(connections).toBe(1)
 })

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { CalendarDays, CalendarRange, Lightbulb, Menu, MessagesSquare, Monitor, PanelLeft, Puzzle, X } from 'lucide-react'
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { AudioLines, CalendarDays, CalendarRange, Lightbulb, Menu, MessagesSquare, Monitor, PanelLeft, Puzzle, X } from 'lucide-react'
+import { VoiceControls } from '../plugins/voice-hub'
 import { BrandLogo } from '../components/brand-logo'
 import { TooltipHint } from '../components/ui/tooltip'
 import { SidebarToggle } from './sidebar-toggle'
@@ -19,6 +20,8 @@ export function WorkspaceRail({ navigation, sidebarOpen, toggleSidebar, review, 
 }) {
   const preview = window.threaddeckDesktop?.openAppPreview
   const plugins = usePlugins()
+  const voice = useContext(VoiceControls)
+  const voiceLabel = voice?.calling ? 'End voice call' : 'Voice Hub'
   const [mobile, setMobile] = useState(() => innerWidth <= 760), [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null), id = useId(), titleId = useId()
   useEffect(() => {
@@ -38,6 +41,12 @@ export function WorkspaceRail({ navigation, sidebarOpen, toggleSidebar, review, 
     <div className="workspace-rail-sections" role="group" aria-label="Workspace sections">
       {sections.map(({ key, label, Icon }) => <TooltipHint key={key} label={label} disabled={mobile}><button type="button" className="workspace-rail-section" aria-label={label} aria-pressed={navigation?.section === key} onClick={() => navigate(key)}><Icon aria-hidden="true" />{mobile && <span>{label}</span>}</button></TooltipHint>)}
       {pluginDefinitions.filter(p => plugins?.plugins.some(state => state.id === p.id && state.enabled)).map(plugin => <TooltipHint key={plugin.id} label={plugin.view.label} disabled={mobile}><button type="button" className="workspace-rail-section" aria-label={plugin.view.label} aria-pressed={navigation?.section === plugin.view.section} onClick={() => navigate(plugin.view.section)}><CalendarRange aria-hidden="true" />{mobile && <span>{plugin.view.label}</span>}</button></TooltipHint>)}
+      {voice && plugins?.plugins.some(p => p.id === 'voice' && p.enabled) &&
+        <TooltipHint label={`${voiceLabel} · Ctrl+Shift+Space`} disabled={mobile}>
+          <button type="button" className="workspace-rail-section rail-voice" aria-label={voiceLabel} aria-pressed={voice.calling} aria-keyshortcuts="Control+Shift+Space" onClick={() => { close(); voice.toggle() }}>
+            <AudioLines aria-hidden="true" />{mobile && <span>{voiceLabel}</span>}
+          </button>
+        </TooltipHint>}
     </div>
     <div className="workspace-rail-bottom">
       <TooltipHint label="Plugins" disabled={mobile}><button type="button" className="workspace-rail-section" aria-label="Plugins" aria-pressed={navigation?.section === 'plugins'} onClick={() => navigate('plugins')}><Puzzle aria-hidden="true" />{mobile && <span>Plugins</span>}</button></TooltipHint>
