@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ThreadDeck · Voice test</title>
+<style>
+body { color-scheme:dark; background:#101014;color:#eeeef4;font:15px/1.6 system-ui;margin:0;display:grid;place-items:center;min-height:100vh }
+main { width:min(410px,88vw) } small,output { font:12px monospace;color:#afaebf } h1 {margin:8px 0 0;font-size:24px}
+section { margin:24px 0;padding:16px;border-radius:16px;background:#1e1d29;border:1px solid #494159 }
+header {display:flex;align-items:center;gap:10px}strong {flex:1;color:#a6efd4} button {border:1px solid #585566;background:#31313e;color:white;border-radius:24px;padding:9px 15px;cursor:pointer}
+button:hover {filter:brightness(1.3)} #start {background:#df799c;color:#101014;font-weight:bold}#end {color:#ff98b4;background:#492530;border-color:#713a4a}
+canvas {width:100%;height:62px;display:block;margin-top:10px}p {color:#c1becd}output {display:block;margin-top:12px}#error {color:#ffa6b4}
+</style>
+<main>
+  <small>ThreadDeck / Issue #5 · Local test</small>
+  <h1>Voice Hub</h1>
+  <p>Start a conversation, interrupt a reply, then ask “How many coding sessions are running?”</p>
+  <section>
+    <header><strong id="state" role="status">Ready</strong><time>00:00</time><button id="start">Start call</button><button id="mute" hidden>Mute</button><button id="end" hidden>End</button></header>
+    <canvas width="740" height="124"></canvas>
+    <output>Microphone off</output>
+  </section>
+  <div id="error" role="alert"></div>
+  <small>Kimaki · ChatGPT subscription · 10 min limit<br>Only session counts are available to the assistant. Microphone audio goes to OpenAI during the call.</small>
+</main>
+<script type="module" src="client.js"></script></html>
