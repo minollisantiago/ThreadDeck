@@ -6,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 
 const target = new URL('../assets/rail/', import.meta.url)
 await mkdir(target, { recursive: true })
-for (const name of ['MessagesSquare', 'CalendarDays', 'Lightbulb', 'CalendarRange', 'Puzzle', 'Sun', 'Moon', 'Settings', 'Newspaper', 'Monitor']) {
+for (const name of ['MessagesSquare', 'CalendarDays', 'Lightbulb', 'CalendarRange', 'AudioLines', 'Puzzle', 'Sun', 'Moon', 'Settings', 'Newspaper', 'Monitor']) {
   const svg = renderToStaticMarkup(React.createElement(lucide[name], { size: 24, strokeWidth: 2 }))
   const body = svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')
   await writeFile(new URL(`${name}.svg`, target), `<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</g>\n`)

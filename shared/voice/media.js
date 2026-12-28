@@ -1,6 +1,20 @@
 // Shared by Electron's main frame and the dedicated, one-call Rune media helper.
 export function connectMedia(ticket, worklet, update) {
-  let socket, context, stream, node, stopped = false, muted = false, speakingUntil = 0
+  let socket, context, stream, node, stopped = false, muted = false
+  // Each voice owns its own attack, release and travel clock. Short gaps
+  // between syllables keep a wave moving; a new turn starts at its edge.
+  function envelope() {
+    let level = 0, time = 0
+    return rms => {
+      const target = Math.min(1, Math.max(0, (rms - .005) * 13))
+      level += (target - level) * (target > level ? .66 : .29)
+      if (level < .025) level = 0
+      time = level ? time + .04 : 0
+      return { level, time }
+    }
+  }
+  let micLevel = envelope()
+  const agentLevel = envelope()
   const timeout = setTimeout(() => stop('Voice connection timed out.'), 50000)
   function stop(error) {
     if (stopped) return
@@ -24,22 +38,23 @@ export function connectMedia(ticket, worklet, update) {
     if (stopped) { mic.getTracks().forEach(track => track.stop()); return }
     stream = mic
     mic.getAudioTracks()[0].onended = () => stop('Microphone disconnected.')
-    node = new AudioWorkletNode(context, 'call-audio', { outputChannelCount: [1] })
+    node = new AudioWorkletNode(context, 'call-audio', { outputChannelCount: [1], processorOptions: { relay: true } })
     node.onprocessorerror = () => stop('Audio processing failed.')
     socket = new WebSocket(`ws://127.0.0.1:${ticket.port}/call`, ticket.token)
     socket.binaryType = 'arraybuffer'
     socket.onclose = () => stop('Voice connection closed.')
     node.port.onmessage = ({ data }) => {
-      if (stopped || muted || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > 12000) return
-      socket.send(data)
-      const pcm = new Int16Array(data)
-      const rms = Math.sqrt(pcm.reduce((sum, v) => sum + v * v, 0) / pcm.length) / 32768
-      update({ level: Math.min(1, rms * 12 + .03), speaking: performance.now() < speakingUntil })
+      if (stopped || socket.readyState !== WebSocket.OPEN) return
+      if (data instanceof ArrayBuffer) {
+        if (!muted && socket.bufferedAmount <= 12000) socket.send(data)
+        return
+      }
+      const user = micLevel(muted ? 0 : data.mic), agent = agentLevel(data.agent)
+      update({ level: user.level, micTime: user.time, output: agent.level, agentTime: agent.time })
     }
     socket.onmessage = ({ data }) => {
       if (stopped) return
       if (data instanceof ArrayBuffer) {
-        if (new Int16Array(data).some(v => Math.abs(v) > 850)) speakingUntil = performance.now() + 240
         node.port.postMessage(data, [data]); return
       }
       const event = JSON.parse(data)
@@ -62,7 +77,8 @@ export function connectMedia(ticket, worklet, update) {
       stream.getAudioTracks()[0].enabled = !muted
       node.port.postMessage(muted)
       socket.send(muted ? 'mute' : 'resume')
-      update({ muted, level: 0, speaking: false })
+      micLevel = envelope()
+      update({ muted, level: 0, micTime: 0 })
     },
   }
 }

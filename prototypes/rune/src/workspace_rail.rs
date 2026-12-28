@@ -34,6 +34,7 @@ fn motion(animated: bool) -> Anim {
 pub(super) fn symbol(name: &str, color: rune::Color, animated: bool) -> El {
     macro_rules! glyph { ($name:literal) => { &Icon { name: concat!("rail-", $name), view: 24.0, body: include_str!(concat!("../assets/rail/", $name, ".svg")) } }; }
     let icon: &'static Icon = match name {
+        "AudioLines" => glyph!("AudioLines"),
         "MessagesSquare" => glyph!("MessagesSquare"), "CalendarDays" => glyph!("CalendarDays"), "Lightbulb" => glyph!("Lightbulb"),
         "CalendarRange" => glyph!("CalendarRange"), "Puzzle" => glyph!("Puzzle"), "Sun" => glyph!("Sun"), "Moon" => glyph!("Moon"),
         "Settings" => glyph!("Settings"), "Newspaper" => glyph!("Newspaper"), "Monitor" => glyph!("Monitor"), _ => glyph!("SidebarToggle"),
@@ -92,7 +93,8 @@ pub fn configure_help(s: &State, cx: &mut Cx<State>) {
 pub fn view(s: &State, viewport: (f32, f32)) -> El {
     let t = s.preferences.theme(); let small = viewport.0 <= 760.0; let short = viewport.1 <= 650.0;
     let gap = if short { 8.0 } else if small { 16.0 } else { 20.0 };
-    let group_gap = if short || small { 4.0 } else { 14.0 };
+    let voice = crate::voice_call::enabled(s);
+    let group_gap = if short || small || (voice && viewport.1 < 800.0) { 4.0 } else { 14.0 };
     let mut sections = col().key("rail-sections").role("group").label("Workspace sections").gap(group_gap).pt(15.0).min_w(36.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.rule)
         .child(button(s, "rail-threads", "MessagesSquare", "Threads", s.conversation_visible(), false, |s, tx| {
@@ -107,6 +109,11 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
         .child(button(s, "rail-proposals", "Lightbulb", "Proposals", s.proposals.visible, false, |s, tx| { s.finder.clear(); crate::proposals::open(s, tx);crate::responsive::reveal(s,tx); }));
     if crate::calendar::allowed(s) {
         sections = sections.child(button(s, "rail-calendar", "CalendarRange", "Calendar", s.plugins.visible && s.plugins.calendar_view.visible, false, |s, tx| { s.finder.clear(); crate::plugins::open(s, tx); crate::calendar::open(s, tx); }));
+    }
+    if voice {
+        let active = s.voice_call.active();
+        let label = if active { "End voice call · Ctrl+Shift+Space" } else { "Voice Hub · Ctrl+Shift+Space" };
+        sections = sections.child(button(s, "rail-voice", "AudioLines", label, active, false, crate::voice_call::toggle));
     }
     sections = sections.child(button(s, "rail-moonlight", "Hush", "Scenes", s.moonlight.is_some(), false, crate::moonlight::toggle)
         .expanded(s.moonlight.is_some()).controls("moonlight-workspace"));

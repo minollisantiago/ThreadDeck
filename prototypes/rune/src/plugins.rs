@@ -95,14 +95,10 @@ fn change(s: &mut State, id: &'static str, previous: bool, enabled: bool) {
 pub fn poll(s: &mut State, now: f64) -> bool {
     if s.demo { return false; } let mut changed = false;
     if let Some(result) = s.plugins.worker.take() {
-        let voice_was_off = s.plugins.voice().is_some_and(|p| !p.enabled);
         changed = true; let w = &mut s.plugins; w.busy = false; w.ready = true; w.next_check = now + 2.0;
         match result {
             Ok(out) => { if let Some(data) = out.data { w.data = Some(data); w.fresh = Some(std::time::Instant::now()); } w.record = out.record; w.error = None; if w.record.is_some() { w.review = None; } },
             Err(e) => { if let Ok(r) = w.journal.load() { w.record = r; } w.error = Some(e); w.fresh = None; }
-        }
-        if voice_was_off && w.visible && !w.calendar_view.visible && w.voice().is_some_and(|p| p.enabled) {
-            show_voice_hub(s);
         }
     }
     if now >= s.plugins.next_check && !s.plugins.busy && s.plugins.review.is_none() {
@@ -112,10 +108,6 @@ pub fn poll(s: &mut State, now: f64) -> bool {
         s.plugins.worker.request((s.port, j, s.plugins.visible || s.plugins.data.is_none()), |(port, j, visible)| read(port, &j, visible));
     }
     changed
-}
-fn show_voice_hub(s: &mut State) {
-    if crate::responsive::narrow(s) { s.responsive.drawer = true; }
-    else if s.preferences.sidebar_hidden { s.preferences.sidebar_hidden = false; s.save_preferences(); }
 }
 fn dismiss(s: &mut State) {
     let w = &mut s.plugins; if w.busy { return; } let Some(r) = &w.record else { return; };
@@ -170,10 +162,7 @@ pub fn view_with_motion(s: &State, reduced: bool) -> El {
             }).checked(p.enabled).disabled(!w.writable() || w.review.is_some()));
         if let Some(reason) = &p.reason { card = card.child(crate::proposals::copy(s,reason)); }
         if p.enabled {
-            card = card.child(button(s,"plugin-voice-show","Show Voice Hub",|s,tx| {
-                show_voice_hub(s);
-                tx.focus(if s.voice_call.active() { "voice-end" } else { "voice-start" }, true);
-            }));
+            card = card.child(crate::proposals::copy(s,"Use the waveform button on the far-left rail to start or end a call."));
         }
         body = body.child(card);
     }

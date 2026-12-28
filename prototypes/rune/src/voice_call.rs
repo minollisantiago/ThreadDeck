@@ -29,16 +29,16 @@ impl Media {
 #[derive(Default)]
 pub struct Call {
     ticket:Option<mpsc::Receiver<Result<Value,String>>>, media:Option<Media>,
-    starting:Option<Instant>, since:Option<Instant>, seconds:u64, muted:bool, speaking:bool,
-    level:f32, at:f32, error:Option<String>,
+    starting:Option<Instant>, since:Option<Instant>, seconds:u64, muted:bool,
+    level:f32, output:f32, mic_time:f32, agent_time:f32, at:f32, error:Option<String>,
     selected:Option<String>, target:Option<String>, action:Option<String>,
 }
 impl Call {
     pub fn active(&self)->bool { self.starting.is_some() || self.since.is_some() }
     fn fail(&mut self,error:String)->bool { *self=Self{error:Some(error),..Default::default()};true }
 }
-fn enabled(s:&State)->bool { !s.demo && !s.detached && s.plugins.voice().is_some_and(|p|p.enabled) }
-fn toggle(s:&mut State,tx:&mut Tx){
+pub fn enabled(s:&State)->bool { !s.demo && !s.detached && s.plugins.voice().is_some_and(|p|p.enabled) }
+pub fn toggle(s:&mut State,tx:&mut Tx){
     if s.voice_call.active() {s.voice_call=Call::default();return;}
     if !enabled(s){return;}
     if crate::responsive::narrow(s){crate::responsive::reveal(s,tx);} else {s.preferences.sidebar_hidden=false;}
@@ -74,9 +74,15 @@ pub fn poll(s:&mut State,now:f64)->bool {
         if let Some(action)=event["action"].as_str(){c.action=Some(action.chars().take(19).collect());c.target=event["thread"].as_str().map(String::from);}
         if event["ended"]==true{return c.fail(event["error"].as_str().unwrap_or("Call ended").into());}
         if event["ready"]==true{c.since=Some(Instant::now());c.starting=None;}
-        if let Some(level)=event["level"].as_f64(){c.level=level as f32; c.at=now as f32;}
+        if let Some(level)=event["level"].as_f64(){
+            c.level=level as f32; c.at=now as f32;
+            c.mic_time=event["micTime"].as_f64().unwrap_or_default() as f32;
+            if let Some(output)=event["output"].as_f64(){
+                c.output=output as f32;
+                c.agent_time=event["agentTime"].as_f64().unwrap_or_default() as f32;
+            }
+        }
         if let Some(muted)=event["muted"].as_bool(){c.muted=muted;}
-        if let Some(speaking)=event["speaking"].as_bool(){c.speaking=speaking;}
     }
     let selected=if s.plugins.visible || s.schedules.visible || s.proposals.visible {None}else{s.thread.clone()};
     if c.since.is_some() && c.selected!=selected {
@@ -87,19 +93,19 @@ pub fn poll(s:&mut State,now:f64)->bool {
     changed|=seconds!=c.seconds;c.seconds=seconds;changed
 }
 pub fn sidebar(s:&State,content:El)->El {
-    if !enabled(s){return content;}
+    if !enabled(s) || (!s.voice_call.active() && s.voice_call.error.is_none()){return content;}
     let c=&s.voice_call;let t=s.preferences.theme();
     let mut hub=col().key("voice-hub").w_full().padding(10.0).gap(6.0).fill(t.surface).radius(12.0).border(1.0,t.rule);
     if !c.active(){
         if let Some(error)=&c.error{hub=hub.child(crate::proposals::copy(s,error));}
-        hub=hub.child(button(t,"voice-start","Voice Hub    Ctrl+Shift+Space",false,toggle).w_full());
+        hub=hub.child(button(t,"voice-dismiss","Dismiss",false,|s,_|s.voice_call.error=None).w_full());
     }else{
-        let status=if c.starting.is_some(){"Connecting…"}else if c.muted{"Muted"}else if c.speaking{"Speaking"}else{"Listening"};
-        let animate=c.since.is_some()&&!c.muted&&!s.transcript_reduced_motion.get()&&s.window_visible;
+        let status=if c.starting.is_some(){"Connecting…"}else if c.output>0.04 && c.output>=c.level{"Agent"}else if c.muted{"Muted"}else if c.level>0.04{"You"}else{"Listening"};
+        let animate=c.since.is_some()&&!s.transcript_reduced_motion.get()&&s.window_visible;
         let controls=row().w_full().gap(5.0).center_y()
             .child(if let Some(action)=&c.action {button(t,"voice-target",action,false,|s,tx|{
                 if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|item.thread_id.is_some() && item.thread_id==s.voice_call.target).cloned(){crate::open_thread(s,session,tx);}
-            }).grow(1.0).min_w(0.0).clip_x()}else{el().w(0.0)})
+            }).grow(1.0).min_w(0.0).clip_x()}else{text("Voice Hub").color(t.ink).min_w(0.0).clip_x()})
             .child(text(status).color(t.ink).grow(1.0))
             .child(text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60)).color(t.muted))
             .child(button(t,"voice-mute",if c.muted{"Unmute"}else{"Mute"},c.muted,|s,_|{
@@ -109,11 +115,12 @@ pub fn sidebar(s:&State,content:El)->El {
                 }
             }).disabled(c.since.is_none()))
             .child(button(t,"voice-end","End call",true,toggle));
-        let wave=ElementShader::new(include_str!("voice_aurora.wgsl")).clock(animate)
-            .uniform_f32(c.level).uniform_f32(if animate{c.at}else{0.0})
+        let wave=ElementShader::new(include_str!("voice_relay.wgsl")).clock(animate && c.level+c.output>0.0)
+            .uniform_f32(c.level).uniform_f32(c.output)
             .uniform_f32(if s.preferences.mode==crate::appearance::Mode::Light{0.62}else{1.0})
-            .uniform_f32(c.level).uniform_f32(c.at).uniform_f32(if animate{1.0}else{0.0});
-        hub=hub.child(controls).child(el().key("voice-call-wave").w_full().h(54.0).a11y_hidden().shader(wave));
+            .uniform_f32(if animate{c.mic_time}else{0.0}).uniform_f32(if animate{c.agent_time}else{0.0})
+            .uniform_f32(c.at).uniform_f32(if animate{1.0}else{0.0});
+        hub=hub.child(controls).child(el().key("voice-call-wave").w_full().h(64.0).a11y_hidden().shader(wave));
     }
-    col().key("voice-sidebar").h_full().w_full().gap(8.0).child(el().grow(1.0).min_h(0.0).w_full().clip_y().child(content)).child(hub)
+    col().key("voice-sidebar").h_full().w_full().gap(30.0).child(el().grow(1.0).min_h(0.0).w_full().clip_y().child(content)).child(hub)
 }
