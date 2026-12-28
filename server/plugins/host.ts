@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { pluginDefinitions, type PluginId, type PluginState } from '../../shared/plugins.ts'
+import { pluginIdSchema, type PluginId, type PluginState } from '../../shared/plugins.ts'
 
 export interface PluginRuntime {
   execute(operation: string, input: unknown): Promise<unknown>
@@ -27,7 +27,7 @@ export class PluginHost {
   private runtimes = new Map<PluginId, Promise<PluginRuntime>>()
   private serial: Promise<unknown> = Promise.resolve()
   private ready: Promise<void>
-  constructor(private file: string, private adapters: Record<PluginId, PluginAdapter>) {
+  constructor(private file: string, private adapters: { calendar: PluginAdapter; voice?: PluginAdapter }) {
     this.ready = this.restore()
     void this.ready.catch(() => {}) // Preserve a readable error without an unhandled startup rejection.
   }
@@ -35,14 +35,15 @@ export class PluginHost {
     try {
       const state = JSON.parse(await readFile(this.file, 'utf8'))
       if (!Array.isArray(state.enabled) || state.enabled.some((id: unknown) => typeof id !== 'string')) throw new Error('Invalid plugin preferences')
-      this.enabled = new Set(state.enabled.filter((id: string): id is PluginId => pluginDefinitions.some(p => p.id === id)))
+      this.enabled = new Set(state.enabled.filter((id: string): id is PluginId => pluginIdSchema.safeParse(id).success))
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   }
   async list() {
     await this.ready; await this.serial
-    return { plugins: await Promise.all(pluginDefinitions.map(async p => ({ id: p.id, enabled: this.enabled.has(p.id), ...await this.adapters[p.id].inspect() }))) }
+    return { plugins: await Promise.all(pluginIdSchema.options.filter(id => this.adapters[id]).map(async id => ({ id, enabled: this.enabled.has(id), ...await this.adapters[id]!.inspect() }))) }
   }
   async setEnabled(id: PluginId, enabled: boolean) {
+    if (!this.adapters[id]) throw new PluginError('Plugin unavailable', 404)
     const change = this.serial.then(async () => {
       await this.ready
       const next = new Set(this.enabled)
@@ -61,12 +62,14 @@ export class PluginHost {
   async execute(id: PluginId, operation: string, input: unknown) {
     await this.ready; await this.serial
     if (!this.enabled.has(id)) throw new PluginError('Enable this plugin in Plugins first.', 409)
-    const availability = await this.adapters[id].inspect()
+    const adapter = this.adapters[id]
+    if (!adapter) throw new PluginError('Plugin unavailable', 404)
+    const availability = await adapter.inspect()
     if (!availability.available) throw new PluginError(availability.reason || 'Plugin unavailable')
     if (!this.enabled.has(id)) throw new PluginError('Plugin disabled during activation.', 409)
     let runtime = this.runtimes.get(id)
     if (!runtime) {
-      runtime = this.adapters[id].load()
+      runtime = adapter.load()
       this.runtimes.set(id, runtime)
       void runtime.catch(() => { if (this.runtimes.get(id) === runtime) this.runtimes.delete(id) })
     }

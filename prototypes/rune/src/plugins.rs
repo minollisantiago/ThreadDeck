@@ -11,7 +11,8 @@ pub struct Plugin { pub id: String, pub enabled: bool, pub available: bool, pub 
 pub struct Inventory { pub plugins: Vec<Plugin> }
 pub fn decode(value: Value) -> Result<Inventory, String> {
     let data: Inventory = serde_json::from_value(value).map_err(|e| format!("Invalid plugin settings: {e}"))?;
-    if data.plugins.len() > 1 || data.plugins.iter().any(|p| p.id != "calendar" || p.timezone.trim().is_empty()) { return Err("Unsupported or duplicate plugin metadata; settings changes disabled".into()); }
+    let mut seen = std::collections::HashSet::new();
+    if data.plugins.iter().any(|p| !matches!(p.id.as_str(), "calendar" | "voice") || !seen.insert(&p.id) || p.timezone.trim().is_empty()) { return Err("Unsupported or duplicate plugin metadata; settings changes disabled".into()); }
     Ok(data)
 }
 struct Outcome { data: Option<Inventory>, record: Option<Record> }
@@ -25,6 +26,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(port: u16) -> Self { Self { calendar_collection: crate::calendar_collection::Collection::new(port), calendar_view: crate::calendar::Workspace::new(), visible: false, data: None, worker: Latest::default(), journal: Journal::new("plugin-settings", port), record: None, busy: false, ready: false, error: None, review: None, dismiss_checked: false, next_check: 0.0, fresh: None } }
     pub fn calendar(&self) -> Option<&Plugin> { self.data.as_ref()?.plugins.iter().find(|p| p.id == "calendar") }
+    pub fn voice(&self) -> Option<&Plugin> { self.data.as_ref()?.plugins.iter().find(|p| p.id == "voice") }
     fn writable(&self) -> bool { self.ready && !self.busy && self.error.is_none() && self.record.is_none() && self.fresh.is_some_and(|at| at.elapsed().as_secs() < 30) && self.calendar().is_some() }
 }
 fn wall() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
@@ -32,13 +34,13 @@ fn load(j: &Journal) -> Result<Option<Record>, String> {
     let r = j.load()?;
     if let Some(r) = &r {
         let id = request_id(&r.request)?; let p = &r.request["payload"];
-        if !p["enabled"].is_boolean() || p != &json!({"id":"calendar","enabled":p["enabled"]}) || !r.request["previousEnabled"].is_boolean()
+    if !matches!(p["id"].as_str(),Some("calendar" | "voice")) || !p["enabled"].is_boolean() || p != &json!({"id":p["id"],"enabled":p["enabled"]}) || !r.request["previousEnabled"].is_boolean()
             || r.receipt.as_ref().is_some_and(|v| v["id"] != id || !matches!(v["state"].as_str(), Some("succeeded" | "unknown")) || v["updatedAt"].as_u64().is_none()) { return Err("Invalid retained plugin setting; changes remain guarded".into()); }
     }
     Ok(r)
 }
 fn acknowledge(r: &Record, data: &Inventory) -> Result<Value, String> {
-    let p = data.plugins.iter().find(|p| p.id == "calendar").ok_or("Plugin response omitted Calendar")?;
+    let p = data.plugins.iter().find(|p| Some(p.id.as_str()) == r.request["payload"]["id"].as_str()).ok_or("Plugin response omitted requested setting")?;
     if Some(p.enabled) != r.request["payload"]["enabled"].as_bool() { return Err("Requested enabled state is not observed; result remains uncertain".into()); }
     // This acknowledges an observed setting, not runtime collection/report work.
     Ok(json!({"id":request_id(&r.request)?,"state":"succeeded","updatedAt":wall()}))
@@ -46,7 +48,7 @@ fn acknowledge(r: &Record, data: &Inventory) -> Result<Value, String> {
 fn read(port: u16, j: &Journal, remote: bool) -> Result<Outcome, String> {
     let record = load(j)?;
     let pending = record.as_ref().is_some_and(|r| !r.receipt.as_ref().is_some_and(|v| v["state"] == "succeeded"));
-    let data = if remote || pending { Some(client::get(port, "/api/plugins").and_then(decode)?) } else { None };
+    let data = if remote || pending { Some(client::get(port, "/api/plugins?v=2").and_then(decode)?) } else { None };
     if let (Some(r), Some(data)) = (&record, &data) { if pending { if let Ok(receipt) = acknowledge(r, data) { j.receipt(request_id(&r.request)?, receipt)?; } } }
     Ok(Outcome { data, record: load(j)? })
 }
@@ -69,14 +71,18 @@ fn submit(s: &mut State) {
     if s.demo || !s.plugins.writable() { return; }
     let Some(enabled) = s.plugins.review else { return; };
     let previous = s.plugins.calendar().unwrap().enabled;
+    change(s, "calendar", previous, enabled);
+}
+fn change(s: &mut State, id: &'static str, previous: bool, enabled: bool) {
+    if s.demo || !s.plugins.writable() { return; }
     if previous == enabled { s.plugins.error = Some("Setting changed during review. Close this review and refresh before changing it.".into()); return; }
-    let request = json!({"requestId":uuid::Uuid::new_v4().to_string(),"previousEnabled":previous,"payload":{"id":"calendar","enabled":enabled}});
+    let request = json!({"requestId":uuid::Uuid::new_v4().to_string(),"previousEnabled":previous,"payload":{"id":id,"enabled":enabled}});
     let j = s.plugins.journal.clone(); s.plugins.busy = true;
     s.plugins.worker.request((s.port, j, request), |(port, j, request)| {
-        let current = client::get(port, "/api/plugins").and_then(decode)?;
-        if current.plugins.iter().find(|p| p.id == "calendar").is_none_or(|p| Some(p.enabled) != request["previousEnabled"].as_bool()) { return Err("Setting changed before dispatch. Nothing was sent; refresh and review again.".into()); }
+        let current = client::get(port, "/api/plugins?v=2").and_then(decode)?;
+        if current.plugins.iter().find(|p| Some(p.id.as_str()) == request["payload"]["id"].as_str()).is_none_or(|p| Some(p.enabled) != request["previousEnabled"].as_bool()) { return Err("Setting changed before dispatch. Nothing was sent; refresh and review again.".into()); }
         let r = j.claim(request)?;
-        let result = client::post(port, "/api/plugins", &r.request["payload"]).and_then(decode).and_then(|data| {
+        let result = client::post(port, "/api/plugins?v=2", &r.request["payload"]).and_then(decode).and_then(|data| {
             j.receipt(request_id(&r.request)?, acknowledge(&r, &data)?)?; Ok(data)
         });
         let data = match result {
@@ -147,6 +153,16 @@ pub fn view_with_motion(s: &State, reduced: bool) -> El {
     } else { card = card.child(crate::proposals::copy(s, "Calendar settings unavailable. Refresh to load supported plugin metadata.").key("plugin-calendar-unavailable").role("status")); }
     body = body.child(card).child(crate::proposals::copy(s, "Disabling stops collection; saved reports are retained. Agents can continue using the WeekTrace CLI, instructions and standalone reports."))
         .child(crate::proposals::copy(s, "Trusted first-party plugins only. This host does not install or sandbox third-party code."));
+    if let Some(p) = w.voice() {
+        let mut card = col().key("plugin-voice-card").w_full().padding(20.0).gap(12.0).radius(12.0).border(1.0,t.rule)
+            .child(crate::proposals::copy(s,"Voice Hub · First-party · v1").font(TextStyle::new(16.0,500.0)))
+            .child(crate::proposals::copy(s,"Talk to ThreadDeck with Ctrl+Shift+Space. During calls, audio goes to OpenAI through Kimaki’s ChatGPT sign-in. Voice can read and prompt linked sessions."))
+            .child(button(s,"plugin-voice-toggle",if p.enabled {"Disable Voice"} else {"Enable Voice"},|s,_| {
+                if let Some(enabled) = s.plugins.voice().map(|p| p.enabled) { change(s,"voice",enabled,!enabled); }
+            }).checked(p.enabled).disabled(!w.writable() || w.review.is_some()));
+        if let Some(reason) = &p.reason { card = card.child(crate::proposals::copy(s,reason)); }
+        body = body.child(card);
+    }
     col().key("plugins-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0, t.rule)
         .child(row().w_full().padding(16.0).gap(8.0).wrap().child(crate::proposals::copy(s, "Workspace · Plugins").font(TextStyle::new(16.0, 500.0)).grow(1.0))
             .child(button(s, "plugins-refresh", "Refresh plugin settings", |s, _| refresh(s)).disabled(w.busy))

@@ -12,7 +12,10 @@ export function pluginHandler(port: number, host: PluginHost) {
     response.setHeader('Cache-Control', 'no-store'); response.setHeader('X-Content-Type-Options', 'nosniff'); response.setHeader('Referrer-Policy', 'no-referrer')
     if (!trustedRequest(request, port) || request.headers['sec-fetch-site'] === 'cross-site') { json(403, { error: 'Local requests only' }); return true }
     void (async () => {
-      if (pathname === '/api/plugins' && request.method === 'GET') return json(200, await host.list())
+      // Older Rune builds reject an inventory containing a second plugin.
+      const v2 = request.headers['x-threaddeck-plugins'] === '2' || request.url === '/api/plugins?v=2'
+      const inventory = (value: Awaited<ReturnType<PluginHost['list']>>) => json(200, v2 ? value : { plugins: value.plugins.filter(p => p.id === 'calendar') })
+      if (pathname === '/api/plugins' && request.method === 'GET') return inventory(await host.list())
       if (request.method !== 'POST') return json(405, { error: 'Method not allowed' })
       if (request.headers['content-type']?.split(';')[0] !== 'application/json') return json(415, { error: 'JSON content type required' })
       const chunks: Buffer[] = []; let size = 0
@@ -24,7 +27,7 @@ export function pluginHandler(port: number, host: PluginHost) {
       const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
       if (pathname === '/api/plugins') {
         const mutation = pluginMutationSchema.parse(input)
-        return json(200, await host.setEnabled(mutation.id, mutation.enabled))
+        return inventory(await host.setEnabled(mutation.id, mutation.enabled))
       }
       const match = /^\/api\/plugins\/([^/]+)\/([a-z-]+)$/.exec(pathname!)
       if (!match) return json(404, { error: 'Unknown plugin operation' })
