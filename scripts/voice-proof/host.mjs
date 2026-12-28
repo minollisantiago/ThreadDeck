@@ -17,13 +17,18 @@ const files = new Map(await Promise.all(['index.html', 'client.js', 'audio.js'].
   file === 'index.html' ? '/' : `/${file}`, await readFile(new URL(file, import.meta.url)),
 ])))
 
-export async function startProof() {
-  const capability = randomBytes(32).toString('hex')
+export async function startProof(desktop = false) {
+  let capability = randomBytes(32).toString('hex')
+  let origin, validUntil = 0, disposed = false
+  if (desktop) {
+    files.set('/native', Buffer.from('<!doctype html><script type="module" src="/native.js"></script>'))
+    for (const name of ['media','native']) files.set(`/${name}.js`, await readFile(new URL(`../../shared/voice/${name}.js`,import.meta.url)))
+  }
   const sockets = new WebSocketServer({ noServer: true, maxPayload: samples * 2, perMessageDeflate: false })
   let owner, host
   const server = createServer((req, res) => {
     const body = files.get(req.url)
-    if (!body || req.method !== 'GET' || req.headers.host !== host) return res.writeHead(404).end()
+    if (!body || req.method !== 'GET' || req.headers.host !== host || (desktop && ['/','/client.js'].includes(req.url))) return res.writeHead(404).end()
     res.writeHead(200, {
       'Content-Type': req.url === '/' ? 'text/html; charset=utf-8' : 'text/javascript',
       'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer',
@@ -31,9 +36,10 @@ export async function startProof() {
     }).end(body)
   })
   server.on('upgrade', (req, socket, head) => {
-    if (owner || req.url !== '/call' || req.headers.host !== host || req.headers.origin !== `http://${host}` ||
+    if (disposed || owner || (desktop && Date.now() >= validUntil) || req.url !== '/call' || req.headers.host !== host || req.headers.origin !== (origin ?? `http://${host}`) ||
         req.headers['sec-websocket-protocol'] !== capability) return socket.destroy()
     sockets.handleUpgrade(req, socket, head, ws => {
+      validUntil = 0
       // Whitelist the environment, never pass provider API keys or debugging flags.
       const env = Object.fromEntries(['PATH', 'HOME', 'XDG_DATA_HOME', 'KIMAKI_DATA_DIR', 'OPENCODE_DB', 'KIMAKI_OPENCODE_SERVICE_FILE']
         .filter(key => process.env[key]).map(key => [key, process.env[key]]))
@@ -43,7 +49,7 @@ export async function startProof() {
       owner = child
       let ready = false, stopped = false, alive = true, queued = 0
       const setup = setTimeout(() => stop('Connection timed out.'), 45000)
-      const limit = setTimeout(() => stop('Ten-minute proof complete.'), 600000)
+      const limit = desktop ? undefined : setTimeout(() => stop('Ten-minute proof complete.'), 600000)
       const heartbeat = setInterval(() => {
         if (!alive) return stop('Lost the desktop connection.')
         alive = false
@@ -86,7 +92,14 @@ export async function startProof() {
   host = `127.0.0.1:${server.address().port}`
   return {
     url: `http://${host}/#${capability}`,
-    close() { for (const ws of sockets.clients) ws.terminate(); server.close() },
+    issue(clientOrigin) {
+      if (owner || disposed) return null
+      capability = randomBytes(32).toString('hex')
+      origin = clientOrigin
+      validUntil = Date.now() + 45000
+      return { port: server.address().port, token: capability }
+    },
+    close() { disposed = true; for (const ws of sockets.clients) ws.terminate(); server.close() },
   }
 }
 

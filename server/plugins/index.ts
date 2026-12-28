@@ -15,7 +15,19 @@ export function createPluginHost(dataDirectory = process.env.THREADDECK_DATA_DIR
           return { available: true, reason: null, timezone: 'UTC' }
         } catch { return { available: false, reason: 'Prepare the ThreadDeck Kimaki fork to use Voice.', timezone: 'UTC' } }
       },
-      async load() { throw new Error('Voice transport unavailable') },
+      async load() {
+        const { startProof } = await import('../../scripts/voice-proof/host.mjs')
+        const transport = await startProof(true)
+        return {
+          async execute(operation, input) {
+            if (operation !== 'connect') throw new Error('Unknown voice operation')
+            const ticket = transport.issue((input as { origin?: string }).origin)
+            if (!ticket) return { error: 'Another window already has a call.' }
+            return ticket
+          },
+          async dispose() { transport.close() },
+        }
+      },
     },
     calendar: {
       async inspect() {

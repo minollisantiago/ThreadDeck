@@ -32,7 +32,7 @@ export function pluginHandler(port: number, host: PluginHost) {
       const match = /^\/api\/plugins\/([^/]+)\/([a-z-]+)$/.exec(pathname!)
       if (!match) return json(404, { error: 'Unknown plugin operation' })
       const id = pluginIdSchema.parse(match[1])
-      json(200, await host.execute(id, match[2], input))
+      json(200, await host.execute(id, match[2], id === 'voice' ? { origin: request.headers.origin } : input))
     })().catch(error => json(error instanceof PluginError ? error.status : error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 503,
       { error: error instanceof PluginError ? error.message : error instanceof z.ZodError ? error.issues.map(issue => issue.message).join('; ') : error instanceof SyntaxError ? 'Invalid JSON' : 'Plugin operation unavailable. Check the backend logs and try again.' }))
     return true
