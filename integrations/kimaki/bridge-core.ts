@@ -12,6 +12,7 @@ export { ChatError }
 export { invocation, modelControls, parseInvocation } from '../../shared/slash.ts'
 
 export interface BridgeAdapter {
+  subscription?(input: ChatSubmission, thread?: string): Promise<boolean>
   pendingThreads?(): Promise<string[]>
   action?(threadId: string, input: ChatAction): Promise<unknown>
   schedules?: ScheduleAdapter
@@ -120,8 +121,9 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
   function update(receipt: OperationReceipt, patch: Partial<OperationReceipt>) {
     Object.assign(receipt, patch, { updatedAt: Date.now() }); save.run(JSON.stringify(receipt), receipt.id)
   }
-  async function submit(value: unknown) {
+  async function submit(value: unknown, voice?: AbortSignal) {
     const input = submitSchema.parse(value)
+    if (voice && (input.kind !== 'prompt' || input.files.length || input.text.trimStart().startsWith('/') || input.initialModel !== undefined)) throw new ChatError('invalid', 'Voice supports plain prompts only')
     if (input.files.some(file => file.audioPrompt) && !adapter.transcribe) throw new ChatError('unsupported', 'This Kimaki bridge does not support audio prompts')
     const hash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
     const existing = select.get(input.requestId)
@@ -133,9 +135,11 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
     if (input.threadId) target(input.threadId)
     // Resolve only after checking the original request hash: a later change of
     // default must not change the identity of a retried operation.
-    const initialModel = input.initialModel === undefined ? defaultModel : input.initialModel
+    const initialModel = voice && input.projectId ? defaultModel ?? { providerID: 'openai', id: 'gpt-6.3-astra' } : input.initialModel === undefined ? defaultModel : input.initialModel
+    if (voice && ((input.projectId && initialModel?.providerID !== 'openai') || !await adapter.subscription?.(input, input.threadId))) throw new ChatError('model_unavailable', 'ChatGPT subscription route not verified')
     if (input.projectId && initialModel) await projectModels(input.projectId, initialModel)
     await adapter.validate(input)
+    if (voice?.aborted) throw new ChatError('unavailable', 'Voice disconnected')
     // Validation can await. Recheck so concurrent retries cannot insert twice.
     const raced = select.get(input.requestId)
     if (raced) {
@@ -157,6 +161,7 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
           if (initialModel) await adapter.initialModels!.apply(created.sessionId, initialModel)
         }
         const threadId = target(receipt.threadId)
+        if (voice && !await adapter.subscription?.(input, threadId)) { update(receipt, { state: 'failed', error: 'Subscription routing changed' }); return }
         update(receipt, { state: 'publishing' })
         await adapter.publish(input, threadId, id => update(receipt, { messageIds: [...receipt.messageIds, id] }))
         update(receipt, { state: 'published' })
@@ -166,6 +171,7 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
           prompt = await adapter.transcribe!(input, threadId, receipt.messageIds[0]!, id => update(receipt, { messageIds: [...receipt.messageIds, id] }))
         }
         update(receipt, { state: 'dispatching' })
+        if (voice && !await adapter.subscription?.(input, threadId)) { update(receipt, { state: 'failed', error: 'Subscription routing changed' }); return }
         await adapter.dispatch(prompt, threadId, receipt.messageIds[0]!)
         update(receipt, { state: 'submitted' })
       } catch (error) {
@@ -258,6 +264,7 @@ export function createClientBridge(adapter: BridgeAdapter, filename: string) {
           value = { cursor: current ? cursor(current) : '', resync, stale, changes: resync ? [] : current!.log.filter(e => e.sequence > sequence).map(e => e.change) }; break
         }
         case 'submit': value = await submit(input); break
+        case 'voice-submit': value = await submit(input, signal); break
         case 'operation': {
           const row = select.get(String(input.id)); if (!row) throw new ChatError('not_found', 'Unknown operation')
           value = JSON.parse(String(row.receipt)); break
