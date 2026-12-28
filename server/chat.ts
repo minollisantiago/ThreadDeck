@@ -28,7 +28,11 @@ export function localChatBridge(): ChatBridge {
     if (!response.ok) throw new ChatError('bridge_required', 'This Kimaki installation does not expose the chat bridge. Prepare and activate the local fork.')
     const raw: unknown = await response.json()
     const envelope = z.discriminatedUnion('ok', [z.object({ ok: z.literal(true), value: z.unknown() }), z.object({ ok: z.literal(false), error: z.object({ code: z.string(), message: z.string() }) })]).safeParse(raw)
-    if (!envelope.success) throw new ChatError('version_mismatch', 'Incompatible Kimaki chat bridge')
+    if (!envelope.success) {
+      // Kimaki's lock server can fail after sending HTTP 200, before it writes the envelope.
+      if (z.strictObject({ error: z.string() }).safeParse(raw).success) throw new ChatError('unavailable', 'Kimaki could not complete the request. Check the Kimaki logs.')
+      throw new ChatError('version_mismatch', 'Incompatible Kimaki chat bridge')
+    }
     if (!envelope.data.ok) throw new ChatError(envelope.data.error.code, envelope.data.error.message)
     return envelope.data.value
   } }

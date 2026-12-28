@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createClientBridge, type BridgeAdapter } from '../integrations/kimaki/bridge-core'
+import { historySchema } from '../shared/chat'
 
 const id = '100000000000000001', mid = '100000000000000002'
 const message = { id: mid, channel_id: id, content: 'Published Discord text', timestamp: '2026-10-24T00:00:00Z', author: { id: 'bot', username: 'Kimaki', bot: true }, components: [{ type: 17, components: [{ type: 10, content: 'A real callout' }] }] }
@@ -135,13 +136,29 @@ it('merges updates and delete tombstones recorded during a history fetch', async
   finish([message])
   expect(await snapshot).toMatchObject({ data: { ok: true, value: { messages: [] } } })
 })
+it('keeps live changes and reopened history serializable after discord.js enriches mentions', async () => {
+  const { bridge, call } = await setup()
+  const initial = await call('snapshot', { threadId: id })
+  const { cursor } = historySchema.parse(initial.data.value)
+  const mention = { id: 'user', member: {} }
+  bridge.ingest('MESSAGE_UPDATE', { channel_id: id, id: mid, content: 'Edited', edited_timestamp: '2026-10-24T00:01:00Z', mentions: [mention] })
+  // discord.js MessageMentions adds the back-reference after emitting raw.
+  Object.assign(mention.member, { user: mention })
+  const changes = await call('changes', { threadId: id, cursor })
+  const reopened = await call('snapshot', { threadId: id })
+  const edited = { content: 'Edited', mentions: [{ id: 'user', member: {} }] }
+  expect(JSON.parse(JSON.stringify(reopened.data))).toMatchObject({ ok: true, value: { messages: [edited] } })
+  expect(JSON.parse(JSON.stringify(changes.data))).toMatchObject({ ok: true, value: { changes: [{ type: 'upsert', message: edited }] } })
+})
 it('merges partial Gateway edits before a message has been fetched into the projection', async () => {
   let finish!: (messages: unknown[]) => void
   const { bridge, call } = await setup({ history: () => new Promise(resolve => { finish = resolve }) })
   const snapshot = call('snapshot', { threadId: id })
-  bridge.ingest('MESSAGE_UPDATE', { channel_id: id, id: mid, content: 'Edited while fetching', edited_timestamp: '2026-10-24T00:01:00Z' })
+  const mention = { id: 'user', member: {} }
+  bridge.ingest('MESSAGE_UPDATE', { channel_id: id, id: mid, content: 'Edited while fetching', edited_timestamp: '2026-10-24T00:01:00Z', mentions: [mention] })
+  Object.assign(mention.member, { user: mention })
   finish([message])
-  expect(await snapshot).toMatchObject({ data: { ok: true, value: { messages: [{ content: 'Edited while fetching' }] } } })
+  expect(JSON.parse(JSON.stringify((await snapshot).data))).toMatchObject({ ok: true, value: { messages: [{ content: 'Edited while fetching' }] } })
 })
 it('deduplicates concurrent submissions, publishes before dispatch and detects conflicts', async () => {
   const order: string[] = []
