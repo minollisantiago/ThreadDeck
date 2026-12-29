@@ -5,7 +5,7 @@ import type { Snapshot } from '../../shared/model.ts'
 import { localChatBridge, type ChatBridge } from '../chat.ts'
 import type { Workspace } from '../../scripts/voice-proof/host.mjs'
 
-const query = z.object({ operation: z.enum(['projects', 'active', 'find', 'report', 'create', 'send', 'queue', 'confirm', 'cancel']), project: z.string().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(4000).optional() }).strict()
+const query = z.object({ operation: z.enum(['projects', 'active', 'find', 'report', 'create', 'send', 'queue']), project: z.string().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(4000).optional() }).strict()
 const normalize = (value = '') => value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 const brief = (value: string) => value.replace(/\s+/g, ' ').slice(0, 90)
 function componentText(value: unknown, depth = 0): string {
@@ -17,8 +17,9 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
   return (signal, display) => {
     let previous: string | undefined
     type Intent = { requestId: string; text: string; projectId?: string; threadId?: string; delivery: 'queue' | 'send' }
-    let pending: { intent: Intent; label: string; turn: string; expires: number } | undefined
-    const submitted = new Set<string>()
+    // One submission per delegation. A clarification or report needs a fresh
+    // user request before it can lead to work, never a guess by the tool loop.
+    const readOnly = new Set<string>()
     let unknown = false
     let latest: string | undefined
     function watch(intent: Intent, label: string) {
@@ -68,15 +69,14 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       const projects = snapshot.projects.filter(p => !project || normalize(p.name) === project)
       if (request.operation === 'projects') return { projects: projects.slice(0, 30).map(p => brief(p.name)) }
       const rows = projects.flatMap(p => p.sessions.map(s => ({ s, project: brief(p.name), title: brief(s.title), status: s.status })))
-      if (request.operation === 'cancel') { pending = undefined; return { cancelled: true } }
-      if (request.operation === 'confirm') {
-        if (!pending || pending.turn === turn || submitted.has(turn) || pending.expires < Date.now()) return { blocked: 'No current proposal. Ask again.' }
-        const { intent, label } = pending
-        pending = undefined
-        const target = snapshot.projects.flatMap(p => p.sessions).find(s => s.threadId === intent.threadId)
-        if (!snapshot.attentionAvailable || (intent.threadId ? !target || ['input','permission'].includes(target.status) : !snapshot.projects.some(p => p.id === intent.projectId))) return { blocked: 'Target unavailable or needs manual input.' }
-        if (target && (target.status === 'working' || target.agentCount)) intent.delivery = 'queue'
-        submitted.add(turn)
+      const submit = async (label: string, target: { threadId?: string; projectId?: string }, busy = false) => {
+        if (!turn || readOnly.has(turn)) return { blocked: 'Wait for a new user request. Do not retry.' }
+        if (unknown) return { blocked: 'Check delivery manually first.' }
+        if (!snapshot.attentionAvailable) return { blocked: 'Cannot verify pending session permissions.' }
+        if (!request.text || request.text.startsWith('/')) return { blocked: 'Plain coding prompts only.' }
+        const delivery = busy || request.operation === 'queue' ? 'queue' : 'send'
+        const intent: Intent = { ...target, requestId: randomUUID(), text: request.text, delivery }
+        readOnly.add(turn)
         latest = intent.requestId
         try {
           const receipt = receiptSchema.parse(await bridge.call('voice-submit', intent, signal))
@@ -93,18 +93,12 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
           return { unknown: true, instruction: 'Inspect manual chat before resending. Never retry automatically.' }
         }
       }
-      function propose(label: string, target: { threadId?: string; projectId?: string }, busy = false) {
-        if (unknown || submitted.has(turn)) return { blocked: 'Check delivery manually first.' }
-        if (!request.text || request.text.startsWith('/')) return { blocked: 'Plain coding prompts only.' }
-        const delivery = busy || request.operation === 'queue' ? 'queue' : 'send'
-        pending = { label, turn, expires: Date.now() + 60000, intent: { ...target, requestId: randomUUID(), text: request.text, delivery } }
-        display({ action: `Confirm · ${label}`, thread: target.threadId })
-        return { askForConfirmation: true, label, delivery, prompt: request.text }
-      }
       if (request.operation === 'create') {
-        pending = undefined
-        if (!project || projects.length !== 1) return { clarify: true, projects: projects.slice(0, 10).map(p => brief(p.name)) }
-        return propose(brief(projects[0].name), { projectId: projects[0].id })
+        if (!project || projects.length !== 1) {
+          readOnly.add(turn)
+          return { clarify: true, projects: projects.slice(0, 10).map(p => brief(p.name)) }
+        }
+        return submit(brief(projects[0].name), { projectId: projects[0].id })
       }
       const describe = ({ title, project, status }: typeof rows[number]) => ({ title, project, status })
       if (request.operation === 'active') {
@@ -113,9 +107,9 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
         if (first) display({ thread: first.s.threadId, action: `${first.status} · ${first.title}` })
         return { count: active.length, limited: snapshot.inventoryLimited, attentionAvailable: snapshot.attentionAvailable, sessions: active.slice(0, 10).map(describe) }
       }
-      pending = undefined
       const matches = rows.filter(({ s }) => name === 'this' ? selection === s.threadId : name === 'that' ? previous === s.threadId : !!name && normalize(s.title).includes(name))
       if (matches.length !== 1) {
+        readOnly.add(turn)
         previous = undefined
         return { clarify: true, matches: matches.slice(0, 6).map(describe) }
       }
@@ -124,10 +118,11 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       previous = thread
       if (request.operation === 'send' || request.operation === 'queue') {
         if (['permission', 'input'].includes(match.status)) return { blocked: 'Resolve the pending request manually.' }
-        return propose(match.title, { threadId: thread }, match.status === 'working' || match.s.agentCount > 0)
+        return submit(match.title, { threadId: thread }, match.status === 'working' || match.s.agentCount > 0)
       }
       display({ thread, action: `${match.status} · ${match.title}` })
       if (request.operation !== 'report') return describe(match)
+      readOnly.add(turn)
       const result = await bridge.call('snapshot', { threadId: thread }, signal)
       const messages = z.object({ messages: z.array(z.object({ content: z.string(), components: z.unknown(), author: z.object({ bot: z.boolean().optional() }) })) }).parse(result).messages
       const report = messages.reverse().filter(m => m.author.bot).map(m => m.content.trim() || componentText(m.components)).find(text => text && !text.startsWith('**ThreadDeck · local operator'))

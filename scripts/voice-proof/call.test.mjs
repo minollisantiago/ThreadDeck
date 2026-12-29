@@ -16,10 +16,25 @@ function fixture(overrides = {}) {
     startLiveCall: async options => { Object.assign(callbacks, options); return session },
     ...overrides,
   }
-  const start = () => runCall({ provider, signal: controller.signal, send: data => events.push(data),
+  const start = workspace => runCall({ provider, workspace, signal: controller.signal, send: data => events.push(data),
     receive: fn => { callbacks.input = fn }, lookup: async () => ({ working: 2, waiting: 1 }) })
   return { start, callbacks, events, cleanup, session, controller }
 }
+
+test('a clear delegation runs once even if the transcript arrives later', async () => {
+  const writes = []
+  const f = fixture({ createVoiceAgent({ tools }) {
+    return { note() {}, stop() {}, run: async text => JSON.stringify(await tools.workspace.execute({ operation: 'send', target: 'this', text })) }
+  } })
+  await f.start((input, id) => { writes.push({ input, id }); return { state: 'accepted' } })
+  const request = { type: 'delegation', id: 'one', text: 'Check cold starts' }
+  f.callbacks.onEvent(request)
+  f.callbacks.onEvent({ type: 'turn', role: 'user', text: 'Ask this thread to check cold starts, please.' })
+  f.callbacks.onEvent(request)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(writes, [{ id: 'one', input: { operation: 'send', target: 'this', text: 'Check cold starts' } }])
+  f.controller.abort()
+})
 
 test('missing or expired subscription cannot fall back to an API key', async t => {
   t.mock.property(process, 'env', { ...process.env, OPENAI_API_KEY: 'dummy' })

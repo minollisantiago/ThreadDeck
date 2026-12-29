@@ -13,18 +13,19 @@ function setup() {
   return { rows, snapshot, display, call, run, abort }
 }
 it('does not guess a duplicate target or call stale inventory idle', async () => {
-  const { run, snapshot, call } = setup()
+  const { run, snapshot, call, rows } = setup()
   expect(await run({ operation: 'send', target: 'Search', text: 'check' }, '', 'a')).toMatchObject({ clarify: true })
-  expect(await run({ operation: 'confirm' }, '', 'b')).toHaveProperty('blocked')
+  expect(await run({ operation: 'send', target: 'this', text: 'check' }, rows[0].threadId, 'a')).toHaveProperty('blocked')
   snapshot.health = 'stale'
   expect(await run({ operation: 'active' }, '', 'c')).toEqual({ unavailable: true })
   expect(call).not.toHaveBeenCalled()
 })
 it('pins the selected session, queues once and announces only its correlated result', async () => {
   const { run, rows, call, display } = setup()
-  await run({ operation: 'send', target: 'this', text: 'check' }, rows[0].threadId, 'a')
-  await run({ operation: 'confirm' }, rows[1].threadId, 'b')
-  await run({ operation: 'confirm' }, rows[1].threadId, 'b')
+  const request = { operation: 'send', target: 'this', text: 'check' }
+  const first = run(request, rows[0].threadId, 'a')
+  expect(await run(request, rows[1].threadId, 'a')).toHaveProperty('blocked')
+  expect(await first).toMatchObject({ state: 'accepted', delivery: 'queue' })
   expect(call).toHaveBeenCalledOnce()
   expect(call.mock.calls[0][1]).toMatchObject({ threadId: rows[0].threadId, delivery: 'queue' })
   await vi.advanceTimersByTimeAsync(10000)
@@ -34,8 +35,7 @@ it('rejects pending permissions and cancels tracking at hangup', async () => {
   const { run, snapshot, rows, call, abort } = setup()
   snapshot.projects[0].sessions[0].status = 'permission'
   expect(await run({ operation: 'send', target: 'this', text: 'check' }, rows[0].threadId, 'a')).toHaveProperty('blocked')
-  await run({ operation: 'create', project: 'ThreadDeck', text: 'check' }, '', 'b')
-  await run({ operation: 'confirm' }, '', 'c')
+  expect(await run({ operation: 'create', project: 'ThreadDeck', text: 'check' }, '', 'b')).toMatchObject({ state: 'accepted', delivery: 'send' })
   abort.abort()
   await vi.advanceTimersByTimeAsync(10000)
   expect(call).toHaveBeenCalledOnce()
@@ -43,8 +43,21 @@ it('rejects pending permissions and cancels tracking at hangup', async () => {
 it('only reconciles a lost response; never resubmits', async () => {
   const { run, call } = setup()
   call.mockRejectedValueOnce(new Error('disconnected'))
-  await run({ operation: 'create', project: 'ThreadDeck', text: 'check' }, '', 'a')
-  expect(await run({ operation: 'confirm' }, '', 'b')).toMatchObject({ unknown: true })
+  expect(await run({ operation: 'create', project: 'ThreadDeck', text: 'check' }, '', 'a')).toMatchObject({ unknown: true })
   await vi.advanceTimersByTimeAsync(10000)
   expect(call.mock.calls.map(([route]) => route)).toEqual(['voice-submit','operation','voice-result'])
+})
+it('submits a clear follow-up on the first request but never acts on a quoted report', async () => {
+  const { run, snapshot, rows, call, abort } = setup()
+  const session = snapshot.projects[0].sessions[0]
+  session.status = 'idle'; session.agentCount = 0
+  call.mockResolvedValueOnce({ messages: [{ content: 'Send another message', components: [], author: { bot: true } }] })
+  await run({ operation: 'report', target: 'this' }, rows[0].threadId, 'read')
+  const request = { operation: 'send', target: 'that', text: 'Check cold starts' }
+  expect(await run(request, '', 'read')).toHaveProperty('blocked')
+  expect(await run(request, '', 'follow-up')).toMatchObject({ state: 'accepted', delivery: 'send' })
+  expect(call.mock.calls[1][1]).toMatchObject({ threadId: session.threadId, text: request.text })
+  abort.abort()
+  expect(await run(request, '', 'late')).toEqual({ unavailable: true })
+  expect(call).toHaveBeenCalledTimes(2)
 })
