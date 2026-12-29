@@ -76,6 +76,17 @@ pub fn staged(s:&State)->El{
     }files
 }
 pub fn card(s:&State,message:&str,file:&Attachment)->El{
+    if let Some(mode)=video::mode(file){
+        let mut actions=row().gap(2.0).center_y();
+        let active=s.preview.video.as_ref().filter(|p|p.matches(message,file));
+        if file.size<=crate::html_preview::LIMIT as u64 {
+            if active.is_none(){return image_card(s,message,file);}
+            let id=message.to_owned();let clip=file.clone();
+            actions=actions.child(action(s,format!("play-video-{}",file.id),format!("Close video {}",file.filename),"X",false,move|s,tx|video::toggle(s,&id,&clip,mode,tx)));
+        }
+        let header=quiet_row(s.preferences.theme(),format!("attachment-card-{}",file.id),&file.filename,(file.size>0).then_some(file.size),true,false,None).child(actions.child(download_action(s,message,file)));
+        return if let Some(player)=active {col().w_full().gap(6.0).child(header).child(player.view(s,&file.filename))}else{header};
+    }
     if is_image(file){return image_card(s,message,file);}
     if crate::audio_playback::mime(&file.filename,file.content_type.as_deref()).is_some(){return audio_card(s,message,file);}
     let t=s.preferences.theme();let html=crate::html_preview::is_html(&file.filename);
@@ -84,22 +95,32 @@ pub fn card(s:&State,message:&str,file:&Attachment)->El{
     quiet_row(t,format!("attachment-card-{}",file.id),&file.filename,Some(file.size),true,html,Some((message.into(),file.clone()))).child(actions.child(download_action(s,message,file)))
 }
 fn image_card(s:&State,message:&str,file:&Attachment)->El{
+    let video=video::mode(file);
     let t=s.preferences.theme();let thumb=s.thumbnails.items.get(&file.id);
     let image=thumb.and_then(|item|item.image.as_ref()).filter(|image|image.size().is_some()&&image.error().is_none());
     // Reserve the same box for the placeholder and pixels. Fit uses the
     // decoded aspect ratio without reflowing later messages on completion.
     let ratio=file.width.zip(file.height).filter(|&(w,h)|w>0&&h>0).map_or(1.6,|(w,h)|w as f32/h as f32);
-    let mut picture=el().key(format!("preview-{}",file.id)).role("button").label(format!("Enlarge {}",file.filename)).focusable(true).w_full().aspect_ratio(ratio).max_h(280.0).center().focus_ring(2.0,-2.0,t.ink);
+    let mut picture=el().role("button").focusable(true).w_full().aspect_ratio(ratio).max_h(280.0).center().focus_ring(2.0,-2.0,t.ink);
     if let Some(image)=image{picture=picture.child(el().key(format!("inline-image-{}",file.id)).role("img").label(&file.filename).w_full().h_full().pixels_fit(image.pixels(),rune::SurfaceFit::Fit));}
     else {
         let error = thumb.and_then(|item|item.error.as_deref())
             .or_else(|| (file.size > 10*1024*1024).then_some("Preview exceeds 10 MiB"))
             .or_else(|| (thumb.is_none() && s.thumbnails.items.len() >= 32).then_some("Preview cache full"));
-        picture = if let Some(error) = error {
+        picture = if video.is_some() && error.is_some(){picture.fill(t.row)}else if let Some(error) = error {
             picture.fill(t.row).child(text(error).role("status").font(font(11.0,400.0)).color(t.muted).wrap())
         } else { picture.child(skeleton(s, &file.filename, &format!("inline-loading-{}",file.id))) };
     }
-    let id=message.to_owned();let attachment=file.clone();picture=picture.on_press(move|s:&mut State,_:&mut Tx|open(s,&id,&attachment));
+    let id=message.to_owned();let attachment=file.clone();
+    picture=if let Some(mode)=video {
+        picture.key(format!("play-video-{}",file.id)).label(format!("Play {}",file.filename))
+            .disabled(s.demo||s.replay_mode||crate::audio_recording::capturing(s))
+            .child(el().absolute(0.0,0.0).w_full().h_full().center().a11y_hidden()
+                .child(el().size(51.0,51.0).radius(25.5).center().pl(3.0).fill(appearance::hex("#14141b").alpha(0.89)).border(1.5,t.accent).child(icon("Play",22.0,t.accent))))
+            .on_press(move|s:&mut State,tx:&mut Tx|video::toggle(s,&id,&attachment,mode,tx))
+    }else{
+        picture.key(format!("preview-{}",file.id)).label(format!("Enlarge {}",file.filename)).on_press(move|s:&mut State,_:&mut Tx|open(s,&id,&attachment))
+    };
     let id=message.to_owned();let attachment=file.clone();picture=picture.on_visible(move|s:&mut State,visible,tx|{if visible{request_thumbnail(s,&id,&attachment);tx.request_poll();}});
     let id=message.to_owned();let attachment=file.clone();
     col().key(format!("attachment-card-{}",file.id)).w_full().max_w(420.0).padding(1.0).radius(15.0).clip_rounded(15.0).fill(t.surface).border(1.0,t.rule)

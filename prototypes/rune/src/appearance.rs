@@ -47,7 +47,8 @@ pub(crate) struct LightCards {
 }
 pub fn hex(value: &str) -> Color { rune::color::hex(value).expect("source design token") }
 impl Palette {
-    pub fn color(self) -> Color { hex(match self { Self::Pink => "#f77c9d", Self::Lavender => "#b1a7f2", Self::Blue => "#88c1f2", Self::Green => "#8fd9af", Self::Peach => "#f2be7e" }) }
+    pub fn css(self) -> &'static str { match self { Self::Pink => "#f77c9d", Self::Lavender => "#b1a7f2", Self::Blue => "#88c1f2", Self::Green => "#8fd9af", Self::Peach => "#f2be7e" } }
+    pub fn color(self) -> Color { hex(self.css()) }
 }
 pub fn mix(a: Color, b: Color, amount: f32) -> Color {
     // Rune stores linear channels; CSS color-mix(in srgb) mixes encoded channels.

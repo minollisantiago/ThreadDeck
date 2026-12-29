@@ -3,8 +3,10 @@ use rune::{Image, ImageCache, Latest, El, TextStyle, Tx, col, el, row, text};
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 #[path="attachment_ui.rs"] mod presentation;
+#[path="inline_video.rs"] mod video;
 
 pub struct Preview {
+    video: Option<video::Player>,
     pub worker: Latest<(u64, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
     pub image: Option<Image>, image_pending: bool, pub text: Option<String>, pub title: String,
     pub status: String, pub open: bool, revision: u64, image_type: bool,
@@ -18,9 +20,9 @@ pub struct Preview {
     pub audio: Option<Vec<u8>>, pub player: Option<crate::audio_playback::Player>, audio_mime: Option<&'static str>, waveform: Option<String>,
 }
 impl Preview {
-    pub fn new() -> Self { Self { worker: Latest::default(), cache: None, image: None, image_pending: false, text: None,
+    pub fn new() -> Self { Self { video: None, worker: Latest::default(), cache: None, image: None, image_pending: false, text: None,
         title: String::new(), status: String::new(), open: false, revision: 0, image_type: false, opener: String::new(),file:None, lines: vec![], copy_status: None, copying: false,text_characters:0, html: None, renderer: None, html_type: false,html_mode:None,html_permission_revision:None,html_slot:rune::NativeView::new(),html_bounds:(0.0,0.0),html_rendered:false,html_pending:false,html_ready:false,html_focus_previous:false,html_key:None, audio: None, player: None, audio_mime: None, waveform: None } }
-    pub fn close(&mut self) { self.open = false; self.revision += 1; self.image = None; self.image_pending = false; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.source(); self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0;self.html_mode=None;self.html_permission_revision=None; }
+    pub fn close(&mut self) { self.video = None; self.open = false; self.revision += 1; self.image = None; self.image_pending = false; self.text = None; self.lines.clear(); self.copy_status = None; self.copying = false; self.html = None; self.source(); self.audio = None; self.player = None; self.audio_mime = None; self.waveform = None;self.file=None;self.text_characters=0;self.html_mode=None;self.html_permission_revision=None; }
     pub fn source(&mut self){self.renderer=None;self.html_rendered=false;self.html_pending=false;self.html_ready=false;self.html_key=None;self.html_slot=rune::NativeView::new();self.html_bounds=(0.0,0.0);self.html_focus_previous=false;}
     pub fn html_permission_open(&self)->bool{self.open&&self.html.is_some()&&self.html_permission_revision==Some(self.revision)}
     fn finish_copy(&mut self, revision: u64, result: Result<(), String>) {
@@ -54,7 +56,9 @@ impl Preview {
             };
         }
         let Some((revision, result)) = self.worker.take() else { return changed; };
-        if revision != self.revision || !self.open { return false; }
+        if revision != self.revision { return changed; }
+        if let Some(video) = &mut self.video { video.loaded(result); return true; }
+        if !self.open { return changed; }
         match result {
             Ok(bytes) if self.audio_mime.is_some() => { self.audio = Some(bytes); self.status = "Audio ready · open the player, then explicitly press Play · playback never transcribes or sends".into(); }
             Ok(bytes) if self.image_type => {
@@ -115,6 +119,7 @@ fn launch_html(s:&mut State){
 }
 pub fn poll_preview(s:&mut State,tx:&mut Tx)->bool{
     let mut changed=s.preview.poll();
+    changed |= video::poll(s,tx);
     if s.preview.open&&s.preview.html_pending{
         // A Safe/Unsafe replacement can mount a new NativeView at identical
         // geometry, so Rune need not emit another on_layout callback. Readiness
@@ -123,7 +128,7 @@ pub fn poll_preview(s:&mut State,tx:&mut Tx)->bool{
         if s.preview.html_slot.in_window(){
             s.preview.html_pending=false;changed=true;
             if let(Some(html),Some(mode))=(s.preview.html.clone(),s.preview.html_mode){
-                match crate::html_preview::launch_embedded(html,&s.preview.title,mode,s.port,&s.preview.html_slot,s.desktop_waker.clone()){
+                match crate::html_preview::launch_embedded(html,&s.preview.title,mode,s.port,&s.preview.html_slot,s.desktop_waker.clone(),s.preferences.palette.css()){
                     Ok(renderer)=>s.preview.renderer=Some(renderer),Err(error)=>s.preview.status=error,
                 }
             }
@@ -334,11 +339,13 @@ pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool,
     (frame.child(image), height)
 }
 fn request_thumbnail(s: &mut State, message: &str, file: &Attachment) {
-    if !is_image(file) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }
+    let video=video::mode(file).is_some();
+    if (!video && !is_image(file)) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }
     let Some(thread) = &s.thread else { return; };
     if ![thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) { return; }
     s.thumbnails.items.insert(file.id.clone(), Thumbnail { image: None, error: None, ready: false });
-    s.thumbnails.queue.push_back((file.id.clone(), format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}", file.id)));
+    let suffix=if video{"?thumbnail=1"}else{""};
+    s.thumbnails.queue.push_back((file.id.clone(), format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}{suffix}", file.id)));
 }
 pub fn card(s: &State, message: &str, file: &Attachment) -> El {
     presentation::card(s,message,file)

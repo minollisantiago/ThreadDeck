@@ -2,19 +2,22 @@
 pub const DOCUMENT:&str="http://threaddeck-preview.localhost/document";
 pub const EMBED_PROTOCOL:&[u8]=b"THREADDECK_HTML_EMBED_V1";
 #[derive(Clone,Copy,Debug,Default,PartialEq)]
-pub enum Mode {#[default] Safe,Interactive}
+pub enum Mode {#[default] Safe,Interactive,Mp4,Webm}
 impl Mode {
-    pub fn argument(self)->&'static str{match self{Self::Safe=>"safe",Self::Interactive=>"interactive"}}
-    pub fn acknowledgement(self)->&'static [u8]{match self{Self::Safe=>b"ready\n",Self::Interactive=>b"interactive-ready\n"}}
-    pub fn embedded_acknowledgement(self)->&'static [u8]{match self{Self::Safe=>b"THREADDECK_HTML_EMBED_V1:safe\n",Self::Interactive=>b"THREADDECK_HTML_EMBED_V1:interactive\n"}}
+    pub fn video_mime(self)->Option<&'static str>{match self{Self::Mp4=>Some("video/mp4"),Self::Webm=>Some("video/webm"),_=>None}}
+    pub fn argument(self)->&'static str{match self{Self::Safe=>"safe",Self::Interactive=>"interactive",Self::Mp4=>"mp4",Self::Webm=>"webm"}}
+    pub fn acknowledgement(self)->&'static [u8]{match self{Self::Safe=>b"ready\n",Self::Interactive=>b"interactive-ready\n",Self::Mp4|Self::Webm=>self.embedded_acknowledgement()}}
+    pub fn embedded_acknowledgement(self)->&'static [u8]{match self{Self::Safe=>b"THREADDECK_HTML_EMBED_V1:safe\n",Self::Interactive=>b"THREADDECK_HTML_EMBED_V1:interactive\n",Self::Mp4=>b"THREADDECK_VIDEO_V1:mp4\n",Self::Webm=>b"THREADDECK_VIDEO_V1:webm\n"}}
     pub const fn csp(self)->&'static str{match self{
+        Self::Mp4|Self::Webm=>"sandbox allow-scripts; default-src 'none'; media-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'",
         Self::Safe=>"sandbox; default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
         Self::Interactive=>"sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: http: data: blob:; style-src 'unsafe-inline' https: http: data:; img-src https: http: data: blob:; font-src https: http: data:; media-src https: http: data: blob:; connect-src https: http:; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
     }}
 }
 pub fn resource_allowed(mode:Mode,dashboard_port:u16,target:&str)->bool{
     if target==DOCUMENT{return true;}
-    if mode==Mode::Safe{return false;}
+    if let Some(mime)=mode.video_mime(){return target.starts_with(&format!("data:{mime};base64,"));}
+    if mode!=Mode::Interactive{return false;}
     let Ok(url)=url::Url::parse(target)else{return false;};
     if matches!(url.scheme(),"data"|"blob"){return true;}
     if !matches!(url.scheme(),"http"|"https")||!url.username().is_empty()||url.password().is_some(){return false;}

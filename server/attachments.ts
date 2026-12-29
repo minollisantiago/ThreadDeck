@@ -1,8 +1,8 @@
 import { ChatError, historySchema } from '../shared/chat.ts'
-import { discordAttachmentUrl, publishedAttachments } from '../shared/discord-attachments.ts'
+import { attachmentByteLimit as limit, discordAttachmentUrl, inlineVideoType, publishedAttachments } from '../shared/discord-attachments.ts'
+import { inlineImageType } from '../shared/image.ts'
+import { inlineAudioType } from '../shared/audio.ts'
 import type { ChatBridge } from './chat.ts'
-
-const limit = 10 * 1024 * 1024
 
 export async function readDiscordAttachment(bridge: ChatBridge, threadId: string, messageId: string, attachmentId: string, signal: AbortSignal, download: typeof fetch = fetch) {
   // Re-read the exact published message so signed URLs are fresh. This also
@@ -27,5 +27,7 @@ export async function readDiscordAttachment(bridge: ChatBridge, threadId: string
       chunks.push(value)
     }
   } finally { reader.releaseLock() }
-  return { name: file.filename, type: file.content_type || response.headers.get('content-type') || 'application/octet-stream', bytes: Buffer.concat(chunks) }
+  const type = file.content_type || response.headers.get('content-type') || 'application/octet-stream'
+  const inline = inlineImageType(file.filename, type) || inlineVideoType(file, type) || inlineAudioType(file.filename, type)
+  return { name: file.filename, type, inline, bytes: Buffer.concat(chunks) }
 }

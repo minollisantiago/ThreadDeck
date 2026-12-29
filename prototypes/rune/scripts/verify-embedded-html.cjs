@@ -63,6 +63,35 @@ async function main() {
     }
     await rpc('hello')
     await wait('thread-0'); await click('thread-0')
+    if (mode === 'video') {
+      const play = 'play-video-100000000000000501', host = 'video-host-100000000000000501'
+      await wait(play)
+      await wait('inline-image-100000000000000501')
+      assert.equal((await rpc('find', { key: host })).total, 0)
+      await click(play); await wait(host)
+      await wait('composer-1580548865910898688')
+      browser = await connectRenderer()
+      const page = browser.contexts().flatMap(c => c.pages())[0]
+      await page.waitForFunction(() => {
+        const video = document.querySelector('video')
+        return video?.videoWidth === 320 && video.currentTime > 0
+      }, null, { timeout: 10000 })
+      const control = page.locator('button')
+      if (await page.locator('video').evaluate(video => video.paused)) await page.getByRole('button', { name: 'Play' }).click()
+      await control.hover({ timeout: 5000 })
+      await page.getByRole('button', { name: 'Pause' }).click({ timeout: 5000 })
+      assert.equal(await page.locator('video').evaluate(video => video.paused), true)
+      await page.locator('video').evaluate(video => { video.currentTime = 3 })
+      await page.waitForFunction(() => Math.abs(document.querySelector('video').currentTime - 3) < .1)
+      await page.getByRole('button', { name: 'Play' }).click()
+      await page.waitForFunction(() => document.querySelector('video').currentTime > 3)
+      await click(play)
+      await delay(500)
+      assert.equal((await rpc('find', { key: host })).total, 0)
+      await rpc('quit', { confirm: true }); await exited
+      console.log('PASS: real inline MP4 playback, seek and close in the Windows Rune conversation.')
+      return
+    }
     await wait('preview-100000000000000501'); await click('preview-100000000000000501')
     await rpc('window.resize', { width: 1280, height: 780 })
     await wait('render-html-preview'); await click('render-html-preview')

@@ -16,7 +16,8 @@ struct Placement {
 struct Saved { version: u8, #[serde(with = "Placement")] placement: WindowPlacement }
 pub struct Store { key: String, last: Option<Saved>, dirty: bool, due: Option<Instant>, pub handle: Option<WindowHandle> }
 fn valid_key(key: &str) -> bool { key == "main" || key.strip_prefix("thread-").is_some_and(crate::identity::valid_id) }
-pub fn enabled() -> bool { !std::env::args().any(|arg| ["--demo", "--stress", "--replay", "--script", "--snap", "--tree"].contains(&arg.as_str())) }
+// The live inspection harness needs the same argument-aware runner as scripted tests.
+pub fn enabled() -> bool { !std::env::args().any(|arg| ["--demo", "--stress", "--replay", "--script", "--snap", "--tree", "--inspect-socket"].contains(&arg.as_str())) }
 fn path(key: &str) -> Result<PathBuf, String> {
     if !valid_key(key) { return Err("Invalid window placement key".into()); }
     Ok(crate::appearance::state_directory().join("window-placements").join(format!("{key}.json")))

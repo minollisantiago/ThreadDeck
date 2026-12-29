@@ -47,24 +47,24 @@ pub fn launch_named(html: String,title:&str) -> Result<Renderer, String> {
     launch_mode(html,title,crate::html_policy::Mode::Safe,43127)
 }
 pub fn launch_mode(html:String,title:&str,mode:crate::html_policy::Mode,dashboard_port:u16)->Result<Renderer,String>{
-    launch_process(html,title,mode,dashboard_port,None,None)
+    launch_process(html.into_bytes(),title,mode,dashboard_port,None,None)
 }
-#[derive(Clone,Copy)]struct Embedding{parent:isize,pid:u32}
-pub fn launch_embedded(html:String,title:&str,mode:crate::html_policy::Mode,dashboard_port:u16,slot:&rune::NativeView,wake:Option<std::sync::Arc<dyn Fn()+Send+Sync>>)->Result<Renderer,String>{
+#[derive(Clone,Copy)]struct Embedding{parent:isize,pid:u32,accent:&'static str}
+pub fn launch_embedded(payload:impl Into<Vec<u8>>,title:&str,mode:crate::html_policy::Mode,dashboard_port:u16,slot:&rune::NativeView,wake:Option<std::sync::Arc<dyn Fn()+Send+Sync>>,accent:&'static str)->Result<Renderer,String>{
     #[cfg(windows)]{
         use rune::raw_window_handle::{HasWindowHandle,RawWindowHandle};
         let handle=slot.window_handle().map_err(|e|e.to_string())?;
         let RawWindowHandle::Win32(handle)=handle.as_raw()else{return Err("Embedded HTML requires a Windows native container".into());};
-        let embedding=Embedding{parent:handle.hwnd.get(),pid:std::process::id()};
+        let embedding=Embedding{parent:handle.hwnd.get(),pid:std::process::id(),accent};
         threaddeck_native_windows::html_parent_bounds(embedding.parent,embedding.pid)?;
-        launch_process(html,title,mode,dashboard_port,Some(embedding),wake)
+        launch_process(payload.into(),title,mode,dashboard_port,Some(embedding),wake)
     }
-    #[cfg(not(windows))]{let _=(html,title,mode,dashboard_port,slot,wake);Err("Embedded rendering currently requires Windows WebView2. Source and download remain available.".into())}
+    #[cfg(not(windows))]{let _=(payload,title,mode,dashboard_port,slot,wake,accent);Err("Embedded rendering currently requires Windows WebView2. Download remains available.".into())}
 }
-fn launch_process(html:String,title:&str,mode:crate::html_policy::Mode,dashboard_port:u16,embedding:Option<Embedding>,wake:Option<std::sync::Arc<dyn Fn()+Send+Sync>>)->Result<Renderer,String>{
-    if html.len() > LIMIT { return Err("HTML previews are limited to 10 MiB".into()); }
+fn launch_process(payload:Vec<u8>,title:&str,mode:crate::html_policy::Mode,dashboard_port:u16,embedding:Option<Embedding>,wake:Option<std::sync::Arc<dyn Fn()+Send+Sync>>)->Result<Renderer,String>{
+    if payload.len() > LIMIT { return Err("Embedded previews are limited to 10 MiB".into()); }
     #[cfg(not(windows))]
-    { let _ = (html,title,mode,dashboard_port,embedding,wake); Err("Isolated rendering currently requires Windows WebView2. Source and download remain available.".into()) }
+    { let _ = (payload,title,mode,dashboard_port,embedding,wake); Err("Isolated rendering currently requires Windows WebView2. Source and download remain available.".into()) }
     #[cfg(windows)]
     {
         use std::{io::{BufRead,Read, Write}, process::{Command, Stdio}};
@@ -75,11 +75,15 @@ fn launch_process(html:String,title:&str,mode:crate::html_policy::Mode,dashboard
         if embedding.is_some(){
             if std::fs::metadata(&helper).map_err(|e|format!("Could not start isolated HTML companion: {e}"))?.len()>128*1024*1024{return Err("HTML companion is unexpectedly large; update the installed build.".into());}
             let bytes=std::fs::read(&helper).map_err(|e|format!("Could not start isolated HTML companion: {e}"))?;
-            if !bytes.windows(crate::html_policy::EMBED_PROTOCOL.len()).any(|part|part==crate::html_policy::EMBED_PROTOCOL){return Err("HTML companion predates embedded previews. Update it; no separate window was started.".into());}
+            let protocol=if mode.video_mime().is_some(){mode.embedded_acknowledgement()}else{crate::html_policy::EMBED_PROTOCOL};
+            if !bytes.windows(protocol.len()).any(|part|part==protocol){return Err("Update the preview companion to support this embedded preview.".into());}
         }
         let title:String=title.chars().filter(|c|!c.is_control()).take(180).collect();
         let mut command=Command::new(helper);command.arg("--title").arg(title).arg("--mode").arg(mode.argument()).arg("--dashboard-port").arg(dashboard_port.to_string());
-        if let Some(parent)=embedding{command.arg("--embed-parent").arg(parent.parent.to_string()).arg("--parent-pid").arg(parent.pid.to_string());}
+        if let Some(parent)=embedding{
+            command.arg("--embed-parent").arg(parent.parent.to_string()).arg("--parent-pid").arg(parent.pid.to_string());
+            if mode.video_mime().is_some(){command.env("THREADDECK_VIDEO_ACCENT",parent.accent);}
+        }
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
             .spawn().map_err(|e| format!("Could not start isolated HTML companion: {e}. Source and download remain available."))?;
         let input = child.stdin.take().ok_or("HTML renderer input unavailable")?;
@@ -101,7 +105,8 @@ fn launch_process(html:String,title:&str,mode:crate::html_policy::Mode,dashboard
         // Transfer off the UI thread, then retain the pipe as a lifetime signal.
         std::thread::spawn(move || {
             let mut input = input;
-            if input.write_all(&(html.len() as u64).to_le_bytes()).and_then(|_| input.write_all(html.as_bytes())).is_err(){return;}
+            if input.write_all(&(payload.len() as u64).to_le_bytes()).and_then(|_| input.write_all(&payload)).is_err(){return;}
+            drop(payload);
             for previous in stop{if input.write_all(if previous{b"focus-previous\n"}else{b"focus-next\n"}).is_err(){break;}}
         });
         Ok(Renderer { child: Some(child), shutdown: Some(shutdown), events,started:std::time::Instant::now(),announced:false })

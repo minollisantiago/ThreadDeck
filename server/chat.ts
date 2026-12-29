@@ -6,9 +6,8 @@ import { UploadStore } from './upload-store.ts'
 import { z } from 'zod'
 import { ChatError, defaultModelSchema, submitSchema, threadIdSchema } from '../shared/chat.ts'
 import { trustedRequest } from './http.ts'
-import { inlineImageType } from '../shared/image.ts'
-import { inlineAudioType } from '../shared/audio.ts'
 import { readDiscordAttachment } from './attachments.ts'
+import { videoThumbnail } from './video-thumbnail.ts'
 import { discordUserIdSchema, profileResponseSchema } from '../shared/profile.ts'
 import { actionSchema } from '../shared/chat-actions.ts'
 
@@ -75,10 +74,14 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
         }
         if (attachment) {
           const file = await readDiscordAttachment(bridge, attachment[1], attachment[2], attachment[3], controller.signal, download)
-          const inline = inlineImageType(file.name, file.type) || inlineAudioType(file.name, file.type)
-          response.setHeader('Content-Type', inline || 'application/octet-stream')
+          if (url.searchParams.get('thumbnail') === '1') {
+            const frame = await videoThumbnail(file.bytes, file.inline, controller.signal)
+            response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': frame.length }).end(frame)
+            return
+          }
+          response.setHeader('Content-Type', file.inline || 'application/octet-stream')
           response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
-          response.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`)
+          response.setHeader('Content-Disposition', `${file.inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`)
           response.setHeader('Accept-Ranges', 'bytes')
           const range = request.headers.range
           if (range) {

@@ -21,7 +21,7 @@ fn options(args:impl IntoIterator<Item=String>)->Result<(policy::Mode,String,u16
         if !seen.insert(arg.clone()){return Err("Duplicate HTML preview option".into());}
         match arg.as_str(){
             "--isolated-html-preview"=>{},
-            "--mode"=>mode=match args.next().as_deref(){Some("safe")=>policy::Mode::Safe,Some("interactive")=>policy::Mode::Interactive,_=>return Err("Invalid HTML preview mode".into())},
+            "--mode"=>mode=match args.next().as_deref(){Some("safe")=>policy::Mode::Safe,Some("interactive")=>policy::Mode::Interactive,Some("mp4")=>policy::Mode::Mp4,Some("webm")=>policy::Mode::Webm,_=>return Err("Invalid preview mode".into())},
             "--title"=>title=args.next().ok_or("Missing HTML preview title")?.chars().filter(|c|!c.is_control()).take(180).collect(),
             "--dashboard-port"=>port=args.next().ok_or("Missing dashboard port")?.parse::<u16>().ok().filter(|p|*p>0).ok_or("Invalid dashboard port")?,
             "--embed-parent"=>parent=Some(args.next().ok_or("Missing parent handle")?.parse::<isize>().ok().filter(|p|*p>0).ok_or("Invalid parent handle")?),
@@ -29,15 +29,22 @@ fn options(args:impl IntoIterator<Item=String>)->Result<(policy::Mode,String,u16
             _=>return Err("Unknown HTML preview option".into()),
         }
     }let embedding=match(parent,parent_pid){(None,None)=>None,(Some(hwnd),Some(pid))=>Some((hwnd,pid)),_=>return Err("HTML embedding requires both parent handle and process".into())};
+    if mode.video_mime().is_some() && embedding.is_none(){return Err("Video requires an embedded player".into());}
     Ok((mode,title,port,embedding))
 }
 
 #[cfg(any(windows, test))]
-fn receive(reader: &mut impl Read) -> Result<String, String> {
+fn receive_bytes(reader: &mut impl Read) -> Result<Vec<u8>, String> {
     let mut size = [0; 8]; reader.read_exact(&mut size).map_err(|e| e.to_string())?;
     let size = u64::from_le_bytes(size);
-    if size > LIMIT as u64 { return Err("HTML previews are limited to 10 MiB".into()); }
+    if size > LIMIT as u64 { return Err("Embedded previews are limited to 10 MiB".into()); }
     let mut bytes = vec![0; size as usize]; reader.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+#[cfg(any(windows, test))]
+fn receive(reader: &mut impl Read) -> Result<String, String> {
+    let bytes = receive_bytes(reader)?;
     String::from_utf8(bytes).map_err(|_| "HTML preview requires UTF-8; source/download remains available".into())
 }
 
@@ -58,7 +65,16 @@ fn windows_helper() -> Result<(), String> {
     let mut input = std::io::stdin();
     let(mode,title,dashboard_port,embedding)=options(std::env::args().skip(1))?;
     let bounds=embedding.map(|(parent,pid)|threaddeck_native_windows::html_parent_bounds(parent,pid)).transpose()?;
-    let html = receive(&mut input)?;
+    // Only the companion builds the player. Neither filenames nor raw attachment
+    // bytes are ever interpreted as markup, script, or a remote media address.
+    let html = if let Some(mime) = mode.video_mime() {
+        use base64::prelude::*;
+        let bytes = receive_bytes(&mut input)?;
+        let accent = std::env::var("THREADDECK_VIDEO_ACCENT").ok()
+            .filter(|s| s.len()==7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+            .unwrap_or_else(|| "#f77c9d".into());
+        include_str!("../video-player.html").replace("VIDEO_ACCENT", &accent).replace("VIDEO_MIME", mime).replace("VIDEO_DATA", &BASE64_STANDARD.encode(bytes))
+    } else { receive(&mut input)? };
     let profile = tempfile::Builder::new().prefix("threaddeck-html-isolated-").tempdir().map_err(|e| e.to_string())?;
     enum HostEvent{Close,Focus(bool),Ready}
     let mut event_loop = EventLoopBuilder::<HostEvent>::with_user_event().build();
@@ -69,7 +85,8 @@ fn windows_helper() -> Result<(), String> {
             (Ok(_),b"focus-next\n")=>HostEvent::Focus(false),(Ok(_),b"focus-previous\n")=>HostEvent::Focus(true),_=>HostEvent::Close,
         };let closing=matches!(event,HostEvent::Close);if proxy.send_event(event).is_err()||closing{break;}
     }});
-    let mut window=WindowBuilder::new().with_title(format!("{title} · {} HTML · ThreadDeck Rust",if mode==policy::Mode::Safe{"safe static"}else{"UNSAFE interactive · scripts and network enabled"}));
+    let description=match mode{policy::Mode::Safe=>"safe static HTML",policy::Mode::Interactive=>"UNSAFE interactive HTML · scripts and network enabled",_=>"Video"};
+    let mut window=WindowBuilder::new().with_title(format!("{title} · {description} · ThreadDeck Rust"));
     if let(Some((parent,_)),Some((w,h)))=(embedding,bounds){window=window.with_parent_window(parent).with_decorations(false).with_resizable(false).with_visible(false).with_position(tao::dpi::PhysicalPosition::new(0,0)).with_inner_size(tao::dpi::PhysicalSize::new(w,h));}
     else{window=window.with_inner_size(tao::dpi::LogicalSize::new(1000.,760.));}
     let window=window.build(&event_loop).map_err(|e|e.to_string())?;
@@ -79,7 +96,7 @@ fn windows_helper() -> Result<(), String> {
     let announced = Arc::new(AtomicBool::new(false));let loaded=announced.clone();let ready=event_loop.create_proxy();
     let builder=WebViewBuilder::new_with_web_context(&mut context);
     let builder=if mode==policy::Mode::Safe{builder.with_javascript_disabled()}else{builder};
-    let webview = builder.with_devtools(false).with_clipboard(false).with_autoplay(false).with_incognito(true)
+    let webview = builder.with_devtools(false).with_clipboard(false).with_autoplay(mode.video_mime().is_some()).with_incognito(true)
         .with_default_context_menus(false).with_browser_extensions_enabled(false)
         .with_additional_browser_args("--disable-background-networking --no-pings --disable-features=Prerender2,SpeculationRulesPrefetch")
         .with_general_autofill_enabled(false)
@@ -128,6 +145,18 @@ fn windows_helper() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn binary_video_cannot_request_interactive_html_or_external_resources() {
+        assert_eq!(receive_bytes(&mut [2u64.to_le_bytes().as_slice(), &[0,255]].concat().as_slice()).unwrap(),vec![0,255]);
+        for mode in [policy::Mode::Mp4,policy::Mode::Webm] {
+            assert!(options(["--mode",mode.argument()].map(String::from)).is_err());
+            let args=["--embed-parent","123","--parent-pid","456","--mode",mode.argument()];
+            assert_eq!(options(args.map(String::from)).unwrap().0,mode);
+            assert!(policy::resource_allowed(mode,43127,&format!("data:{};base64,AAAA",mode.video_mime().unwrap())));
+            for url in ["https://example.org/clip.mp4","http://localhost:43127/","data:text/html,hello","file:///C:/clip.mp4"] {
+                assert!(!policy::resource_allowed(mode,43127,url));
+            }
+        }
+    }
     #[test] fn bounded_pipe_rejects_oversize_truncation_and_invalid_utf8() {
         assert!(receive(&mut ((LIMIT as u64 + 1).to_le_bytes().as_slice())).is_err());
         assert!(receive(&mut [1u64.to_le_bytes().as_slice(), &[]].concat().as_slice()).is_err());

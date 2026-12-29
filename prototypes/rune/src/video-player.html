@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Video attachment</title>
+<style>
+  body { margin: 0; background: black; color: white; font: 14px system-ui; }
+  video { display: block; width: 100vw; height: 100vh; object-fit: contain; }
+  video[hidden] { display: none; }
+  button { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgb(20 20 27 / 89%); backdrop-filter: blur(5px); color: VIDEO_ACCENT; box-shadow: 0 0 0 1.5px currentColor; cursor: pointer; }
+  video[hidden] + button, button[aria-label="Play"] .pause, button[aria-label="Pause"] .play { display: none; }
+  button[aria-label="Pause"]:not(:hover, :focus-visible) { opacity: 0; }
+  button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+  p { padding: 16px; text-align: center; }
+</style>
+<video controls playsinline autoplay controlslist="nodownload noremoteplayback" aria-label="Video attachment"></video>
+<button type="button" aria-label="Play">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+    <path class="play" d="M7.5 3 21.5 12 7.5 21Z" />
+    <g class="pause"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></g>
+  </svg>
+</button>
+<p role="status" hidden>Couldn’t play this video. Close the player and retry or download the file.</p>
+<script>
+  const video = document.querySelector('video')
+  const toggle = document.querySelector('button')
+  video.addEventListener('play', () => toggle.setAttribute('aria-label', 'Pause'))
+  video.addEventListener('pause', () => toggle.setAttribute('aria-label', 'Play'))
+  toggle.addEventListener('click', () => video.paused ? video.play() : video.pause())
+  video.addEventListener('error', () => {
+    video.hidden = true
+    document.querySelector('p').hidden = false
+  })
+  video.src = 'data:VIDEO_MIME;base64,VIDEO_DATA'
+</script>
+</html>
