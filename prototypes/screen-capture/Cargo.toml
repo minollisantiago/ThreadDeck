@@ -1,0 +1,11 @@
+[package]
+name = "threaddeck-capture-proof"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+windows-capture = "=2.0.1"
+
+[profile.dev]
+debug = 0
