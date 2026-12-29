@@ -3,7 +3,7 @@ import json
 import os
 import sys
 import threading
-from PySide6.QtCore import QTimer, QLockFile, Qt
+from PySide6.QtCore import QTimer, QLockFile
 from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QProgressDialog
 from capture import Recorder
 from controls import Controls, theme
@@ -69,15 +69,19 @@ def main():
         QMessageBox.information(None, 'Record screen', 'Finish the other recording first.')
         return
     # Read a single byte with a raw handle (no buffered lock at interpreter exit).
+    disconnected = threading.Event()
     def watch():
         try:
             os.read(sys.stdin.fileno(), 1)
         finally:
-            app.quit()
+            disconnected.set()
+    watchdog = QTimer()
+    watchdog.timeout.connect(lambda: app.exit(1) if disconnected.is_set() else None)
+    watchdog.start(200)
     threading.Thread(target=watch, daemon=True).start()
     with workspace() as folder:
         path = folder / 'recording.mp4'
-        while True:
+        while not disconnected.is_set():
             try:
                 if not record(path):
                     return
@@ -85,9 +89,11 @@ def main():
             except Exception as exc:
                 if QMessageBox.warning(None, 'Recording stopped', str(exc), QMessageBox.Retry | QMessageBox.Cancel) != QMessageBox.Retry:
                     return
+        if disconnected.is_set():
+            return
         from review import review
         result = review(path, options)
-        if result:
+        if result and not disconnected.is_set():
             sys.stdout.buffer.write(json.dumps(result).encode())
             sys.stdout.buffer.flush()
 

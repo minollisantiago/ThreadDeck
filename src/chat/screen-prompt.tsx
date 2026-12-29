@@ -49,12 +49,17 @@ export function useScreenPrompt(owner: string | undefined, disabled: boolean, sl
   async function start() {
     const record = window.threaddeckDesktop?.screenPrompt
     if (!record || blocked || local.has(key)) return
+    if (document.body.dataset.voiceCall || document.querySelector('.chat-capture')) {
+      update(key, { uploaded: [], error: 'Finish the voice call or audio note first.' }); return
+    }
+    document.body.dataset.screenRecording = 'true'
     update(key, { uploaded: [] })
     try {
       const result = await record({ slots, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() })
       if (result && (result.v !== 1 || !result.text || !Array.isArray(result.files) || result.files.length > Math.min(8, slots))) throw new Error('Invalid screen recording')
       update(key, result ? { result, uploaded: [] } : undefined)
     } catch (err) { update(key, { uploaded: [], error: err instanceof Error ? err.message : 'Capture failed' }) }
+    finally { delete document.body.dataset.screenRecording }
   }
   useEffect(() => {
     const shortcut = (e: KeyboardEvent) => {

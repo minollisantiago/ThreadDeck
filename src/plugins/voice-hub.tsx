@@ -29,6 +29,7 @@ export function VoiceHub({ reveal, thread, open, toggleRef, calling, setCalling 
     if (call.current) return stop()
     reveal()
     if (document.querySelector('.chat-capture')) return stop('Finish your voice note first.')
+    if (document.body.dataset.screenRecording) return stop('Finish your screen recording first.')
     if (!plugin?.available) return stop(plugin?.reason || 'Voice unavailable')
     const owner: Call = {}
     call.current = owner
