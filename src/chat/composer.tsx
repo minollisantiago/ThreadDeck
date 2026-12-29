@@ -12,6 +12,7 @@ import type { Session } from '../../shared/model'
 import { TooltipHint } from '../components/ui/tooltip'
 import { inlineAudioType } from '../../shared/audio'
 import { AudioRecorder } from './audio-recorder'
+import { useScreenPrompt } from './screen-prompt'
 import { AttachmentRow } from './attachment-row'
 import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
@@ -36,7 +37,8 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   const [recording, setRecording] = useState(false)
   const [submitRecording, setSubmitRecording] = useState(false)
   const [recordControls, setRecordControls] = useState<HTMLSpanElement | null>(null)
-  useEffect(() => { onBusyChange?.(recording || uploading) }, [recording, uploading, onBusyChange])
+  const screen = useScreenPrompt(draftOwner, !enabled || recording || uploading || pending || draft.files.some(f => !!f.audioPrompt), 10 - draft.files.length)
+  useEffect(() => { onBusyChange?.(recording || uploading || screen.busy) }, [recording, uploading, screen.busy, onBusyChange])
   const input = useRef<HTMLTextAreaElement>(null), mount = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null), fileInput = useRef<HTMLInputElement>(null)
   const latest = useRef({ draft, change, toggle, submit }); latest.current = { draft, change, toggle, submit }
   useLayoutEffect(() => {
@@ -78,7 +80,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     if (picker.activeDescendant) content.setAttribute('aria-activedescendant', picker.activeDescendant); else content.removeAttribute('aria-activedescendant')
   }, [expanded, picker.controls, picker.activeDescendant])
   const sendOnly = selectedInvocation?.kind === 'skill' || selectedInvocation?.kind === 'control'
-  const ready = enabled && !selectionMenu && !pending && !uploading && !recording && draft.text.length <= 50_000 && !draft.files.some(file => file.available === false) && (!draft.files.some(file => file.audioPrompt) || audioEnabled) && Boolean(draft.text.trim() || draft.files.length)
+  const ready = enabled && !selectionMenu && !pending && !uploading && !recording && !screen.busy && draft.text.length <= 50_000 && !draft.files.some(file => file.available === false) && (!draft.files.some(file => file.audioPrompt) || audioEnabled) && Boolean(screen.ready || draft.text.trim() || draft.files.length)
   useEffect(() => {
     if (!submitRecording || recording || uploading) return
     setSubmitRecording(false)
@@ -123,13 +125,14 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   }} onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); dragDepth.current++; if (enabled && !uploadLock.current) setDragging(true) } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = enabled && !uploadLock.current ? 'copy' : 'none' } }} onDragLeave={event => { if (event.dataTransfer.types.includes('Files')) { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false) } }} onDropCapture={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); dragDepth.current = 0; setDragging(false); void uploadFiles([...event.dataTransfer.files]) }}>
     {expanded && <div className="chat-editor-heading"><button onClick={toggle}>Back to chat <kbd>Ctrl P · P</kbd></button></div>}
     {selectionMenu || picker.popup}
+    {screen.card}
     <div className="chat-composer-voice-shell">
       {(transcribing || busy) && <HushStatus activity={transcribing ? 'transcribing' : 'working'} />}
     <div className="chat-composer-box" inert={Boolean(selectionMenu)}>
       {dragging && <div className="chat-drop-hint" aria-hidden="true"><Paperclip size={22} /><strong>Drop files to attach</strong><span>Up to 10 files · 10 MiB each</span></div>}
       {expanded ? <div ref={mount} className="chat-editor-mount" /> : <textarea ref={input} aria-label="Write a prompt" aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.activeDescendant} value={draft.text} placeholder="Ask anything, / for commands and skills, or attach files…" onChange={event => change({ text: event.target.value, anchor: event.target.selectionStart, head: event.target.selectionEnd })} onSelect={event => { const el = event.currentTarget, anchor = el.selectionDirection === 'backward' ? el.selectionEnd : el.selectionStart, head = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd; if (anchor !== latest.current.draft.anchor || head !== latest.current.draft.head) change({ anchor, head }) }} />}
       {draft.files.length > 0 && <div className="chat-staged-files">{draft.files.map(file => audioEnabled && inlineAudioType(file.name) ? <span key={file.id}>{file.name}{file.available === false && ' · reattach after reload'}<label className="chat-audio-prompt-toggle"><input type="checkbox" checked={Boolean(file.audioPrompt)} onChange={event => change({ files: draft.files.map(item => ({ ...item, audioPrompt: item.id === file.id ? event.target.checked : false })) })} />Audio prompt</label><button disabled={uploading || recording} aria-label={`Remove ${file.name}`} onClick={() => change({ files: draft.files.filter(f => f.id !== file.id) })}>×</button></span> : <AttachmentRow key={file.id} name={file.name} size={file.size} available={file.available} disabled={uploading || recording} remove={() => change({ files: draft.files.filter(f => f.id !== file.id) })} />)}</div>}
-      {audioEnabled && <AudioRecorder controls={recordControls} enabled={enabled && !pending && !uploading} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
+      {audioEnabled && <AudioRecorder controls={recordControls} enabled={enabled && !pending && !uploading && !screen.busy && !screen.ready} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
       {draft.files.some(file => file.audioPrompt) && <p className="chat-audio-notice">Kimaki transcribes and runs your audio when you send. Recording and transcript are published to Discord.</p>}
       <div className="chat-composer-tools"><button aria-label="Attach files" disabled={!enabled || uploading || draft.files.length >= 10} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></button><input hidden ref={fileInput} type="file" multiple onChange={async event => {
         const files = [...(event.target.files || [])]; event.target.value = ''; await uploadFiles(files)
@@ -138,7 +141,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
         {model && <TooltipHint label={`${model.variant || 'Default'} — Change variant / thinking effort for this session`}><button className="chat-variant-select" aria-label="Change session variant" aria-haspopup="dialog" disabled={!enabled || pending || uploading || recording} onClick={() => selectModel('variant')}><span className="chat-model-name">{!model.variant || model.variant === 'default' ? 'Default' : model.variant}</span><ChevronDown size={11} aria-hidden="true" /></button></TooltipHint>}
       </div> : model && <TooltipHint label={`${model.providerID}/${model.id}${model.variant ? ` · ${model.variant}` : ''}`}><span className="chat-model" role="status" aria-label="Session model"><Cpu size={13} aria-hidden="true" /><span className="chat-model-name">{model.id}{model.variant ? ` · ${model.variant}` : ''}</span></span></TooltipHint>}{uploading && <span role="status">Uploading…</span>}<div className="chat-tool-spacer" />{expanded && <>{vimEnabled && <span className="chat-vim-mode" role="status" aria-label="Vim mode">{mode}</span>}<button className="chat-vim" onClick={() => { localStorage.setItem('threaddeck:vim', String(!vimEnabled)); setVim(value => !value) }}>Vim {vimEnabled ? 'on' : 'off'}</button></>}
       <TooltipHint label={<>{expanded ? 'Restore compact composer' : 'Expand composer'} <kbd>Ctrl P · P</kbd></>}><button aria-label={expanded ? 'Restore compact composer' : 'Expand composer'} onClick={toggle}><Expand size={16} /></button></TooltipHint>
-      {busy && <button onClick={stop}><Square size={12} />Stop</button>}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
+      {busy && <button onClick={stop}><Square size={12} />Stop</button>}{screen.button}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
     </div></div>
     {(!expanded || busy || draft.text.length > 50_000) && <div className="chat-composer-foot">{!expanded && <span><kbd>Ctrl P · P</kbd> expand editor</span>}{busy && <button disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button>}{draft.text.length > 50_000 && <span className="chat-composer-feedback" role="status">Over the 50,000 character prompt limit</span>}</div>}
     {uploadError && <p className="chat-error" role="alert">{uploadError}</p>}
