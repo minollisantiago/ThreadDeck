@@ -164,6 +164,7 @@ app.whenReady().then(async () => {
   app.on('before-quit', () => live.stop())
   configureWindow(window, `${origin}/`)
   ipcMain.handle('open-thread-window', (event, id) => windows.open(event, id))
+  require('./screen-prompt.cjs').screenPrompts(ipcMain, event => windows.sender(event))
   ipcMain.on('open-discord', (event, url) => {
     if (windows.dashboard(event) && typeof url === 'string') openExternal(url)
   })
