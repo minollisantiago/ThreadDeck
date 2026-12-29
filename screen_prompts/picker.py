@@ -25,7 +25,7 @@ def displays():
         info = MonitorInfo(c.sizeof(MonitorInfo))
         if not user.GetMonitorInfoW(w.HANDLE(handle), c.byref(info)):
             return False
-        result[handle] = (len(result) + 1, info.name)
+        result[handle] = (len(result) + 1, info.name, info.bounds.left, info.bounds.top)
         return True
 
     if not user.EnumDisplayMonitors(None, None, add, 0):
@@ -95,17 +95,19 @@ class Picker(QDialog):
         self.list.clear()
         self.targets = []
         self.start.setEnabled(False)
-        screens = {s.name(): s for s in QApplication.screens()}
+        # Qt uses friendly display names (which may be identical). Match by
+        # virtual-desktop origin; WGC uses Win32 enumeration order, not DISPLAYn.
+        screens = {(s.geometry().x(), s.geometry().y()): s for s in QApplication.screens()}
         monitors = displays()
         if display:
-            for handle, (index, name) in monitors.items():
-                if screen := screens.get(name):
+            for handle, (index, name, x, y) in monitors.items():
+                if screen := screens.get((x, y)):
                     title = f'Display {index}' + (' · Main' if screen == QApplication.primaryScreen() else '')
-                    self.add(title, screen, 0, (handle, (index, name)))
+                    self.add(title, screen, 0, (handle, monitors[handle]))
         else:
             for hwnd, title, pid in windows():
                 monitor = user.MonitorFromWindow(w.HWND(hwnd), 2)
-                if monitor in monitors and (screen := screens.get(monitors[monitor][1])):
+                if monitor in monitors and (screen := screens.get(monitors[monitor][2:])):
                     self.add(title, screen, hwnd, pid)
 
     def add(self, name, screen, hwnd, identity):
