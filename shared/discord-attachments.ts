@@ -1,6 +1,18 @@
 import { z } from 'zod'
 import { attachmentSchema, type PublishedMessage } from './chat'
 
+export const attachmentByteLimit = 10 * 1024 * 1024
+
+export function inlineVideoType(file: PublishedMessage['attachments'][number], contentType = file.content_type) {
+  const type = contentType?.split(';')[0].trim().toLowerCase()
+  if (type === 'video/mp4' || type === 'video/x-m4v') return 'video/mp4'
+  if (type === 'video/webm') return type
+  if (type && type !== 'application/octet-stream') return undefined
+  if (/\.(mp4|m4v)$/i.test(file.filename)) return 'video/mp4'
+  // WebM is also used for voice recordings. Preserve audio playback when ambiguous.
+  if (file.width && file.height && /\.webm$/i.test(file.filename)) return 'video/webm'
+}
+
 const resourceSchema = z.object({ url: z.string().nullish(), proxy_url: z.string().nullish(), attachment_id: z.string().nullish(), content_type: z.string().nullish(), width: z.number().nullish(), height: z.number().nullish() })
 const componentSchema = z.object({ type: z.number(), components: z.array(z.unknown()).optional(), accessory: z.unknown().optional(), items: z.array(z.unknown()).optional(), media: z.unknown().optional(), file: z.unknown().optional(), name: z.string().optional(), size: z.number().nonnegative().optional() })
 

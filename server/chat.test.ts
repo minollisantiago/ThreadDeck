@@ -1,4 +1,6 @@
 import { createServer } from 'node:http'
+import { execFileSync } from 'node:child_process'
+import ffmpeg from 'ffmpeg-static'
 import type { AddressInfo } from 'node:net'
 import { afterEach, expect, it, vi } from 'vitest'
 import { chatHandler, localChatBridge } from './chat'
@@ -142,18 +144,41 @@ it('pins submitted uploads even when the bridge cannot confirm delivery', async 
   expect(response.ok).toBe(false)
   expect(new UploadStore(directory).status()).toMatchObject({ protected: 1, reclaimable: 0 })
 })
-it('serves raster attachments inline without MIME metadata but keeps active content as downloads', async () => {
+it('serves allowlisted media inline without MIME metadata but keeps active content as downloads', async () => {
   const download = vi.fn<typeof fetch>(async () => new Response('synthetic bytes'))
   const { url, call } = await setup(undefined, download)
   const endpoint = `${url}/api/chat/threads/100000000000000001/messages/100000000000000002/attachments/100000000000000003`
-  for (const [name, type, expected] of [['image.PNG', 'application/octet-stream', 'image/png'], ['unsafe.svg', 'image/svg+xml', 'application/octet-stream'], ['unsafe.png', 'text/html', 'application/octet-stream']]) {
+  for (const [name, type, expected] of [
+    ['image.PNG', 'application/octet-stream', 'image/png'],
+    ['clip.MP4', 'application/octet-stream', 'video/mp4'],
+    ['clip.m4v', 'video/x-m4v', 'video/mp4'],
+    ['clip.webm', 'video/webm; codecs=vp9', 'video/webm'],
+    ['voice.webm', 'audio/webm', 'audio/webm'],
+    ['unsafe.mp4', 'text/html', 'application/octet-stream'],
+    ['unsafe.svg', 'image/svg+xml', 'application/octet-stream'],
+    ['unsafe.png', 'text/html', 'application/octet-stream'],
+  ]) {
     call.mockResolvedValueOnce({ messages: [{ id: '100000000000000002', channel_id: '100000000000000001', timestamp: '2026-10-24T00:00:00Z', author: { id: 'bot', username: 'Kimaki' }, attachments: [{ id: '100000000000000003', filename: name, size: 15, content_type: type, url: `https://cdn.discordapp.com/attachments/100000000000000001/100000000000000003/${name}` }] }], cursor: 'fixture:0', before: null, stale: false })
     const response = await fetch(endpoint)
     expect(response.status).toBe(200)
     expect(response.headers.get('content-type')).toBe(expected)
-    expect(response.headers.get('content-disposition')).toMatch(expected === 'image/png' ? /^inline;/ : /^attachment;/)
+    expect(response.headers.get('content-disposition')).toMatch(expected === 'application/octet-stream' ? /^attachment;/ : /^inline;/)
     expect(response.headers.get('x-content-type-options')).toBe('nosniff')
   }
+})
+it('extracts a still for a video preview and preserves the original attachment', async () => {
+  const clip = execFileSync(ffmpeg!, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=blue:size=320x180:duration=0.2', '-c:v', 'libvpx', '-f', 'webm', 'pipe:1'])
+  const { url, call } = await setup(undefined, async () => new Response(new Uint8Array(clip)))
+  const thread = '100000000000000001', message = '100000000000000002', id = '100000000000000003'
+  const endpoint = `${url}/api/chat/threads/${thread}/messages/${message}/attachments/${id}`
+  const file = { id, filename: 'clip.webm', content_type: 'video/webm', size: clip.length, url: `https://cdn.discordapp.com/attachments/${thread}/${id}/clip.webm` }
+  call.mockResolvedValue({ messages: [{ id: message, channel_id: thread, timestamp: new Date().toISOString(), author: { id: 'bot', username: 'Kimaki' }, attachments: [file] }], cursor: 'fixture:0', before: null, stale: false })
+  const preview = await fetch(`${endpoint}?thumbnail=1`)
+  expect(preview.headers.get('content-type')).toBe('image/jpeg')
+  expect(Buffer.from(await preview.arrayBuffer()).subarray(0, 3).toString('hex')).toBe('ffd8ff')
+  expect(Buffer.from(await (await fetch(endpoint)).arrayBuffer())).toEqual(clip)
+  file.content_type = 'text/html'
+  expect((await fetch(`${endpoint}?thumbnail=1`)).status).toBe(400)
 })
 it('serves audio inline with bounded byte ranges for seeking', async () => {
   const download = vi.fn<typeof fetch>(async () => new Response('0123456789'))

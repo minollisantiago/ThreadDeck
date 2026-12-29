@@ -69,6 +69,10 @@ start a bot, with bounded retries and an explicit regular-bot fallback.
   restricted CDN hosts, no redirects, and size limits. Static HTML Preview / Source /
   Download replaces only the chat pane; DOMPurify, CSP, an inert sandbox, and no
   script/network permissions protect the app. Escape returns to the conversation.
+- **Play** expands MP4, M4V and WebM video attachments up to 10 MiB in the
+  conversation. The server uses bundled FFmpeg to extract a still for the image-sized
+  preview. The player loads only on demand and uses native playback controls.
+  If the browser cannot decode a clip, the original is still available to download.
 
 ## Audio prompts and playback
 

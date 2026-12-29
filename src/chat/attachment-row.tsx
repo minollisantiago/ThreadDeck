@@ -1,6 +1,8 @@
-import { AlertCircle, Check, Download, Eye, File, FileArchive, FileCode2, FileSpreadsheet, FileText, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { AlertCircle, Check, ChevronUp, Download, Eye, File, FileArchive, FileCode2, FileSpreadsheet, FileText, FileVideo, Pause, Play, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { TooltipHint } from '../components/ui/tooltip'
+import { ImagePreview } from './image-preview'
 import './attachment-row.css'
 
 export function attachmentSize(size?: number) {
@@ -10,11 +12,40 @@ export function attachmentSize(size?: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MiB`
 }
 
-export function AttachmentRow({ name, size, url, preview, remove, disabled = false, available = true }: {
-  name: string; size?: number; url?: string; preview?: () => void; remove?: () => void; disabled?: boolean; available?: boolean
+function VideoPlayer({ name, url, failed }: { name: string; url: string; failed: () => void }) {
+  const video = useRef<HTMLVideoElement>(null)
+  const [playing, setPlaying] = useState(false)
+  function toggle() {
+    const element = video.current
+    if (!element) return
+    if (element.paused) void element.play().catch(failed)
+    else element.pause()
+  }
+  return <span className="chat-video-player">
+    <video ref={video} className="chat-attachment-video" aria-label={name} src={url} controls playsInline autoPlay autoFocus onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onError={failed} />
+    <button type="button" className="chat-video-play" data-playing={playing} aria-label={`${playing ? 'Pause' : 'Play'} ${name}`} onClick={toggle}>
+      {playing ? <Pause size={22} fill="currentColor" aria-hidden="true" /> : <Play size={22} fill="currentColor" aria-hidden="true" />}
+    </button>
+  </span>
+}
+
+export function AttachmentRow({ name, size, url, video, preview, remove, disabled = false, available = true }: {
+  name: string; size?: number; url?: string; video?: { width?: number | null; height?: number | null }; preview?: () => void; remove?: () => void; disabled?: boolean; available?: boolean
 }) {
+  const [player, setPlayer] = useState<'closed' | 'open' | 'failed'>('closed')
+  const playButton = useRef<HTMLButtonElement>(null)
+  const expanded = player === 'open'
+  const action = expanded ? 'Close video' : player === 'failed' ? 'Retry' : 'Play'
+  if (video && url && !expanded) return <div className="chat-image chat-video-preview">
+    <button ref={playButton} type="button" aria-label={`${action} ${name}`} onClick={() => setPlayer('open')}>
+      <ImagePreview src={`${url}?thumbnail=1`} name={name} lazy width={video.width} height={video.height} video />
+      <span className="chat-video-play" aria-hidden="true"><Play size={22} fill="currentColor" /></span>
+    </button>
+    <span>{name}<a href={url} download={name} aria-label={`Download ${name}`}>Download</a></span>
+    {player === 'failed' && <span role="status">Couldn’t play this video. Retry or download the file.</span>}
+  </div>
   const extension = name.split('.').pop()?.toLowerCase()
-  const Icon = preview || extension === 'html' || extension === 'htm' ? FileCode2
+  const Icon = video ? FileVideo : preview || extension === 'html' || extension === 'htm' ? FileCode2
     : ['zip', 'tar', 'gz', '7z', 'rar'].includes(extension || '') ? FileArchive
       : ['csv', 'tsv', 'xls', 'xlsx'].includes(extension || '') ? FileSpreadsheet
         : ['pdf', 'txt', 'md', 'json', 'yaml', 'yml', 'log'].includes(extension || '') ? FileText : File
@@ -23,9 +54,11 @@ export function AttachmentRow({ name, size, url, preview, remove, disabled = fal
     <TooltipHint label={name}><span className="chat-attachment-name" tabIndex={0}>{name}</span></TooltipHint>
     <span className="chat-attachment-size">{attachmentSize(size)}</span>
     <span className="chat-attachment-actions">
+      {expanded && <TooltipHint label="Close video"><Button type="button" variant="ghost" size="icon" aria-label={`Close video ${name}`} onClick={() => { setPlayer('closed'); requestAnimationFrame(() => playButton.current?.focus({ preventScroll: true })) }}><ChevronUp aria-hidden="true" /></Button></TooltipHint>}
       {preview && <TooltipHint label="Preview HTML"><Button variant="ghost" size="icon" aria-label="Preview HTML" onClick={preview}><Eye aria-hidden="true" /></Button></TooltipHint>}
       {url && <TooltipHint label="Download file"><Button asChild variant="ghost" size="icon"><a href={url} download={name} aria-label={`Download ${name}`}><Download aria-hidden="true" /></a></Button></TooltipHint>}
       {remove && <><TooltipHint label={available ? 'Ready to send' : 'Reattach this file after reload'}><span className="chat-attachment-readiness" role="img" aria-label={available ? 'Ready to send' : 'Reattach this file after reload'} tabIndex={available ? undefined : 0}>{available ? <Check size={14} aria-hidden="true" /> : <AlertCircle size={15} aria-hidden="true" />}</span></TooltipHint><TooltipHint label="Remove attachment"><span className="chat-attachment-remove"><Button variant="ghost" size="icon" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}><X aria-hidden="true" /></Button></span></TooltipHint></>}
     </span>
+    {video && url && expanded && <VideoPlayer name={name} url={url} failed={() => setPlayer('failed')} />}
   </span>
 }

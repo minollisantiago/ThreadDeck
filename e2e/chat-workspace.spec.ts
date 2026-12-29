@@ -1,4 +1,7 @@
+import { execFileSync } from 'node:child_process'
 import { mkdir, rm } from 'node:fs/promises'
+import ffmpeg from 'ffmpeg-static'
+import { videoThumbnail } from '../server/video-thumbnail'
 import { chromium, test, expect, type Page } from '@playwright/test'
 import type { Snapshot } from '../shared/model'
 
@@ -316,6 +319,44 @@ for (const paused of [false, true]) test(`submits ${paused ? 'paused' : 'live'} 
   await expect.poll(() => submissions.length).toBe(1)
   expect(submissions[0]).toMatchObject({ text: 'Audio caption', delivery: paused ? 'queue' : 'send', files: [{ audioPrompt: true }] })
   await expect(page.getByRole('textbox', { name: 'Write a prompt' })).toHaveValue('')
+})
+test('plays a gallery MP4 on demand and keeps a download fallback for broken video', async ({ page }) => {
+  await fixture(page, 'submitted', true, undefined, 0, false)
+  const id = '100000000000000003'
+  const media = { attachment_id: id, url: `https://cdn.discordapp.com/attachments/${threadId}/${id}/Relay.mp4` }
+  await page.route('**/api/chat/threads/*/messages', route => route.fulfill({ json: { cursor: 'video:0', before: null, stale: false, messages: [{
+    id: '100000000000000002', channel_id: threadId, timestamp: '2026-10-29T00:00:00Z', author: { id: 'bot', username: 'Kimaki', bot: true },
+    components: [{ type: 12, items: [{ media }] }], attachments: [{ id: '100000000000000004', filename: 'broken.webm', size: 10, content_type: 'video/webm' }],
+  }] } }))
+  const clip = execFileSync(ffmpeg!, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=10:duration=2', '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1'])
+  let downloads = 0
+  await page.route(`**/attachments/${id}`, route => { downloads++; return route.fulfill({ contentType: 'video/mp4', body: clip }) })
+  const still = await videoThumbnail(clip, 'video/mp4', new AbortController().signal)
+  await page.route(`**/attachments/${id}?thumbnail=1`, route => route.fulfill({ contentType: 'image/jpeg', body: still }))
+  await page.route('**/attachments/100000000000000004?thumbnail=1', route => route.fulfill({ status: 503 }))
+  await page.route('**/attachments/100000000000000004', route => route.fulfill({ contentType: 'video/webm', body: 'not a clip' }))
+  await page.locator('.chat-manager').getByRole('button', { name: 'Stream workspace', exact: true }).click()
+  const play = page.getByRole('button', { name: 'Play Relay.mp4' })
+  await expect(play).toBeVisible()
+  await expect(play.locator('.chat-image-preview.ready img')).toBeVisible()
+  await expect(play.locator('.chat-video-play')).toBeVisible()
+  await expect(page.locator('video')).toHaveCount(0)
+  await page.locator('.chat-video-preview').first().screenshot({ path: 'artifacts/video-preview.png' })
+  expect(downloads).toBe(0)
+  await play.click()
+  const video = page.locator('video')
+  await expect(video).toHaveJSProperty('videoWidth', 160)
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'Pause Relay.mp4' }).click()
+  await expect(video).toHaveJSProperty('paused', true)
+  await play.click()
+  await expect(video).toHaveJSProperty('paused', false)
+  await page.getByRole('button', { name: 'Close video Relay.mp4' }).click()
+  await expect(video).toHaveCount(0)
+  await expect(play).toBeFocused()
+  await page.getByRole('button', { name: 'Play broken.webm' }).click()
+  await expect(page.getByRole('button', { name: 'Retry broken.webm' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Download broken.webm' })).toHaveAttribute('download', 'broken.webm')
 })
 test('plays a real audio attachment lazily and stages it through Use as prompt', async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 1050 })
