@@ -43,6 +43,8 @@ contextBridge.exposeInMainWorld('threaddeckDesktop', {
   cancelConversationChanges: id => ipcRenderer.send('live-changes-cancel', id),
   openAppPreview: () => ipcRenderer.send('open-app-preview', previewTheme()),
   openThreadWindow: id => ipcRenderer.invoke('open-thread-window', id),
+  screenPromptAvailable: () => ipcRenderer.invoke('screen-prompt-available'),
+  screenPrompt: options => ipcRenderer.invoke('screen-prompt', options),
   viewing: id => ipcRenderer.send('desktop-viewing', id),
   readReceipts: receipts => ipcRenderer.send('desktop-receipts', receipts),
   preferences: patch => ipcRenderer.invoke('desktop-preferences', patch),
