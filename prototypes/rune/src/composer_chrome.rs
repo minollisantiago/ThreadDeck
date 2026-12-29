@@ -3,6 +3,7 @@ use crate::{State, appearance::{self,Mode}};
 use rune::{Anim, El, Icon, Side, TextStyle, Tx, el, row, text};
 
 pub fn symbol(name:&str,size:f32,color:rune::Color)->El {
+    if name=="Screen" {return rune::icon(&Icon{name:"composer-screen",view:24.0,body:r#"<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/><circle cx="12" cy="10" r="3"/>"#},size).color(color).a11y_hidden();}
     macro_rules! icon {($name:literal)=>{&Icon{name:concat!("composer-",$name),view:24.0,body:include_str!(concat!("../assets/composer/",$name,".svg"))}};}
     let icon:&'static Icon=match name {"Paperclip"=>icon!("Paperclip"),"Cpu"=>icon!("Cpu"),"ChevronDown"=>icon!("ChevronDown"),"Mic"=>icon!("Mic"),"ArrowUp"=>icon!("ArrowUp"),"ArrowDown"=>icon!("ArrowDown"),"Square"=>icon!("Square"),"ChevronRight"=>icon!("ChevronRight"),_=>icon!("Expand")};
     rune::icon(icon,size).color(color).a11y_hidden()
@@ -14,6 +15,7 @@ pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut Sta
         "attach-files" => (17.0 + 2.0 * padding, "Paperclip", 17.0),
         "toggle-composer" => (16.0 + 2.0 * padding, "Expand", 16.0),
         "record-audio" => (34.0, "Mic", 17.0),
+        "record-screen" => (34.0, "Screen", 17.0),
         _ => (34.0, "ArrowUp", 14.0),
     };
     let light_disabled=send&&disabled&&s.preferences.mode==Mode::Light;
@@ -23,6 +25,7 @@ pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut Sta
         .opacity(if disabled&&!light_disabled{0.45}else{1.0}).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT).hover_motion(Anim::INSTANT,Anim::INSTANT);
     let glyph=symbol(icon,size,ink);
     if mic {button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).help("Record audio prompt · up to 5 minutes").help_side(Side::Top).help_delay(0.35);}
+    else if key=="record-screen"{button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text)).help_side(Side::Top).help_delay(0.35);}
     else {button=button.child(glyph);}
     if key=="toggle-composer" {button=button.help_keys(["Ctrl P · P"]).help_side(Side::Top).help_delay(0.35);}
     button.on_press(callback)

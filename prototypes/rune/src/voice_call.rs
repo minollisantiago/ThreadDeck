@@ -43,6 +43,7 @@ pub fn toggle(s:&mut State,tx:&mut Tx){
     if !enabled(s){return;}
     if crate::responsive::narrow(s){crate::responsive::reveal(s,tx);} else {s.preferences.sidebar_hidden=false;}
     if s.composer.recording.target.is_some(){s.voice_call.fail("Finish the audio note first.".into());return;}
+    if s.composer.screen.active(){s.voice_call.fail("Finish recording your screen first.".into());return;}
     if let Some(p)=s.plugins.voice().filter(|p|!p.available){s.voice_call.fail(p.reason.clone().unwrap_or_default());return;}
     let (send,rx)=mpsc::channel();let port=s.port;
     s.voice_call=Call{starting:Some(Instant::now()),ticket:Some(rx),..Default::default()};

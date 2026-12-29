@@ -10,6 +10,7 @@ mod html_policy;
 mod audio_prompt;
 mod audio_playback;
 mod audio_recording;
+mod screen_prompt;
 mod voice_ui;
 mod appearance;
 mod identity;
@@ -311,6 +312,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if let Some(session) = s.pending_thread.take() { tx.set_title(format!("{} · ThreadDeck Rust", session.title)); open_thread(s, session, tx); changed = true; }
     changed |= thread_windows::poll(s);
     changed |= desktop::poll(s, tx);
+    changed |= screen_prompt::poll(s, tx);
     if audio_recording::poll(s, tx) {
         s.voice_ui.sample(now);
         changed=true;

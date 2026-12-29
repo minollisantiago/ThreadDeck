@@ -52,6 +52,7 @@ pub struct Composer {
     pub editor_layout:crate::editor_presentation::Layout,
     pub vim_editor: Option<(String, crate::vim_editor::Editor)>,
     pub recording: crate::audio_recording::Recorder,
+    pub screen: crate::screen_prompt::Session,
     pub focused: bool,
     pub expanded: bool, pub editor_anchor: Option<(String, f32)>, pub editor_away: bool,
     pub editor_prefix: Option<std::time::Instant>,
@@ -96,12 +97,12 @@ impl Composer {
             }
         }
         let journal_error = error.is_some();
-        Self { editor_layout:Default::default(),vim_editor: None, recording: Default::default(), focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
+        Self { editor_layout:Default::default(),vim_editor: None, recording: Default::default(), screen: Default::default(), focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
             drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
             uploading: false, dragging: false, busy: false, next_check: 0.0, next_operation: 0, journal }
     }
     pub fn blocked(&self, thread: &str) -> bool {
-        self.journal_error || self.busy || self.uploading || self.recording.blocks(thread) || self.recording.uploading || self.outgoing.iter().any(|o| o.thread == thread && !o.terminal())
+        self.screen.blocks(thread) || self.journal_error || self.busy || self.uploading || self.recording.blocks(thread) || self.recording.uploading || self.outgoing.iter().any(|o| o.thread == thread && !o.terminal())
     }
     pub fn upload_journal_blocked(&self) -> bool { self.journal_error || self.busy }
     fn record(&self, item: &Outgoing) -> Result<(), String> {
@@ -184,6 +185,7 @@ pub fn send(s: &mut State, tx: &mut Tx, delivery: &str) {
     }
     if s.composer.busy || s.composer.blocked(&thread) { return; }
     if let Some(problem) = s.draft_store.problem(&thread) { s.composer.error = Some(problem); return; }
+    if crate::screen_prompt::prepare(s,tx,&thread,delivery) {return;}
     let audio_capable = s.controls.supports("audio-prompt");
     let draft = s.composer.drafts.entry(thread.clone()).or_default();
     if let Some(problem) = crate::audio_prompt::problem(&draft.text.text, &draft.files, audio_capable) { s.composer.error = Some(problem); return; }

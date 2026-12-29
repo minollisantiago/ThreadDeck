@@ -38,6 +38,10 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if let Some(thread) = s.draft_key() { tx.focus(format!("composer-{thread}"), true); }
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if event.mods.ctrl && event.mods.alt && !event.mods.shift && !event.mods.logo && crate::screen_prompt::available()
+        && (matches!(event.key,rune::Key::Command('r'|'R')) || matches!(&event.key,rune::Key::Text(v) if v.eq_ignore_ascii_case("r"))) {
+        crate::screen_prompt::start(s,tx);return true;
+    }
     if s.draft_key().is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.rename.open || s.shell.popup.is_some() { return false; }
     let p = matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("p")) || matches!(event.key, rune::Key::Command('p' | 'P'));
     let ctrl = event.mods.cmd || event.mods.ctrl;
@@ -134,7 +138,7 @@ pub fn view(s: &State) -> El {
     let draft_problem = problem.is_some();
     let audio_problem = draft.and_then(|d| crate::audio_prompt::problem(&d.text.text, &d.files, s.controls.supports("audio-prompt")));
     let blocked = audio_problem.is_some() || s.composer.blocked(thread) || s.composer_stale() || !s.controls.supports("prompt") || problem.is_some() || draft.is_some_and(|d| d.files.iter().any(|f| !f.available));
-    let empty = draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
+    let empty = !s.composer.screen.ready(thread) && draft.is_none_or(|d| d.text.text.trim().is_empty() && d.files.is_empty());
     let count = draft.map_or(0, |d| d.text.text.encode_utf16().count());
     let too_long = count > 50_000;
     let small=crate::responsive::small(s);
@@ -266,6 +270,11 @@ pub fn view(s: &State) -> El {
         }
     }
     editor=editor.child(crate::audio_recording::view(s));
+    if s.composer.screen.ready(thread) || s.composer.screen.blocks(thread) {
+        let mut line=row().w_full().center_y().gap(8.0).px(14.0).child(text(if s.composer.screen.active(){"Processing screen prompt…".to_string()}else{format!("Screen recording · {} images · Local until sent",s.composer.screen.count())}).color(t.muted).wrap());
+        if !s.composer.screen.active(){line=line.child(el().key("remove-screen").role("button").label("Remove recording").focusable(true).padding(6.0).child(text("Remove").color(t.ink)).on_press(|s:&mut State|s.composer.screen=Default::default()));}
+        editor=editor.child(line);
+    }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(if small{5.0}else{9.0}).center_y()
         .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
     // In the compact editor let model labels shrink first so Stop and Queue
@@ -299,7 +308,8 @@ pub fn view(s: &State) -> El {
     let pending=s.composer.outgoing.iter().any(|item|&item.thread==thread&&!item.terminal());
     tools=tools.child(crate::composer_chrome::tool(s,"toggle-composer",if s.composer.expanded{"Restore compact composer"}else{"Expand composer"},false,toggle));
     if working&&s.controls.supports("abort"){tools=tools.child(crate::composer_chrome::stop(s));}
-    if s.controls.supports("audio-prompt")&&!s.composer.recording.pending()&&!draft.is_some_and(|d|d.files.iter().any(|file|file.audio_prompt)){
+    if crate::screen_prompt::available(){tools=tools.child(crate::composer_chrome::tool(s,"record-screen","Record screen · Ctrl+Alt+R",!crate::screen_prompt::enabled(s),crate::screen_prompt::start));}
+    if !s.composer.screen.active()&&!s.composer.screen.ready(thread)&&s.controls.supports("audio-prompt")&&!s.composer.recording.pending()&&!draft.is_some_and(|d|d.files.iter().any(|file|file.audio_prompt)){
         tools=tools.child(crate::composer_chrome::tool(s,"record-audio","Record audio prompt",!crate::audio_recording::can_start(s),crate::audio_recording::start));
     }
     tools=tools.child(crate::composer_chrome::tool(s,"send-message",if pending{"Pending…"}else if queued{"Queue"}else{"Send"},blocked||empty||too_long||queued&&!s.controls.supports("queue"),move|s,tx|composer::send(s,tx,if queued{"queue"}else{"send"})));
