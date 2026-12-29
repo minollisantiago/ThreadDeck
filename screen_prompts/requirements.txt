@@ -1,0 +1,8 @@
+PySide6-Essentials==6.9.3
+PySide6-Addons==6.9.3
+faster-whisper==1.2.1
+windows-capture==2.0.1
+sounddevice==0.5.3
+Pillow==12.1.1
+av==16.1.0
+numpy==2.2.6

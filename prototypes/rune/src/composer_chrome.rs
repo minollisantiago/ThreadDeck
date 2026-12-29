@@ -3,7 +3,7 @@ use crate::{State, appearance::{self,Mode}};
 use rune::{Anim, El, Icon, Side, TextStyle, Tx, el, row, text};
 
 pub fn symbol(name:&str,size:f32,color:rune::Color)->El {
-    if name=="Screen" {return rune::icon(&Icon{name:"composer-screen",view:24.0,body:r#"<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/><circle cx="12" cy="10" r="3"/>"#},size).color(color).a11y_hidden();}
+    if name=="Screen" {return rune::icon(&Icon{name:"composer-screen",view:24.0,body:r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M8 21h8"/><circle cx="12" cy="10" r="3"/></g>"#},size).color(color).a11y_hidden();}
     macro_rules! icon {($name:literal)=>{&Icon{name:concat!("composer-",$name),view:24.0,body:include_str!(concat!("../assets/composer/",$name,".svg"))}};}
     let icon:&'static Icon=match name {"Paperclip"=>icon!("Paperclip"),"Cpu"=>icon!("Cpu"),"ChevronDown"=>icon!("ChevronDown"),"Mic"=>icon!("Mic"),"ArrowUp"=>icon!("ArrowUp"),"ArrowDown"=>icon!("ArrowDown"),"Square"=>icon!("Square"),"ChevronRight"=>icon!("ChevronRight"),_=>icon!("Expand")};
     rune::icon(icon,size).color(color).a11y_hidden()
