@@ -12,6 +12,8 @@ declare global {
       cancelConversationChanges?: (id: number) => void
       openAppPreview?: () => void
       openThreadWindow?: (id: string) => Promise<boolean>
+      screenPromptAvailable?: () => Promise<boolean>
+      screenPrompt?: (options: { slots: number; accent: string }) => Promise<{ v: 1; text: string; files: { name: string; data: string }[] } | null>
       control: (action: 'minimize' | 'maximize' | 'close') => void
       onMaximized: (callback: (maximized: boolean) => void) => () => void
       viewing?: (id: string | null) => void
