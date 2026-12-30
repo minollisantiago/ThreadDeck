@@ -50,6 +50,7 @@ fn keybinds(s: &State) -> El {
         ("Recording and calls", &[
             ("Ctrl+R", "Record an audio prompt. Press again to stop and attach without sending. In the Vim editor, Ctrl+R stays with Vim."),
             ("Ctrl+Shift+R", "Record a screen prompt with the Windows recorder installed"),
+            ("Ctrl+Enter", "Finish and send a live or paused recording. Queues if the agent is working."),
             ("Ctrl+Shift+Space", "Start or end a live call with the Voice plugin enabled"),
         ][..]),
         ("Drafting", &[

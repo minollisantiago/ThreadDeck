@@ -39,22 +39,20 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if s.draft_key().is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.rename.open || s.shell.popup.is_some() { return false; }
+    let quick_submit = event.key == rune::Key::Enter && !event.mods.shift && crate::audio_recording::capturing(s);
     if event.mods.ctrl && !event.mods.alt && !event.mods.logo
-        && (matches!(event.key,rune::Key::Command('r'|'R')) || matches!(&event.key,rune::Key::Text(v) if v.eq_ignore_ascii_case("r"))) {
+        && (quick_submit || matches!(event.key,rune::Key::Command('r'|'R')) || matches!(&event.key,rune::Key::Text(v) if v.eq_ignore_ascii_case("r"))) {
         s.composer.editor_prefix = None;
         if !s.conversation_visible() || s.finder.active || s.models.open || s.commands.open || crate::responsive::is_open(s)
             || crate::finder::composing(s) || crate::attachments::is_document_preview(s) { return false; }
         // Leave Ctrl+R to Vim (redo / insert register), and don't record from other text fields.
         if tx.text_focused() && (!tx.focused().is_some_and(|key| key.starts_with("composer-"))
-            || (!event.mods.shift && s.composer.expanded && s.preferences.vim_enabled())) { return false; }
+            || (!quick_submit && !event.mods.shift && s.composer.expanded && s.preferences.vim_enabled())) { return false; }
         if tx.key_repeat() { return true; }
         if event.mods.shift {
             if crate::screen_prompt::available() { crate::screen_prompt::start(s, tx); }
         } else if crate::audio_recording::capturing(s) {
-            let recording = &s.composer.recording;
-            if recording.target.as_ref() == s.draft_key() && matches!(recording.live.state.as_str(), "recording" | "paused") {
-                crate::audio_recording::command(s, crate::audio_bridge::Command::Finish);
-            }
+            crate::audio_recording::finish(s, quick_submit);
         } else if !s.voice_call.active() && !s.composer.screen.active() && s.draft_key().is_some_and(|key| !s.composer.screen.ready(key)) {
             crate::audio_recording::start(s, tx);
         }

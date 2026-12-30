@@ -1,4 +1,4 @@
-//! Capture bytes remain local until explicit Attach; no implicit Send or Queue.
+//! Only an explicit quick submit may send after the recording upload succeeds.
 use crate::{State, composer::File};
 use std::{io::Read, sync::{Arc, mpsc}};
 const LIMIT: usize = 10 * 1024 * 1024;
@@ -6,6 +6,7 @@ const LIMIT: usize = 10 * 1024 * 1024;
 pub struct Recording { pub name: String, pub mime: String, pub bytes: Arc<Vec<u8>> }
 #[derive(Default)]
 pub struct Recorder {
+    submit_on_finish: bool,
     pub target: Option<String>, host: Option<Host>, pub retained: Option<Recording>,
     pub uploading: bool, upload: rune::Latest<Result<File, String>>, pub player: Option<crate::audio_playback::Player>,
     pub status: Option<String>,
@@ -98,6 +99,14 @@ pub fn discard(s: &mut State, _: &mut rune::Tx) {
     s.inline_audio.stop();s.composer.recording = Recorder::default(); s.composer.error = None;
 }
 pub fn capturing(s:&State)->bool{s.composer.recording.host.is_some()}
+pub fn finish(s: &mut State, submit: bool) {
+    let r = &s.composer.recording;
+    if !capturing(s) || r.target.as_ref() != s.draft_key() || !matches!(r.live.state.as_str(), "recording" | "paused") { return; }
+    if r.host.as_ref().and_then(|host| host.input.as_ref()).is_some_and(|input| input.send(crate::audio_bridge::Command::Finish).is_ok()) {
+        s.composer.recording.submit_on_finish = submit;
+        s.composer.recording.live.state = "finalizing".into();
+    }
+}
 pub fn command(s:&mut State,command:crate::audio_bridge::Command){
     if command.valid(true){if let Some(send)=s.composer.recording.host.as_ref().and_then(|host|host.input.as_ref()){let _=send.send(command);}}
 }
@@ -128,6 +137,9 @@ pub fn preview(s: &mut State, _: &mut rune::Tx) {
 }
 pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
     let mut changed = false;
+    if s.draft_key() != s.composer.recording.target.as_ref() || !s.conversation_visible() || s.finder.active {
+        s.composer.recording.submit_on_finish = false;
+    }
     // Revalidate before dispatching Start: an idle handshake can arrive in the
     // same frame as navigation. A background review tab is not a navigation.
     if capturing(s) && (s.draft_key() != s.composer.recording.target.as_ref() || !s.conversation_visible() || !s.controls.supports("audio-prompt") || s.composer_stale()) {
@@ -135,7 +147,9 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
     } else if let Some(host)=&mut s.composer.recording.host{
         if let Some(snapshot)=host.updates.take(){
             if !host.started && snapshot.state=="idle"{host.started=true;if let Some(send)=&host.input{let _=send.send(crate::audio_bridge::Command::Start);}}
-            s.composer.recording.live=snapshot;changed=true;
+            if s.composer.recording.live.state != "finalizing" || !matches!(snapshot.state.as_str(), "recording" | "paused") {
+                s.composer.recording.live=snapshot;changed=true;
+            }
         }
     }
     if capturing(s) && s.composer.recording.live.state=="failed" {
@@ -164,12 +178,17 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
                 if let Some(target) = s.composer.recording.target.clone() { s.composer.drafts.entry(target).or_default().files.push(file); }
                 s.composer.recording.preview_recording=s.composer.recording.retained.take();s.composer.recording.player = None; s.upload_refs.refresh();
                 s.composer.recording.status = Some("Recording attached to its original draft · choose Send or Queue separately".into());
-                if s.draft_key()==s.composer.recording.target.as_ref(){tx.focus(format!("{}-play",crate::inline_audio::RECORDING),true);}
+                if std::mem::take(&mut s.composer.recording.submit_on_finish) {
+                    let delivery = if crate::chat_header::working(s) { "queue" } else { "send" };
+                    crate::composer::send(s, tx, delivery);
+                } else if s.draft_key()==s.composer.recording.target.as_ref(){tx.focus(format!("{}-play",crate::inline_audio::RECORDING),true);}
             }
             Err(error) => { s.composer.error = Some(format!("Recording not attached: {error}. Bytes retained locally; Retry attachment creates a new protected upload, never sends."));
                 s.composer.recording.status = Some("Recording retained locally · preview, retry attachment or discard · closing requires discard".into()); }
         }
     }
+    // A failed or deferred upload must never turn a later Retry into a send.
+    if !capturing(s) && !s.composer.recording.uploading { s.composer.recording.submit_on_finish = false; }
     if let Some(player) = &mut s.composer.recording.player { if let Some(event) = player.poll() { changed = true; match event {
         crate::audio_playback::Event::Ready | crate::audio_playback::Event::Update(_) => {}, crate::audio_playback::Event::Closed => s.composer.recording.player = None,
         crate::audio_playback::Event::Failed(error) => { s.composer.error = Some(error); s.composer.recording.player = None; }
@@ -192,7 +211,7 @@ pub fn view(s:&State)->rune::El{
             capture=capture.child(el().grow(1.0).min_w(40.0).child(crate::voice_ui::ribbon(s)))
                 .child(text(clock(r.live.time)).key("recording-time").role("timer").label("Recording duration").font(font(11.0)).color(if live&&!paused{t.ink}else{t.muted}).min_w(33.0))
                 .child(button(s,"pause-recording".into(),if paused{"Resume recording"}else{"Pause recording"},if paused{"Mic"}else{"Pause"},false,!live,|s,_|command(s,crate::audio_bridge::Command::TogglePause)))
-                .child(button(s,"finish-recording".into(),"Finish and attach recording · does not send","ArrowUp",true,!live,|s,_|command(s,crate::audio_bridge::Command::Finish)));
+                .child(button(s,"finish-recording".into(),"Finish and attach recording · Ctrl+Enter to send instead","ArrowUp",true,!live,|s,_|finish(s,false)));
         }
         out=out.child(capture).child(text(match r.live.state.as_str(){"paused"=>"Recording paused","finalizing"=>"Finalizing recording…","transferring"=>"Attaching recording…","failed"=>"Recording failed · discard and try again",_=>""}).role("status").font(font(10.0)).color(t.muted));
         if let Some(error)=&r.live.error{out=out.child(text(error).role("alert").font(font(11.0)).color(t.danger).w_full().wrap());}
@@ -239,7 +258,7 @@ pub fn view(s:&State)->rune::El{
             assert!(!rt.state.composer.recording.pending());assert!(rt.state.composer.outgoing.is_empty());
         }
     }
-    #[test] fn ctrl_r_finishes_only_the_current_live_recording_without_sending() {
+    #[test] fn recording_shortcuts_finish_only_the_current_clip_and_wait_for_upload() {
         let mut s = crate::initial();
         s.thread = Some("fixture".into());
         s.demo = false;
@@ -266,10 +285,23 @@ pub fn view(s:&State)->rune::El{
             assert!(capturing(&rt.state));
             press(&mut rt);
             assert_eq!(matches!(commands.try_recv(), Ok(crate::audio_bridge::Command::Finish)), matches!(state, "paused" | "recording"), "{state}");
+            assert!(!rt.state.composer.recording.submit_on_finish);
         }
+        rt.state.composer.recording.live.state = "paused".into();
+        let submit = rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods { ctrl: true, cmd: true, ..Default::default() } };
+        rt.key(submit.clone());
+        rt.key(submit);
+        rt.frame(0.0);
+        assert!(matches!(commands.try_recv(), Ok(crate::audio_bridge::Command::Finish)));
+        assert!(commands.try_recv().is_err());
+        assert!(rt.state.composer.recording.submit_on_finish);
+        assert!(rt.state.composer.outgoing.is_empty());
+        rt.state.composer.recording.live.state = "recording".into();
         rt.state.composer.recording.target = Some("other".into());
         press(&mut rt);
         assert!(commands.try_recv().is_err());
+        rt.update(|s,tx| { poll(s,tx); });
+        assert!(!rt.state.composer.recording.submit_on_finish);
         assert!(rt.state.composer.outgoing.is_empty());
     }
     #[test] fn native_capture_buttons_only_control_local_media() {
