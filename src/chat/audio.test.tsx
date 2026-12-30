@@ -161,7 +161,8 @@ it('reports microphone denial and keeps real container extensions', async () => 
 it('retains a failed recording upload for retry without opening the microphone again', async () => {
   media(); const { getUserMedia } = microphone()
   const onRecord = vi.fn().mockRejectedValueOnce(new Error('Upload unavailable')).mockResolvedValueOnce(undefined)
-  render(<AudioRecorder enabled attached={false} onRecord={onRecord} onBusy={() => {}} />)
+  const onSubmit = vi.fn()
+  render(<AudioRecorder enabled attached={false} onRecord={onRecord} onBusy={() => {}} onSubmit={onSubmit} />)
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record audio prompt' })))
   await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Submit recording' })))
   expect(screen.getByText('Recording not attached')).toBeTruthy()
@@ -169,6 +170,7 @@ it('retains a failed recording upload for retry without opening the microphone a
   expect(screen.getByText('Ready to send')).toBeTruthy()
   expect(getUserMedia).toHaveBeenCalledTimes(1)
   expect(onRecord.mock.calls[1][0]).toBe(onRecord.mock.calls[0][0])
+  expect(onSubmit).not.toHaveBeenCalled()
 })
 it('hides recording for an older bridge and uses only the capture row submit button while recording', async () => {
   microphone()

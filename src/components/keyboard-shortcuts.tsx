@@ -28,6 +28,7 @@ export function KeyboardShortcuts({ workspace, threadId, close, restoreFocus }: 
         ['Ctrl R', 'Record an audio prompt. Press again to stop and attach without sending. In the Vim editor, Ctrl+R stays with Vim.'],
         ['Ctrl Shift R', 'Record a screen prompt (Windows desktop with recorder installed)'],
       ] : []),
+      ['Ctrl / ⌘ Enter', 'Finish and send a live or paused recording. Queues if the agent is working.'],
       ['Ctrl / ⌘ Shift Space', 'Start or end a live call with the Voice plugin enabled'],
     ] }, { title: 'Drafting', shortcuts: [
       ['Ctrl / ⌘ P', 'Focus the composer'],

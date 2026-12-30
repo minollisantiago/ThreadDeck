@@ -329,8 +329,9 @@ test('records native browser audio, stages the true container and sends an expli
   expect(submissions[0].files).toEqual([{ id: '7c18b13a-6d07-419d-b54f-e8024fc91673', name: uploadName, audioPrompt: true }])
   expect(submissions[0].delivery).toBe('send')
 })
-for (const paused of [false, true]) test(`submits ${paused ? 'paused' : 'live'} recording only after upload with ${paused ? 'queue' : 'send'} delivery`, async ({ page }) => {
+for (const keyboard of [false, true]) for (const paused of [false, true]) test(`${keyboard ? 'Ctrl+Enter' : 'Button'} submits ${paused ? 'paused' : 'live'} recording only after upload with ${paused ? 'queue' : 'send'} delivery`, async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 1050 })
+  if (keyboard) await page.addInitScript(() => { window.threaddeckDesktop = { control: () => {}, onMaximized: () => () => {} } })
   await syntheticMicrophone(page)
   const submissions = await fixture(page, 'submitted', true, undefined, 0, false, true)
   await page.route('**/api/chat/threads/*/messages', route => route.fulfill({ json: { cursor: 'capture:0', before: null, stale: false, messages: [] } }))
@@ -342,11 +343,15 @@ for (const paused of [false, true]) test(`submits ${paused ? 'paused' : 'live'} 
   })
   await page.locator('.chat-manager').getByRole('button', { name: paused ? 'Parallel agent' : 'Stream workspace', exact: true }).click()
   await page.getByRole('textbox', { name: 'Write a prompt' }).fill('Audio caption')
-  await page.getByRole('button', { name: 'Record audio prompt' }).click()
+  if (keyboard) {
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+r')
+  } else await page.getByRole('button', { name: 'Record audio prompt' }).click()
   await expect(page.getByRole('button', { name: 'Pause recording' })).toBeVisible()
   await page.waitForFunction(() => (window as unknown as { recordingContext: AudioContext }).recordingContext.currentTime > .25)
   if (paused) await page.getByRole('button', { name: 'Pause recording' }).click()
-  await page.getByRole('button', { name: 'Submit recording' }).click()
+  if (keyboard) await page.keyboard.press('Control+Enter')
+  else await page.getByRole('button', { name: 'Submit recording' }).click()
   await expect(page.getByText('Attaching recording…')).toBeVisible()
   expect(submissions).toHaveLength(0)
   release()

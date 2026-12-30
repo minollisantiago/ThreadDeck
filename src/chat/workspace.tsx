@@ -202,8 +202,23 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
         return
       }
       if (ctrl && (event.key.toLowerCase() === 'k' || event.key === 'Tab' && Boolean(window.threaddeckDesktop))) { event.preventDefault(); event.stopPropagation(); setNewThread(false); setFinder(true); return }
-      if (ctrl && event.key === 'Enter' && !current.current.documentSection && current.current.target && (event.target as HTMLElement).closest('.chat-composer')) { event.preventDefault(); event.stopPropagation(); window.dispatchEvent(new CustomEvent('threaddeck:composer-submit', { detail: event.shiftKey ? 'queue' : 'send' })); return }
       const el = event.target as HTMLElement
+      if (ctrl && event.key === 'Enter' && !current.current.documentSection && current.current.target) {
+        // Ctrl+R can start capture with focus still on the transcript.
+        const capture = document.querySelector('.chat-composer .chat-capture')
+        if (capture) {
+          if (event.defaultPrevented || event.altKey || event.shiftKey || document.querySelector('[popover]:popover-open, [role="menu"], .chat-manager.drawer[data-open="true"]')) return
+          if (!el.closest('.chat-composer') && el.closest('input,textarea,select,[contenteditable]')) return
+          event.preventDefault(); event.stopPropagation()
+          capture.querySelector<HTMLButtonElement>('.chat-capture-submit')?.click()
+          return
+        }
+        if (el.closest('.chat-composer')) {
+          event.preventDefault(); event.stopPropagation()
+          window.dispatchEvent(new CustomEvent('threaddeck:composer-submit', { detail: event.shiftKey ? 'queue' : 'send' }))
+          return
+        }
+      }
       if (event.code === 'Space' && !ctrl && !event.altKey && !el.closest('input,textarea,select,[contenteditable],button,a,[role="button"],dialog')) {
         event.preventDefault(); event.stopPropagation(); const now = performance.now()
         if (spaces.current && now - spaces.current < 350) { setNewThread(false); setFinder(true); spaces.current = 0 } else spaces.current = now

@@ -41,7 +41,7 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
         if (submitOnStop.current) { submitOnStop.current = false; callbacks.current.onSubmit?.() }
       }
     }
-    catch (cause) { if (token === generation.current) { setError(cause instanceof Error ? cause.message : 'Recording upload failed'); setState('failed') } }
+    catch (cause) { if (token === generation.current) { submitOnStop.current = false; setError(cause instanceof Error ? cause.message : 'Recording upload failed'); setState('failed') } }
     finally { if (token === generation.current) callbacks.current.onBusy(false) }
   }
   function cancel() {
@@ -146,7 +146,7 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
         <div className="chat-audio-track" aria-label="Live recording waveform"><AuroraRibbon peaks={peaks} paused={state === 'paused'} /></div>
         <span className="chat-capture-time" role="timer" aria-label="Recording duration" aria-live="off">{audioTime(seconds)}</span><span className="sr-only" role="status">{state === 'paused' ? 'Recording paused' : 'Recording'}</span>
         <TooltipHint label={state === 'paused' ? 'Resume recording' : 'Pause recording'}><button className="chat-capture-pause" type="button" aria-label={state === 'paused' ? 'Resume recording' : 'Pause recording'} onClick={togglePause}>{state === 'paused' ? <Mic size={17} aria-hidden="true" /> : <Pause size={17} aria-hidden="true" />}</button></TooltipHint>
-        <TooltipHint label={submitLabel}><button className="chat-capture-submit" type="button" aria-label="Submit recording" disabled={!enabled} onClick={() => { if (recorder.current && recorder.current.state !== 'inactive') { submitOnStop.current = true; recorder.current.stop() } }}><ArrowUp size={17} aria-hidden="true" /></button></TooltipHint>
+        <TooltipHint label={`${submitLabel} · Ctrl+Enter`}><button className="chat-capture-submit" type="button" aria-label="Submit recording" aria-keyshortcuts="Control+Enter Meta+Enter" disabled={!enabled} onClick={() => { if (recorder.current && recorder.current.state !== 'inactive') { submitOnStop.current = true; recorder.current.stop() } }}><ArrowUp size={17} aria-hidden="true" /></button></TooltipHint>
       </>}
     </div>}
     {preview && <div className="chat-recording-preview"><AudioMessage key={preview} src={preview} name="Recording preview" blob={saved.current || undefined} duration={seconds} preview /><div className="chat-recording-preview-status"><span role="status">{state === 'saving' ? 'Attaching recording…' : state === 'failed' ? 'Recording not attached' : 'Ready to send'}</span>{state === 'failed' && <><button type="button" disabled={!enabled} onClick={() => { if (saved.current) void attach(saved.current, generation.current) }}>Retry attachment</button><button type="button" onClick={cancel}>Discard recording</button></>}</div></div>}
