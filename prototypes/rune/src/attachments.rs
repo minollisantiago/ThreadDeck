@@ -351,6 +351,7 @@ pub fn card(s: &State, message: &str, file: &Attachment) -> El {
     presentation::card(s,message,file)
 }
 pub use presentation::pills::{Pills, poll_pills, staged, pill_overlay};
+pub use presentation::pills::outgoing;
 pub fn is_image_preview(s:&State)->bool{s.preview.open&&s.preview.image_type}
 pub fn is_document_preview(s:&State)->bool{s.preview.open&&!s.preview.image_type&&s.preview.audio_mime.is_none()}
 pub(crate) fn preview_icon(name:&str,size:f32,color:rune::Color)->El{presentation::icon(name,size,color)}

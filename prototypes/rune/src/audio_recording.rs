@@ -175,6 +175,8 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
         match result {
             Ok(file) => {
                 s.composer.recording.attached_id=Some(file.id.clone());
+                let live = &s.composer.recording.live;
+                s.composer.pills.outgoing.recordings.insert(file.id.clone(), (live.time, live.peaks.clone()));
                 if let Some(target) = s.composer.recording.target.clone() { s.composer.drafts.entry(target).or_default().files.push(file); }
                 s.composer.recording.preview_recording=s.composer.recording.retained.take();s.composer.recording.player = None; s.upload_refs.refresh();
                 s.composer.recording.status = Some("Recording attached to its original draft · choose Send or Queue separately".into());

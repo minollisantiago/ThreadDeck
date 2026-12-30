@@ -141,6 +141,9 @@ fn wave(s:&State, peaks:&[f32], elapsed:f64, duration:f64, playing:bool, speed:f
     }
     el().w_full().h(32.0).a11y_hidden().shader(shader)
 }
+pub fn sending_wave(s: &State, peaks: &[f32], duration: f64) -> El {
+    wave(s, peaks, 0.0, duration, false, 1.0)
+}
 pub fn clock(seconds:f64)->String{let n=if seconds.is_finite(){seconds.max(0.0).floor()as u64}else{0};format!("{}:{:02}",n/60,n%60)}
 fn seek(s:&mut State,key:&str,value:f64){if s.inline_audio.key==key&&s.inline_audio.live.duration>0.0{let seconds=value.clamp(0.0,s.inline_audio.live.duration);s.inline_audio.send(Command::Seek{seconds});s.inline_audio.live.time=seconds;}}
 fn volume(s:&mut State,value:f64){

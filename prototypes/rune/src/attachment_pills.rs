@@ -3,11 +3,13 @@ use super::*;
 use crate::composer::File;
 use rune::{Align, ScrollSpec, SurfaceFit};
 use std::{collections::HashMap, time::{Duration, Instant}};
+#[path="outgoing_media.rs"] pub mod outgoing;
 
 struct Undo { owner: String, files: Vec<File>, until: Instant }
 
 #[derive(Default)]
 pub struct Pills {
+    pub outgoing: outgoing::Media,
     pub cache: Option<ImageCache>,
     images: HashMap<String, Image>,
     decoding: Vec<String>,
@@ -52,9 +54,16 @@ pub fn poll_pills(s: &mut State, tx: &mut Tx) -> bool {
         pills.hovered = None;
         changed = true;
     }
-    // Preview pixels never enter a draft file or delivery journal.
-    pills.images.retain(|id, _| drafts.values().any(|d| d.files.iter().any(|f| &f.id == id))
-        || pills.undo.as_ref().is_some_and(|u| u.files.iter().any(|f| &f.id == id)));
+    // Keep local media through the handoff from draft to visible outgoing row.
+    // Neither decoded pixels nor recording samples enter the delivery journal.
+    let outgoing = &s.composer.outgoing;
+    let visible = |item: &crate::composer::Outgoing| !outgoing::published(item, &s.messages);
+    let retain = |id: &String| drafts.values().any(|d| d.files.iter().any(|f| &f.id == id))
+        || pills.undo.as_ref().is_some_and(|u| u.files.iter().any(|f| &f.id == id))
+        || outgoing.iter().any(|o| o.files.iter().any(|f| &f.id == id) && visible(o));
+    pills.images.retain(|id, _| retain(id));
+    pills.outgoing.recordings.retain(|id, _| retain(id));
+    changed |= pills.outgoing.dismiss_stale(|id| outgoing.iter().any(|item| item.id == id && Some(&item.thread) == owner.as_ref() && visible(item)));
     pills.decoding.retain(|id| {
         let pending = pills.images.get(id).is_some_and(|i| i.size().is_none() && i.error().is_none());
         changed |= !pending;
@@ -63,9 +72,9 @@ pub fn poll_pills(s: &mut State, tx: &mut Tx) -> bool {
     changed
 }
 
-fn capacity(width: f32, count: usize) -> usize {
+fn capacity(width: f32, count: usize, editable: bool) -> usize {
     if count < 2 { return count; }
-    let space = width - 96.0 + 8.0; // Remove all and the trailing gap
+    let space = width + 8.0 - if editable { 96.0 } else { 0.0 };
     if count <= 4 && count as f32 * 164.0 <= space { return count; }
     (((space - 56.0) / 164.0) as usize).clamp(1, 4).min(count)
 }
@@ -125,7 +134,7 @@ pub fn staged(s: &State) -> El {
         return strip.child(text("Attachments removed").font(font(11.0,400.0)).color(t.subtle))
             .child(button(s,"undo-attachments","Undo").disabled(blocked(s)).child(text("Undo").font(font(11.0,500.0)).color(t.ink)).on_press(restore));
     }
-    let visible = capacity(width, count);
+    let visible = capacity(width, count, true);
     for file in draft.files.iter().take(visible) { strip = strip.child(item(s, file, false)); }
     if visible < count {
         strip = strip.child(button(s,"more-attachments",&format!("Manage attachments, {} more",count-visible))
@@ -256,9 +265,10 @@ mod tests {
     }
     #[test]
     fn overflow_reserves_controls_before_showing_files() {
-        assert_eq!(capacity(832.0, 10), 4);
-        assert_eq!(capacity(832.0, 2), 2);
-        assert_eq!(capacity(260.0, 10), 1);
-        assert_eq!(capacity(2000.0, 10), 4);
+        assert_eq!(capacity(832.0, 10, true), 4);
+        assert_eq!(capacity(832.0, 2, true), 2);
+        assert_eq!(capacity(260.0, 10, true), 1);
+        assert_eq!(capacity(2000.0, 10, true), 4);
+        assert_eq!(capacity(720.0, 5, false), 4);
     }
 }

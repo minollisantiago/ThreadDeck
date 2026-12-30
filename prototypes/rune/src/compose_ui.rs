@@ -360,14 +360,16 @@ pub fn outgoing(s: &State) -> El {
     let small = crate::responsive::small(s);
     let mut out = col().key("outgoing-messages").w_full().max_w(848.0).px(if small {20.0} else {24.0}).gap(36.0);
     for item in s.composer.outgoing.iter().filter(|o| &o.thread == thread).rev().take(5).collect::<Vec<_>>().into_iter().rev() {
-        if item.state == "submitted" && !item.message_ids.is_empty() && item.message_ids.iter().all(|id| s.messages.iter().any(|m| &m.id == id)) { continue; }
+        if crate::attachments::outgoing::published(item, &s.messages) { continue; }
         let state = match item.state.as_str() { "submitted" => if item.delivery == "queue" { "Queued" } else { "Sent" }, "failed" => "Couldn’t send", "unknown" => "Delivery uncertain", _ => "Sending…" };
         let mut body = col().grow(1.0).min_w(0.0).gap(14.0)
             .child(row().w_full().min_h(if small {26.0} else {32.0}).gap(10.0).center_y()
                 .child(text("You").font(crate::transcript::author_font(s)).color(t.text))
-                .child(text(format!("{state} · {}", item.state)).key(format!("delivery-{}", item.id)).role("status").font(font(10.0)).color(if item.state == "failed" || item.state == "unknown" { t.danger } else { t.subtle })))
-            .child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(crate::rich_text::fragment(s, &format!("outgoing-{}", item.id), &item.text, false)));
-        for file in &item.files { body = body.child(text(format!("{}: {}", if file.audio_prompt { "Audio prompt" } else { "Attached" }, file.name)).font(font(11.0)).color(t.muted).w_full().wrap()); }
+                .child(text(state).key(format!("delivery-{}", item.id)).role("status").font(font(10.0)).color(if item.state == "failed" || item.state == "unknown" { t.danger } else { t.subtle })));
+        if !item.text.is_empty() {
+            body = body.child(col().w_full().max_h(240.0).scroll(ScrollSpec::default()).child(crate::rich_text::fragment(s, &format!("outgoing-{}", item.id), &item.text, false)));
+        }
+        body = crate::attachments::outgoing::append(s, item, body);
         if let Some(error) = &item.error { body = body.child(text(error.clone()).role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
         if item.state == "failed" {
             let id = item.id.clone(); let can_restore = s.composer.drafts.get(thread).is_none_or(|d| d.text.text.is_empty() && d.files.is_empty());
