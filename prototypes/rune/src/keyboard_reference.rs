@@ -45,6 +45,12 @@ fn keybinds(s: &State) -> El {
             ("↑ / ↓ · Enter", "Select and open a result in the session finder"),
             ("Ctrl+Shift+K", "Search published history directly"),
             ("Ctrl+F", "Find in the current conversation"),
+            ("Alt+← / →", "Go back or forward in navigation history"),
+        ][..]),
+        ("Recording and calls", &[
+            ("Ctrl+R", "Record an audio prompt. Press again to stop and attach without sending. In the Vim editor, Ctrl+R stays with Vim."),
+            ("Ctrl+Shift+R", "Record a screen prompt with the Windows recorder installed"),
+            ("Ctrl+Shift+Space", "Start or end a live call with the Voice plugin enabled"),
         ][..]),
         ("Drafting", &[
             ("Ctrl+P", "Focus the composer"),
@@ -52,6 +58,10 @@ fn keybinds(s: &State) -> El {
             ("Enter", "Newline in the message draft"),
             ("Ctrl+Enter", "Send now (interrupts a working turn), from the composer"),
             ("Ctrl+Shift+Enter", "Queue the prompt, from the composer"),
+            ("Ctrl+V", "Paste an image into the prompt as an attachment"),
+            ("/", "Show commands and skills at the start of a prompt"),
+            ("↑ / ↓ · Tab or Enter", "Choose and insert a command or skill without sending"),
+            ("Ctrl+Q", "Start a block selection in Vim Normal mode"),
             ("Esc", "Leave prompt focus for app shortcuts; in the expanded Vim editor, return to Normal mode without leaving focus"),
         ][..]),
         ("Dialogs and previews", &[

@@ -239,6 +239,39 @@ pub fn view(s:&State)->rune::El{
             assert!(!rt.state.composer.recording.pending());assert!(rt.state.composer.outgoing.is_empty());
         }
     }
+    #[test] fn ctrl_r_finishes_only_the_current_live_recording_without_sending() {
+        let mut s = crate::initial();
+        s.thread = Some("fixture".into());
+        s.demo = false;
+        s.transcript_stale = false;
+        s.controls.info = Some(serde_json::from_value(serde_json::json!({"protocol":1,"actor":"local-operator","capabilities":["files","audio-prompt"]})).unwrap());
+        s.composer = crate::composer::Composer::new(true);
+        s.composer.drafts.insert("fixture".into(), Default::default());
+        let (send, commands) = mpsc::channel();
+        let (_, result) = mpsc::channel();
+        s.composer.recording = Recorder { target: s.draft_key().cloned(), host: Some(Host {
+            child: None, input: Some(send), result, completed: None, updates: Default::default(), started: true,
+        }), ..Default::default() };
+        let mut rt = rune::Runtime::new(s, crate::ui::view, (1200.0,800.0), rune::Env::default());
+        rt.on_key = Some(crate::shell::input_key);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.focus("composer-fixture", true));
+        rt.frame(0.0);
+        let press = |rt: &mut rune::Runtime<State>| {
+            rt.key(rune::KeyEvent { key: rune::Key::Command('r'), mods: rune::Mods { ctrl: true, cmd: true, ..Default::default() } });
+            rt.frame(0.0);
+        };
+        for state in ["recording", "starting", "finalizing", "paused"] {
+            rt.state.composer.recording.live.state = state.into();
+            assert!(capturing(&rt.state));
+            press(&mut rt);
+            assert_eq!(matches!(commands.try_recv(), Ok(crate::audio_bridge::Command::Finish)), matches!(state, "paused" | "recording"), "{state}");
+        }
+        rt.state.composer.recording.target = Some("other".into());
+        press(&mut rt);
+        assert!(commands.try_recv().is_err());
+        assert!(rt.state.composer.outgoing.is_empty());
+    }
     #[test] fn native_capture_buttons_only_control_local_media() {
         use rune::{Env,Runtime};
         let mut s=crate::initial();s.demo=true;

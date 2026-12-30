@@ -24,7 +24,7 @@ pub fn tool(s:&State,key:&str,label:&str,disabled:bool,callback:impl Fn(&mut Sta
         .fill(if light_disabled{t.row}else if send{appearance::mix(t.accent,t.surface,0.14)}else{rune::Color::TRANSPARENT})
         .opacity(if disabled&&!light_disabled{0.45}else{1.0}).focus_ring(2.0,3.0,t.accent).frame_motion(Anim::INSTANT).hover_motion(Anim::INSTANT,Anim::INSTANT);
     let glyph=symbol(icon,size,ink);
-    if mic {button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).help("Record audio prompt · up to 5 minutes").help_side(Side::Top).help_delay(0.35);}
+    if mic {button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).help("Record audio prompt · Ctrl+R · up to 5 minutes").help_side(Side::Top).help_delay(0.35);}
     else if key=="record-screen"{button=button.hover_group().hover_fill(t.hover).child(glyph.group_color(t.text)).help_side(Side::Top).help_delay(0.35);}
     else {button=button.child(glyph);}
     if key=="toggle-composer" {button=button.help_keys(["Ctrl P · P"]).help_side(Side::Top).help_delay(0.35);}

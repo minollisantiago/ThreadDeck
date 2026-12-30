@@ -38,11 +38,28 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if let Some(thread) = s.draft_key() { tx.focus(format!("composer-{thread}"), true); }
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if event.mods.ctrl && event.mods.alt && !event.mods.shift && !event.mods.logo && crate::screen_prompt::available()
-        && (matches!(event.key,rune::Key::Command('r'|'R')) || matches!(&event.key,rune::Key::Text(v) if v.eq_ignore_ascii_case("r"))) {
-        crate::screen_prompt::start(s,tx);return true;
-    }
     if s.draft_key().is_none() || s.demo || s.replay_mode || s.preview.open || s.project_browser.open || s.rename.open || s.shell.popup.is_some() { return false; }
+    if event.mods.ctrl && !event.mods.alt && !event.mods.logo
+        && (matches!(event.key,rune::Key::Command('r'|'R')) || matches!(&event.key,rune::Key::Text(v) if v.eq_ignore_ascii_case("r"))) {
+        s.composer.editor_prefix = None;
+        if !s.conversation_visible() || s.finder.active || s.models.open || s.commands.open || crate::responsive::is_open(s)
+            || crate::finder::composing(s) || crate::attachments::is_document_preview(s) { return false; }
+        // Leave Ctrl+R to Vim (redo / insert register), and don't record from other text fields.
+        if tx.text_focused() && (!tx.focused().is_some_and(|key| key.starts_with("composer-"))
+            || (!event.mods.shift && s.composer.expanded && s.preferences.vim_enabled())) { return false; }
+        if tx.key_repeat() { return true; }
+        if event.mods.shift {
+            if crate::screen_prompt::available() { crate::screen_prompt::start(s, tx); }
+        } else if crate::audio_recording::capturing(s) {
+            let recording = &s.composer.recording;
+            if recording.target.as_ref() == s.draft_key() && matches!(recording.live.state.as_str(), "recording" | "paused") {
+                crate::audio_recording::command(s, crate::audio_bridge::Command::Finish);
+            }
+        } else if !s.voice_call.active() && !s.composer.screen.active() && s.draft_key().is_some_and(|key| !s.composer.screen.ready(key)) {
+            crate::audio_recording::start(s, tx);
+        }
+        return true;
+    }
     let p = matches!(&event.key, rune::Key::Text(value) if value.eq_ignore_ascii_case("p")) || matches!(event.key, rune::Key::Command('p' | 'P'));
     let ctrl = event.mods.cmd || event.mods.ctrl;
     if !p || event.mods.shift || event.mods.alt {
@@ -309,7 +326,7 @@ pub fn view(s: &State) -> El {
     let pending=s.composer.outgoing.iter().any(|item|&item.thread==thread&&!item.terminal());
     tools=tools.child(crate::composer_chrome::tool(s,"toggle-composer",if s.composer.expanded{"Restore compact composer"}else{"Expand composer"},false,toggle));
     if working&&s.controls.supports("abort"){tools=tools.child(crate::composer_chrome::stop(s));}
-    if crate::screen_prompt::available(){tools=tools.child(crate::composer_chrome::tool(s,"record-screen","Record screen · Ctrl+Alt+R",!crate::screen_prompt::enabled(s),crate::screen_prompt::start));}
+    if crate::screen_prompt::available(){tools=tools.child(crate::composer_chrome::tool(s,"record-screen","Record screen · Ctrl+Shift+R",!crate::screen_prompt::enabled(s),crate::screen_prompt::start));}
     if !s.composer.screen.active()&&!s.composer.screen.ready(thread)&&s.controls.supports("audio-prompt")&&!s.composer.recording.pending()&&!draft.is_some_and(|d|d.files.iter().any(|file|file.audio_prompt)){
         tools=tools.child(crate::composer_chrome::tool(s,"record-audio","Record audio prompt",!crate::audio_recording::can_start(s),crate::audio_recording::start));
     }
