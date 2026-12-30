@@ -187,11 +187,29 @@ pub fn view(s: &State) -> El {
         panel = panel.child(el().h(18.0));
     }
     let capturing = crate::audio_recording::capturing(s) && s.composer.recording.target.as_ref() == Some(thread);
-    if capturing && s.composer.recording.attachment_blocked {
-        panel = panel.child(text("Stop or cancel your recording before attaching another file.")
-            .key("recording-attachment-warning").role("alert").font(TextStyle::new(12.0,400.0).lh(18.0))
-            .color(t.warning).w_full().px(20.0).pb(18.0).wrap());
+    let feedback = if draft_problem { Some("Resolve the saved-draft conflict/error before sending".into()) }
+        else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { Some("Reattach restored files before sending".into()) }
+        else if crate::ui::loading::visible(s) && s.history_error.is_none() { None }
+        else if s.composer_stale() { Some("Backend data unavailable or stale · reconnect before sending".into()) }
+        else if audio_problem.is_some() { audio_problem }
+        else if too_long { Some(format!("{count} / 50,000 characters · over limit")) }
+        else if blocked && !capturing { Some("Delivery/upload pending · do not resend".into()) }
+        else { None };
+    let mut warnings = col().w_full().gap(5.0).px(20.0).pb(18.0);
+    let mut has_warning = false;
+    for (key, role, message) in [
+        ("recording-attachment-warning", "alert", (capturing && s.composer.recording.attachment_blocked).then_some("Stop or cancel your recording before attaching another file.")),
+        ("upload-protection-error", "alert", s.upload_refs.error.as_deref()),
+        ("upload-storage-error", "alert", crate::upload_storage::inline_error(s)),
+        ("composer-feedback", "status", feedback.as_deref()),
+    ] {
+        if let Some(message) = message {
+            has_warning = true;
+            warnings = warnings.child(text(message).key(key).role(role).font(TextStyle::new(12.0,400.0).lh(18.0))
+                .color(t.warning).w_full().wrap_anywhere());
+        }
     }
+    if has_warning { panel = panel.child(warnings); }
     let mut editor = col().key("composer-box").w_full().padding(1.0).radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
         .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused)
@@ -347,17 +365,10 @@ pub fn view(s: &State) -> El {
     if s.composer.expanded { shell = shell.grow(1.0).min_h(0.0); }
     if let Some(badge) = crate::voice_ui::badge(s, working) { shell = shell.child(badge); }
     panel = panel.child(shell);
-    if let Some(error) = &s.upload_refs.error { panel = panel.child(text(error).key("upload-protection-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap()); }
-    let feedback = if draft_problem { "Resolve the saved-draft conflict/error before sending".into() }
-        else if draft.is_some_and(|d| d.files.iter().any(|f| !f.available)) { "Reattach restored files before sending".into() }
-        else if crate::ui::loading::visible(s) && s.history_error.is_none() { String::new() }
-        else if s.composer_stale() { "Backend data unavailable or stale · reconnect before sending".into() }
-        else if let Some(problem) = audio_problem { problem }
-        else if blocked { "Delivery/upload pending · do not resend".into() }
-        else if too_long { format!("{count} / 50,000 characters · over limit") }
-        else if s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(key, editor)| key == thread && editor.command.is_some()) { "Vim command line · Enter applies locally · Escape cancels · never sends".into() }
-        else { String::new() };
-    if !s.composer.expanded||working||!feedback.is_empty(){panel=panel.child(crate::composer_chrome::footer(s,&feedback,working,blocked||empty||too_long));}
+    let hint = if !has_warning && s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(key, editor)| key == thread && editor.command.is_some()) {
+        "Vim command line · Enter applies locally · Escape cancels · never sends"
+    } else { "" };
+    if !s.composer.expanded||working||!hint.is_empty(){panel=panel.child(crate::composer_chrome::footer(s,hint,working,blocked||empty||too_long));}
     panel.child(crate::composer_chrome::storage(s))
 }
 pub fn outgoing(s: &State) -> El {

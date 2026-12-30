@@ -20,6 +20,9 @@ pub struct Storage {
     busy: bool, confirm: bool, uncertain: bool, error: Option<String>, status: Option<String>,
 }
 pub fn inline_open(s: &State) -> bool { s.upload_storage.inline_generation == Some(s.generation) }
+pub fn inline_error(s: &State) -> Option<&str> {
+    if inline_open(s) { s.upload_storage.error.as_deref() } else { None }
+}
 pub fn toggle_inline(s: &mut State, tx: &mut Tx) {
     if s.demo || s.draft_key().is_none() { return; }
     let opening = !inline_open(s);
@@ -81,7 +84,7 @@ pub fn view(s: &State) -> El {
             .key("upload-storage-usage").font(font).color(t.subtle).w_full().wrap());
     }
     body = body.child(text("Unused uploads expire after 10 days. Cleanup keeps a one-hour safety grace period. Drafts, submitted attachments, and legacy files are protected.").font(font).color(t.subtle).w_full().wrap());
-    if let Some(error) = &storage.error { body = body.child(text(error).key("upload-storage-error").role("alert").font(font).color(t.danger).w_full().wrap()); }
+    if !inline_open(s) && let Some(error) = &storage.error { body = body.child(text(error).key("upload-storage-error").role("alert").font(font).color(t.danger).w_full().wrap()); }
     if storage.busy { body = body.child(text("Updating upload storage…").role("status").font(font).color(t.muted)); }
     if let Some(status) = &storage.status {
         body = body.child(text(status).key("upload-storage-status").role("status").font(font).color(t.muted).w_full().wrap());
