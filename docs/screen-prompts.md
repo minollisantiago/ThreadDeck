@@ -21,8 +21,10 @@ Restart an updated desktop build. Without the companion the button is hidden.
    leaves screenshots available for typed context. Choose **Add to prompt**.
 4. Return to the original conversation and Send or Queue. Only then are selected
    JPEGs uploaded. The usual chat bridge publishes the edited text and images
-   to the conversation and forwards them to the agent. Original audio/video
-   never goes to chat. Local selections are in memory; send before restarting.
+   to the conversation and forwards them to the agent. Recording, playback and
+   processing use memory only. Closing review releases the clip. The original
+   audio/video is never saved to a file or sent to chat. Send before restarting
+   to keep the reviewed text and images.
 
 Limits: 120 seconds active, 128 MiB clip, 4K input scaled to fit 1920×1080
 (or portrait equivalent), 15 fps, up to eight screenshots within ten files total,
@@ -35,10 +37,9 @@ The install root is `%LOCALAPPDATA%\ThreadDeck\screen-prompts-v1`. Run
 `venv\Scripts\python.exe app\windows_smoke.py` there for the generated window
 and simulated microphone test. Test live permissions, full-screen overlays,
 queue recovery and real agent interpretation separately before default rollout.
-User recordings are temporary. Closing review removes raw media; interrupted
-jobs older than a day are swept when starting another job. Close both clients
-before removing the install root to disable or deleting the `jobs` directory
-to clean up after a crash. To roll back companion code, replace `app` with the
+No recording directory is needed. Older builds used a `jobs` directory; after
+closing both clients you can remove any leftover clips there. Remove the install
+root to disable. To roll back companion code, replace `app` with the
 previous install's `previous` directory and restart.
 
 Components: windows-capture (MIT), PySide6/Qt (LGPLv3 or commercial), PyAV

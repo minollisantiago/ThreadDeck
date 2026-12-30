@@ -1,13 +1,11 @@
 """Synthetic cross-host regression fixtures. No microphone or desktop access."""
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
 from capture import Recorder
-from media import workspace
+from media import Recording
 from payload import export
 from timeline import select
 
@@ -50,7 +48,7 @@ class ScreenPromptTests(unittest.TestCase):
 
     def test_paused_mic_never_enters_output(self):
         with patch('capture.perf_counter', side_effect=[10, 11, 12, 13, 14]):
-            r = Recorder(Path('unused'), 1000)
+            r = Recorder(Recording(), 1000)
             timing = type('Timing', (), dict(currentTime=0, inputBufferAdcTime=0))
             r.pause(True)
             r.audio(np.full((20, 1), 100), 20, timing, None)
@@ -59,13 +57,16 @@ class ScreenPromptTests(unittest.TestCase):
             self.assertEqual(r.sound.sum(), 1000)
             self.assertEqual(r.sound[2000], 50)
 
-    def test_private_cleanup(self):
-        with tempfile.TemporaryDirectory() as root:
-            with self.assertRaises(InterruptedError):
-                with workspace(Path(root)) as job:
-                    (job/'partial.mp4').write_bytes(b'partial')
-                    raise InterruptedError()
-            self.assertFalse(job.exists())
+    def test_bounded_memory_and_cleanup(self):
+        with patch('media.CAP', 8), self.assertRaises(ValueError):
+            with Recording() as clip:
+                clip.write(b'12345678')
+                clip.seek(0)
+                clip.write(b'ab')  # MP4 finalization rewrites the header.
+                self.assertEqual(clip.getvalue(), b'ab345678')
+                clip.seek(0, 2)
+                clip.write(b'!')
+        self.assertTrue(clip.closed)
 
 
 if __name__ == '__main__':

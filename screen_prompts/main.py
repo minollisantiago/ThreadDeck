@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox, QProgressDialo
 from capture import Recorder
 from controls import Controls, theme
 from picker import Picker
-from media import HOME, workspace
+from media import HOME, Recording
 
 
 def countdown():
@@ -28,15 +28,18 @@ def countdown():
 
     timer.timeout.connect(tick)
     timer.start(1000)
-    return dialog.exec() == QDialog.Accepted
+    try:
+        return dialog.exec() == QDialog.Accepted
+    finally:
+        timer.stop()
 
 
-def record(path):
+def record(recording):
     picker = Picker()
     if not picker.exec() or not countdown():
         return False
     target, screen, (device, rate) = picker.selection()
-    recorder = Recorder(path, rate)
+    recorder = Recorder(recording, rate)
     controls = Controls(recorder, screen)
     if 'monitor_index' in target and not controls.excluded:
         if QMessageBox.question(None, 'Entire screen', 'Controls may appear in the recording. Continue?',
@@ -51,7 +54,7 @@ def record(path):
         controls.timer.stop()
         controls.hide()
         recorder.finish()
-    if recorder.problem:
+    if keep and recorder.problem:
         raise RuntimeError(recorder.problem)
     return keep
 
@@ -65,7 +68,7 @@ def main():
     app.setStyleSheet(theme(options.get('accent')))
     lock = QLockFile(str(HOME / 'active.lock'))
     lock.setStaleLockTime(0)
-    if not lock.tryLock():
+    if not lock.tryLock(0):
         QMessageBox.information(None, 'Record screen', 'Finish the other recording first.')
         return
     # Read a single byte with a raw handle (no buffered lock at interpreter exit).
@@ -79,23 +82,23 @@ def main():
     watchdog.timeout.connect(lambda: app.exit(1) if disconnected.is_set() else None)
     watchdog.start(200)
     threading.Thread(target=watch, daemon=True).start()
-    with workspace() as folder:
-        path = folder / 'recording.mp4'
-        while not disconnected.is_set():
+    while not disconnected.is_set():
+        with Recording() as recording:
             try:
-                if not record(path):
+                if not record(recording):
                     return
-                break
             except Exception as exc:
-                if QMessageBox.warning(None, 'Recording stopped', str(exc), QMessageBox.Retry | QMessageBox.Cancel) != QMessageBox.Retry:
+                if disconnected.is_set() or QMessageBox.warning(None, 'Recording stopped', str(exc), QMessageBox.Retry | QMessageBox.Cancel) != QMessageBox.Retry:
                     return
-        if disconnected.is_set():
-            return
-        from review import review
-        result = review(path, options)
+                continue
+            if disconnected.is_set():
+                return
+            from review import review
+            result = review(recording, options)
         if result and not disconnected.is_set():
             sys.stdout.buffer.write(json.dumps(result).encode())
             sys.stdout.buffer.flush()
+        return
 
 
 if __name__ == '__main__':
