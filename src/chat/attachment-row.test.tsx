@@ -28,10 +28,10 @@ it('renders full filenames with accessible, icon-only ghost actions', async () =
   expect(download.textContent).toBe('')
   expect(download.className).toContain('hover:bg-secondary')
   const button = screen.getByRole('button', { name: 'Preview HTML' })
-  expect(button.textContent).toBe('')
+  expect(button.querySelector('.chat-video-play')).toBeTruthy()
   fireEvent.click(button)
   expect(preview).toHaveBeenCalledOnce()
-  await act(async () => { screen.getByText(name).focus() })
+  await act(async () => { screen.getByText(name, { selector: '.chat-attachment-name' }).focus() })
   expect((await screen.findByRole('tooltip')).textContent).toBe(name)
 })
 

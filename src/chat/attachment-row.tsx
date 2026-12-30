@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, Check, ChevronUp, Download, Eye, File, FileArchive, FileCode2, FileSpreadsheet, FileText, FileVideo, Pause, Play, X } from 'lucide-react'
 import { Button } from '../components/ui/button'
 import { TooltipHint } from '../components/ui/tooltip'
@@ -10,6 +10,32 @@ export function attachmentSize(size?: number) {
   if (size < 1024) return `${size} B`
   if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KiB`
   return `${(size / (1024 * 1024)).toFixed(1)} MiB`
+}
+
+function HtmlThumbnail({ name, url, preview }: { name: string; url: string; preview: () => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  const [page, setPage] = useState<{ title: string; excerpt: string }>()
+  useEffect(() => {
+    if (!button.current || typeof IntersectionObserver === 'undefined') return
+    const controller = new AbortController()
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return
+      observer.disconnect()
+      void fetch(`${url}?thumbnail=html`, { signal: controller.signal }).then(async response => {
+        if (!response.ok || !response.headers.get('Content-Type')?.startsWith('application/json')) return
+        const data = await response.json()
+        if (typeof data?.title === 'string' && typeof data.excerpt === 'string') setPage(data)
+      }).catch(() => { /* The preview button works without thumbnail text. */ })
+    })
+    observer.observe(button.current)
+    return () => { observer.disconnect(); controller.abort() }
+  }, [url])
+  return <button ref={button} type="button" aria-label="Preview HTML" className="chat-html-cover" onClick={preview}>
+    <span className="chat-html-sheet" aria-hidden="true">
+      <strong>{page?.title || name}</strong><span>{page?.excerpt}</span>
+    </span>
+    <span className="chat-video-play"><Eye size={22} aria-hidden /></span>
+  </button>
 }
 
 function VideoPlayer({ name, url, failed }: { name: string; url: string; failed: () => void }) {
@@ -49,13 +75,15 @@ export function AttachmentRow({ name, size, url, video, preview, remove, disable
     : ['zip', 'tar', 'gz', '7z', 'rar'].includes(extension || '') ? FileArchive
       : ['csv', 'tsv', 'xls', 'xlsx'].includes(extension || '') ? FileSpreadsheet
         : ['pdf', 'txt', 'md', 'json', 'yaml', 'yml', 'log'].includes(extension || '') ? FileText : File
-  return <span className="chat-attachment-row" role="group" aria-label={name} data-unavailable={!available}>
-    <Icon className="chat-attachment-icon" size={17} aria-hidden="true" />
+  const cover = preview && url && !video
+  return <span className={`chat-attachment-row${cover ? ' chat-html-card' : ''}`} role="group" aria-label={name} data-unavailable={!available}>
+    {cover && <HtmlThumbnail key={url} name={name} url={url} preview={preview} />}
+    <Icon className="chat-attachment-icon" size={16} aria-hidden="true" />
     <TooltipHint label={name}><span className="chat-attachment-name" tabIndex={0}>{name}</span></TooltipHint>
     <span className="chat-attachment-size">{attachmentSize(size)}</span>
     <span className="chat-attachment-actions">
       {expanded && <TooltipHint label="Close video"><Button type="button" variant="ghost" size="icon" aria-label={`Close video ${name}`} onClick={() => { setPlayer('closed'); requestAnimationFrame(() => playButton.current?.focus({ preventScroll: true })) }}><ChevronUp aria-hidden="true" /></Button></TooltipHint>}
-      {preview && <TooltipHint label="Preview HTML"><Button variant="ghost" size="icon" aria-label="Preview HTML" onClick={preview}><Eye aria-hidden="true" /></Button></TooltipHint>}
+      {preview && !cover && <TooltipHint label="Preview HTML"><Button variant="ghost" size="icon" aria-label="Preview HTML" onClick={preview}><Eye aria-hidden="true" /></Button></TooltipHint>}
       {url && <TooltipHint label="Download file"><Button asChild variant="ghost" size="icon"><a href={url} download={name} aria-label={`Download ${name}`}><Download aria-hidden="true" /></a></Button></TooltipHint>}
       {remove && <><TooltipHint label={available ? 'Ready to send' : 'Reattach this file after reload'}><span className="chat-attachment-readiness" role="img" aria-label={available ? 'Ready to send' : 'Reattach this file after reload'} tabIndex={available ? undefined : 0}>{available ? <Check size={14} aria-hidden="true" /> : <AlertCircle size={15} aria-hidden="true" />}</span></TooltipHint><TooltipHint label="Remove attachment"><span className="chat-attachment-remove"><Button variant="ghost" size="icon" aria-label={`Remove ${name}`} disabled={disabled} onClick={remove}><X aria-hidden="true" /></Button></span></TooltipHint></>}
     </span>

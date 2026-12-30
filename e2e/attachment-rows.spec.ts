@@ -18,6 +18,7 @@ async function fixture(page: Page, theme: string) {
     if (url.pathname.endsWith('/catalog')) return route.fulfill({ json: { entries: [] } })
     if (url.pathname.endsWith('/files')) return route.fulfill({ json: { id: randomUUID(), name: url.searchParams.get('name') } })
     if (url.pathname.endsWith('/attachments/image')) return route.fulfill({ contentType: 'image/svg+xml', body: chart })
+    if (url.pathname.endsWith('/attachments/html') && url.searchParams.get('thumbnail') === 'html') return route.fulfill({ json: { title: 'Market dashboard', excerpt: 'Inflation outlook and pricing trends' } })
     if (url.pathname.endsWith('/attachments/html')) return route.fulfill({ contentType: 'text/html', body: '<h1>Market dashboard</h1>' })
     if (url.pathname.endsWith('/messages')) return route.fulfill({ json: { cursor: 'files:0', before: null, stale: false, messages: [{ id: '100000000000000007', channel_id: threadId, timestamp: new Date().toISOString(), author: { id: 'human', username: 'You' }, content: 'Review these reports. Keep the screenshot preview as it is.', components: [], embeds: [], attachments: [
       { id: 'pdf', filename: longName, size: 577 * 1024 },
@@ -38,13 +39,13 @@ async function fixture(page: Page, theme: string) {
 for (const width of [320, 390, 430, 768, 1024, 1440, 1920]) for (const theme of ['dark', 'light']) test(`quiet file rows stay one line at ${width}px in ${theme}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1080 })
   await fixture(page, theme)
-  const rows = page.locator('.chat-attachments > .chat-attachment-row')
+  const rows = page.locator('.chat-attachments > .chat-attachment-row:not(.chat-html-card)')
   for (const row of await rows.all()) {
     const layout = await row.evaluate(node => {
       const r = node.getBoundingClientRect(), name = node.querySelector('.chat-attachment-name')!, n = name.getBoundingClientRect(), w = node.querySelector('.chat-attachment-size')!.getBoundingClientRect(), a = node.querySelector('.chat-attachment-actions')!.getBoundingClientRect()
       return { height: r.height, nameWidth: n.width, nameRight: n.right, weightLeft: w.left, weightRight: w.right, actionsLeft: a.left, actionsRight: a.right, right: r.right, overflow: getComputedStyle(name).textOverflow }
     })
-    expect(layout.height).toBeLessThanOrEqual(50)
+    expect(layout.height).toBe(44)
     expect(layout.nameWidth).toBeGreaterThan(8)
     expect(layout.nameRight).toBeLessThanOrEqual(layout.weightLeft)
     expect(layout.weightRight).toBeLessThanOrEqual(layout.actionsLeft)
@@ -141,6 +142,9 @@ test('sending images keep local thumbnails and a read-only gallery after draft c
 
 test('HTML preview still requires the existing trust choice', async ({ page }) => {
   await fixture(page, 'dark')
+  await page.locator('.chat-html-cover').scrollIntoViewIfNeeded()
+  await expect(page.locator('.chat-html-cover')).toContainText('Market dashboard')
+  await expect(page.locator('iframe')).toHaveCount(0)
   await page.getByRole('button', { name: 'Preview HTML', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Trust this HTML file?' })).toBeVisible()
   await page.getByRole('button', { name: 'Safe preview', exact: true }).click()
