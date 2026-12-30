@@ -20,6 +20,7 @@ enum Event {
 #[derive(Default)]
 pub struct Session {
     pub key: String,
+    pub failed_draft: Option<String>,
     result: Option<ResultData>,
     uploaded: Vec<File>,
     events: Option<mpsc::Receiver<Event>>,
@@ -76,13 +77,13 @@ pub fn start(s: &mut State, tx: &mut rune::Tx) {
     };
     let slots = 10usize.saturating_sub(s.composer.drafts.get(&key).map_or(0, |d| d.files.len()));
     let options = serde_json::json!({"v":1,"slots":slots,"accent":s.preferences.palette.css()});
-    match launch(root, key, options) {
+    match launch(root, key.clone(), options) {
         Ok(session) => {
             s.composer.screen = session;
             s.composer.error = None;
             tx.wake_after(Duration::from_millis(100));
         }
-        Err(e) => s.composer.error = Some(e.to_string()),
+        Err(_) => s.composer.screen.failed_draft = Some(key),
     }
 }
 fn launch(root: PathBuf, key: String, options: serde_json::Value) -> std::io::Result<Session> {
@@ -241,8 +242,8 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
     match event {
         Event::Reviewed(Ok(Some(result))) => session.result = Some(result),
         Event::Reviewed(result) => {
-            s.composer.error = result.err();
-            *session = Session::default();
+            let failed_draft = result.err().map(|_| std::mem::take(&mut session.key));
+            *session = Session { failed_draft, ..Default::default() };
         }
         Event::Uploaded(files, pending, status, original, delivery) => {
             session.uploaded.extend(files);

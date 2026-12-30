@@ -5,7 +5,7 @@ use rune::{El, ElementShader, Image, ImageCache, ImageFilter, TextStyle, el, row
 struct Sprite { animated: Image, still: Image }
 
 #[derive(Default)]
-pub struct Visuals { transcribing: Option<Sprite>, working: Option<Sprite>, sample_time: f32 }
+pub struct Visuals { transcribing: Option<Sprite>, working: Option<Sprite>, error: Option<Sprite>, sample_time: f32 }
 impl Visuals {
     pub fn sample(&mut self, now:f64) { self.sample_time=now as f32; }
     pub fn load(&mut self, cache: &ImageCache) {
@@ -16,6 +16,10 @@ impl Visuals {
         self.working = Some(Sprite {
             animated: cache.load(include_bytes!("../assets/voice-ui/hush-working.apng") as &[u8]),
             still: cache.load(include_bytes!("../assets/voice-ui/hush-working.png") as &[u8]),
+        });
+        self.error = Some(Sprite {
+            animated: cache.load(include_bytes!("../assets/voice-ui/hush-error.apng") as &[u8]),
+            still: cache.load(include_bytes!("../assets/voice-ui/hush-error.png") as &[u8]),
         });
     }
 }
@@ -36,20 +40,39 @@ pub fn working_hush(s: &State, animate: bool) -> El {
 pub fn badge(s: &State, working: bool) -> Option<El> {
     let t = s.preferences.theme();
     let small = crate::responsive::small(s);
+    let draft = s.draft_key();
+    let failed = draft.is_some() && s.composer.screen.failed_draft.as_ref() == draft;
+    let alert = if failed || s.composer.error.is_some() || s.downloads.error.is_some() {
+        Some("Something went wrong.")
+    } else if s.composer_stale() {
+        Some("Connection lost.")
+    } else if draft.is_some_and(|key| s.draft_store.problem(key).is_some()) {
+        Some("Draft not saved.")
+    } else { None };
     // An audio receipt can overlap a running agent while a prompt is queued.
-    let (art, key, label, name, action) = if transcribing(s) {
+    let (art, key, label, name, action) = if let Some(message) = alert {
+        (&s.voice_ui.error, "hush-error", message, "", message)
+    } else if transcribing(s) {
         (&s.voice_ui.transcribing, "hush-transcription", "Kimaki is transcribing your audio", "Kimaki", "transcribing…")
     } else if working {
         (&s.voice_ui.working, "composer-activity", "Agent is working", "Agent", if small { "working…" } else { "is working…" })
     } else { return None; };
     let sprite = sprite(art, !s.transcript_reduced_motion.get());
-    let mut status=row().key(key).role("status").label(label)
+    let accent = if alert.is_some() { t.danger } else { t.accent };
+    let mut status=row().key(key).role(if alert.is_some() { "alert" } else { "status" }).label(label)
         .pin(None,Some(-16.0),Some(17.0),None).h(30.0).px(10.0).gap(if small{5.0}else{9.0}).center_y().radius(9.0)
-        .fill(crate::appearance::mix(t.accent,t.surface,0.10)).border(1.0,crate::appearance::mix(t.accent,t.rule,0.35))
+        .fill(crate::appearance::mix(accent,t.surface,0.10)).border(1.0,crate::appearance::mix(accent,t.rule,0.35))
         .child(sprite);
     let font=TextStyle::new(if small{10.0}else{11.0},400.0).lh(17.05);
-    if !small {status=status.child(text(name).font(font).color(t.ink));}
-    Some(status.child(text(action).font(font).color(t.text)))
+    if !small && !name.is_empty() {status=status.child(text(name).font(font).color(t.ink));}
+    status = status.child(text(action).font(font).color(t.text));
+    if failed {
+        status = status.child(el().key("dismiss-screen-error").role("button").label("Dismiss error")
+            .focusable(true).focus_ring(2.0, 2.0, t.ink).size(24.0,24.0).center()
+            .child(text("×").color(t.text))
+            .on_press(|s: &mut State| s.composer.screen.failed_draft = None));
+    }
+    Some(status)
 }
 fn amplitude(peaks:&[f32])->f32 {
     let recent=&peaks[peaks.len().saturating_sub(3)..];
@@ -124,6 +147,15 @@ mod tests {
                 rt.update(|s,_|working_session(s)); rt.frame(0.0);
                 assert!(rt.find("composer-activity").is_some());
                 assert_eq!(before[..2], [rt.find("composer-box"),rt.find("composer-tools")]);
+                rt.update(|s,_|s.composer.screen.failed_draft=Some(thread.clone())); rt.frame(0.0);
+                assert!(rt.find("hush-error").is_some());
+                assert!(rt.find("dismiss-screen-error").is_some());
+                assert!(rt.find("composer-activity").is_none());
+                assert!(!rt.state.composer.screen.blocks(&thread));
+                assert_eq!(before[..2], [rt.find("composer-box"),rt.find("composer-tools")]);
+                rt.update(|s,_|s.composer.screen.failed_draft=Some("other".into())); rt.frame(0.0);
+                assert!(rt.find("hush-error").is_none());
+                assert!(rt.find("composer-activity").is_some());
                 rt.update(|s,_|s.composer.outgoing[0].state="transcribing".into()); rt.frame(0.0);
                 assert!(rt.find("composer-activity").is_none());
                 assert!(transcribing(&rt.state)); assert!(rt.find("hush-transcription").is_some());
