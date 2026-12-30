@@ -76,13 +76,13 @@ pub fn response_copy(s: &State, group: &[Message]) -> El {
 pub fn style(s: &State) -> MarkdownStyle {
     let t = s.preferences.theme();
     MarkdownStyle::neutral(s.preferences.mode == Mode::Dark).text(t.muted).muted(t.subtle).link(t.ink)
-        .body_font(if crate::responsive::small(s){TextStyle::new(13.0,400.0).lh(24.05)}else{TextStyle::new(14.0, 400.0).lh(25.9)}).strong_color(t.text).strong_weight(600.0)
+        .body_font(if crate::responsive::small(s){TextStyle::new(15.0,500.0).lh(24.0)}else{TextStyle::new(16.0, 500.0).lh(25.6)}).strong_color(t.text).strong_weight(700.0)
         .code_block_font(TextStyle::new(12.0, 400.0).lh(22.8).mono()).code_block_text(t.text)
         // Chromium computed values from the index + conversation bundles: h1
         // retains the global 1.25 line height; h2-h4 inherit Markdown's 1.85.
-        .heading_color(t.text).heading_font(1, TextStyle::new(22.0, 600.0).lh(27.5).tracking(-0.4))
-        .heading_font(2, TextStyle::new(19.0, 600.0).lh(35.15).tracking(-0.4)).heading_font(3, TextStyle::new(16.0, 600.0).lh(29.6).tracking(-0.4))
-        .heading_font(4,TextStyle::new(14.0,600.0).lh(25.9).tracking(-0.4))
+        .heading_color(t.text).heading_font(1, TextStyle::new(22.0, 730.0).lh(27.5).tracking(-0.53))
+        .heading_font(2, TextStyle::new(20.0, 730.0).lh(25.0).tracking(-0.48)).heading_font(3, TextStyle::new(16.0, 700.0).lh(25.6).tracking(-0.4))
+        .heading_font(4,TextStyle::new(14.0,700.0).lh(22.4).tracking(-0.34))
         .heading_margin(1, 16.0, 12.0).heading_margin(2, 16.0, 12.0).heading_margin(3, 16.0, 12.0).heading_margin(4,16.0,12.0)
         .paragraph_margin(0.0, 16.0).list(22.0, 0.0).list_margin(12.0,20.0).list_markers_outside(true)
         // The code-frame hook supplies the full 52/26 vertical inset; a second
@@ -229,7 +229,7 @@ fn open_link(s: &mut State, value: &str, tx: &mut Tx) {
         let mut s=crate::initial();s.demo=true;
         let mut rt=rune::Runtime::new(s,|s,_|el().w_full().child(fragment(s,"fixture","# Main\n\n## Secondary\n\n### Third\n\n#### Fourth\n\n```rust\nlet value = 1;\n```",false)),(800.0,800.0),rune::Env::new(true,1.0));rt.frame(0.0);
         let elements=rt.elements();
-        for(label,height)in[("Main",27.5),("Secondary",35.15),("Third",29.6),("Fourth",25.9)]{
+        for(label,height)in[("Main",27.5),("Secondary",25.0),("Third",25.6),("Fourth",22.4)]{
             let style=elements.iter().find(|e|e.text.as_deref()==Some(label)).unwrap().text_style.as_ref().unwrap();assert!((style.line_height-height).abs()<0.01,"{label}");
         }
         let code=rt.presented("code-card-fixture-0").unwrap().0;

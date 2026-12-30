@@ -319,8 +319,8 @@ mod tests {
             ("calendar-light", (|| { let mut s = fixture(false); s.preferences.mode = Mode::Light; s.plugins.calendar_view.refreshing = false; s.plugins.calendar_view.busy = true; s }) as fn() -> State),
         ] {
             let mut spec = AppSpec::new("Loading shader parity", (1440.0, 940.0), initial, crate::ui::view);
-            spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
-            spec.families = ("JetBrains Mono", "JetBrains Mono");
+            spec.fonts = crate::typography::FONTS;
+            spec.families = crate::typography::FAMILIES;
             App::new(spec).srgb_blend(true).args(vec!["--snap".into(), format!("{directory}/{name}.png"), "--scale".into(), "1".into(), "--at".into(), "0.3".into(), "--fps".into(), "10".into()]).run();
         }
     }
@@ -337,7 +337,7 @@ mod tests {
             }
             std::fs::write(&script, serde_json::to_vec(&serde_json::json!({"events":events})).unwrap()).unwrap();
             let mut spec = AppSpec::new("Startup pointer parity", (1440.0, 940.0), || fixture(true), crate::ui::view);
-            spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")]; spec.families = ("JetBrains Mono", "JetBrains Mono");
+            spec.fonts = crate::typography::FONTS; spec.families = crate::typography::FAMILIES;
             App::new(spec).srgb_blend(true).args(vec!["--snap".into(), format!("{directory}/{name}.png"), "--script".into(), script, "--scale".into(), "1".into(), "--at".into(), "0.5".into(), "--fps".into(), "10".into()]).run();
         }
         // The clock, palette and startup status are identical in all three runs.

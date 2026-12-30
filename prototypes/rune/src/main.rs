@@ -90,6 +90,7 @@ mod history_search;
 mod search_workspace;
 mod replay;
 mod ui;
+mod typography;
 
 use client::{Message, Page, Project, Session, Update};
 use replay::Replay;
@@ -579,8 +580,8 @@ fn application(detached: bool) -> App<State> {
     let title = "ThreadDeck · Rust client";
     let mut spec = AppSpec::new(title, (if detached { 960.0 } else { 1440.0 }, if detached { 800.0 } else { 940.0 }), initial, ui::view);
     spec.min_size = Some(window_state::MIN_SIZE);
-    spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
-    spec.families = ("JetBrains Mono", "JetBrains Mono");
+    spec.fonts = typography::FONTS;
+    spec.families = typography::FAMILIES;
     spec.setup = Some(|s: &mut State, waker| {
         s.desktop_waker = Some(waker.clone());
         s.finder.reindex(&s.projects);

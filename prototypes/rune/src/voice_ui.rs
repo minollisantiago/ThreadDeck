@@ -124,8 +124,8 @@ mod tests {
             s
         },|s:&State,_|rune::col().w_full().h_full().padding(24.0).gap(30.0).fill(s.preferences.theme().ground)
             .child(ribbon(s)).child(crate::compose_ui::view(s)));
-        spec.fonts = &[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
-        spec.families = ("JetBrains Mono","JetBrains Mono");
+        spec.fonts = crate::typography::FONTS;
+        spec.families = crate::typography::FAMILIES;
         spec.setup = Some(|s,waker|s.voice_ui.load(&ImageCache::new(waker)));
         rune::App::new(spec).srgb_blend(true).args(vec!["--snap".into(),output,"--at".into(),"0.4".into(),"--fps".into(),"10".into()]).run();
     }

@@ -132,7 +132,7 @@ fn poll(s:&mut State,_now:f64,tx:&mut Tx)->bool{
     rune::set_app_id("ThreadDeck.Rust");let _=threaddeck_native_windows::initialize();
     let configuration=model::configuration(&mut std::io::stdin())?;let _=CONFIGURATION.set(configuration);
     let mut spec=rune::AppSpec::new("ThreadDeck · Local app preview (experimental)",(1100.0,850.0),initial,ui::view);
-    spec.min_size=Some((500.0,360.0));spec.fonts=&[include_bytes!("../../../../public/fonts/JetBrainsMono-Regular.woff2")];spec.families=("JetBrains Mono","JetBrains Mono");spec.poll=Some(poll);
+    spec.min_size=Some((500.0,360.0));spec.fonts=crate::typography::FONTS;spec.families=crate::typography::FAMILIES;spec.poll=Some(poll);
     spec.setup=Some(|s,wake|{
         s.hush=Some(Hush::load(s.scene,&rune::ImageCache::new(wake.clone())));
         s.wake=Some(wake.clone());let(send,receive)=mpsc::channel();s.commands=Some(receive);

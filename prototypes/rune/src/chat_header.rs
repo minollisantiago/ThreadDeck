@@ -101,8 +101,8 @@ pub fn view(s: &State) -> El {
             .child(row().w_full().gap(7.0).center_y()
                 .child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center()
                     .child(text("#").font(TextStyle::new(14.0, 400.0)).color(t.ink)).a11y_hidden())
-                .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(if small{10.0}else{11.0}, 400.0).lh(if small{15.5}else{17.05})).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
-            .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(if small{13.0}else{14.0}, 500.0).lh(if small{20.15}else{21.7})).color(t.text).w_full().truncate());
+                .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(if small{11.0}else{12.0}, 550.0).lh(if small{15.5}else{17.05})).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
+            .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(if small{15.0}else{17.0}, 700.0).lh(if small{20.15}else{21.7}).tracking(-0.3)).color(t.text).w_full().truncate());
     let mut header = if stacked {
         col().gap(8.0).child(row().w_full().gap(8.0).center_y().child(heading).child(navigation))
     } else {
@@ -129,7 +129,7 @@ pub fn view(s: &State) -> El {
             .help(if verified { label } else { "Status unavailable: waiting for fresh backend metadata" })
             .gap(5.0).center_y().px(if small {6.0} else {8.0}).py(4.0).radius(10.0).fill(fill)
             .child(el().size(4.0, 4.0).radius(2.0).fill(ink).a11y_hidden())
-            .child(text(label).font(TextStyle::new(10.0, 500.0).lh(15.5)).color(ink));
+            .child(text(label).font(TextStyle::new(11.0, 500.0).lh(15.5)).color(ink));
         if discord_link(session).is_some() {
             actions = actions.child(row().gap(4.0).center_y().min_w(76.0)
                 .child(action(s, "copy-session-link", if s.chat_header.copy == CopyState::Copied { "Session link copied" } else { "Copy session link" },

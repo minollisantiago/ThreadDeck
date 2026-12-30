@@ -42,7 +42,7 @@ impl Shell {
         self.cache = Some(cache);
     }
 }
-fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
+fn font(size: f32) -> TextStyle { TextStyle::new(size, 500.0).lh(size * 1.55) }
 pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
     if name == "Archive" {
         return rune::icon(&rune::Icon { name: "Archive", view: 24.0, body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></g>"# }, size).color(tint).a11y_hidden();
@@ -202,7 +202,7 @@ fn project_activity(s: &State, count: usize, project: &str) -> El {
 }
 fn filter_tab(s: &State, filter: Filter, label: &str) -> El {
     let t = s.preferences.theme(); let selected = s.preferences.filter == filter;
-    let mut copy = col().h(18.6).child(text(label).font(TextStyle::new(12.0, 400.0).lh(18.6))
+    let mut copy = col().h(18.6).child(text(label).font(TextStyle::new(13.0, 550.0).lh(18.6))
         .color(if selected { if s.preferences.mode == Mode::Light { t.ink } else { appearance::mix(t.accent, t.text, 0.75) } } else { t.muted }).group_color(t.text));
     if selected { copy = copy.child(el().key("filter-underline").absolute(0.0, 23.6).w_full().h(2.0).fill(t.accent)); }
     el().key(format!("filter-{label}")).role("button").label(label).checked(selected).focusable(true)
@@ -247,7 +247,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
     let body = row().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
         .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(42.0).gap(6.0).center_y()
         .child(col().grow(1.0).min_w(0.0).pl(6.0).pr(58.0)
-            .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(12.0, if attention { 600.0 } else { 400.0 }).lh(19.8))
+            .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(13.0, if attention { 600.0 } else { 550.0 }).lh(19.8))
                 .color(if selected { t.text } else if attention { appearance::mix(t.text, t.ground, 0.82) } else { appearance::mix(t.muted, t.ground, 0.86) })
                 .group_color(t.text).group_motion(sidebar_motion(), sidebar_motion()).w_full().truncate().help_when_truncated(session.title.clone())))
         .child(flags)
@@ -327,7 +327,7 @@ pub fn browser(s: &State) -> El {
                     .expanded(!collapsed).controls(format!("rows-{name}")).focusable(true).focus_ring(2.0, 1.0, t.ink).grow(1.0).min_w(0.0).min_h(54.0).py(14.0).gap(7.0).center_y().radius(7.0)
                     .child(icon(s, if collapsed { "ChevronRight" } else { "ChevronDown" }, 14.0, t.subtle))
                     .child(icon(s, "Hash", 18.0, t.subtle))
-                    .child(text(name.clone()).key(format!("project-name-{name}")).font(TextStyle::new(14.0, 600.0).lh(21.7)).color(t.text).grow(1.0).min_w(0.0).self_start().truncate())
+                    .child(text(name.clone()).key(format!("project-name-{name}")).font(TextStyle::new(14.0, 700.0).lh(21.7)).color(t.text).grow(1.0).min_w(0.0).self_start().truncate())
                     .child(pills)
                     .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| { if !s.preferences.state_groups { crate::read_actions::project_menu(s, project_index, project_anchor.clone(), tx); } }))
                     .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); });
@@ -383,7 +383,7 @@ pub fn browser(s: &State) -> El {
     let all_collapsed = !project_names.is_empty() && project_names.iter().all(|name| s.preferences.collapsed.contains(*name));
     let unread_count = s.projects.iter().flat_map(|p| &p.sessions).filter(|session| unread(s, session)).count();
     col().key("thread-sidebar").role("navigation").label("Conversations").w(430.0).h_full().px(17.0).pt(23.0).radius(14.0).fill(t.surface).border(1.0, t.rule)
-        .child(text("Threads").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text))
+        .child(text("Threads").font(TextStyle::new(20.0, 730.0).lh(25.0).tracking(-0.48)).color(t.text))
         .child(el().h(24.0))
         .child(row().w_full().h(30.0).gap(4.0).center_y()
             .child(overview(s, working, "working", "working")).child(overview(s, attention, "attention", "input")).child(overview(s, active_projects, "active", "unread"))

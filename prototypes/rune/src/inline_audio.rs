@@ -213,8 +213,8 @@ pub fn player(s:&State,key:&str,name:&str,initial_duration:f64,peaks:&[f32],forw
         },|s:&State,_|col().w_full().h_full().padding(20.0).gap(16.0).fill(s.preferences.theme().surface)
             .child(player(s,"idle","idle.wav",34.0,&[],el(),|_,_|{}))
             .child(player(s,"fixture","sample.wav",0.0,&[],el(),|_,_|{})));
-        spec.fonts=&[include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")];
-        spec.families=("JetBrains Mono","JetBrains Mono");
+        spec.fonts=crate::typography::FONTS;
+        spec.families=crate::typography::FAMILIES;
         rune::App::new(spec).srgb_blend(true).args(vec!["--snap".into(),output,"--at".into(),"0.2".into(),"--fps".into(),"10".into()]).run();
     }
     #[test]fn mounted_players_do_not_fetch_or_start_audio(){

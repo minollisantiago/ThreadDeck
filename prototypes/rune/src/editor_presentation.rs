@@ -90,7 +90,7 @@ fn prepared(source:&str,width:f32,decorated:bool)->Rc<Prepared>{
     let value=Rc::new(prepare(source,width,decorated));*slot=Some(value.clone());value
 }
 fn prepare(source:&str,width:f32,decorated:bool)->Prepared{
-    let style=TextStyle::new(14.0,400.0).lh(26.6);
+    let style=TextStyle::new(14.0,400.0).lh(26.6).mono();
     let(spans,strikes)=if decorated{decorations(source)}else{(vec![],vec![])};
     let mut ordered:Vec<_>=spans.iter().collect();ordered.sort_by_key(|s|s.start);
     let mut next_span=0;let mut overlapping:Vec<&Span>=vec![];
@@ -114,7 +114,7 @@ fn display(edit:&TextEdit)->(Cow<'_,str>,usize){
     (Cow::Owned(value),caret)
 }
 pub fn expanded(s:&State,edit:&TextEdit,field:El)->El{
-    let t=s.preferences.theme();let style=TextStyle::new(14.0,400.0).lh(26.6);
+    let t=s.preferences.theme();let style=TextStyle::new(14.0,400.0).lh(26.6).mono();
     let(display,caret)=display(edit);let prepared=prepared(&display,s.composer.editor_layout.wrap_width,edit.preedit().is_none());
     let line=prepared.lines.iter().rev().find(|line|line.start<=caret);
     let digits=(prepared.lines.len().max(1).ilog10()+1)as usize;

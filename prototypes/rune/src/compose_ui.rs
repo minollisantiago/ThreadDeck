@@ -2,7 +2,7 @@
 use crate::{State, appearance, client::Message, composer, shell};
 use rune::{El, ScrollSpec, TextStyle, Tx, auto_grow, col, el, row, text, text_input};
 #[path="editor_completion.rs"] mod completion;
-fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.8) }
+fn font(size: f32) -> TextStyle { TextStyle::new(size, 500.0).lh(size * 1.8) }
 pub fn jump_latest(s: &mut State, tx: &mut Tx) {
     s.navigation.target = None;
     s.navigation.active = false;
@@ -222,7 +222,7 @@ pub fn view(s: &State) -> El {
             s.composer.vim_editor.as_ref().filter(|(key, _)| key == thread).map_or((vec![], false), |(_, editor)| editor.search_matches(&draft.text.text))
         } else { (vec![], false) };
         let match_count=search_matches.len();
-        let editor_font=if s.composer.expanded{TextStyle::new(14.0,400.0).lh(26.6)}else{font(13.0)};
+        let editor_font=if s.composer.expanded{TextStyle::new(14.0,400.0).lh(26.6).mono()}else{TextStyle::new(15.0,500.0).lh(23.25)};
         let brackets = if s.composer.expanded && s.composer.focused {
             crate::editor_presentation::bracket_highlights(&draft.text)
         } else { vec![] };
@@ -517,8 +517,9 @@ pub fn outgoing(s: &State) -> El {
     }
     #[test] fn wrapped_screen_keys_follow_the_drawn_rows_and_keep_logical_j() {
         let mut rt = input_runtime(true, false);
-        rt.add_font(&include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")[..]);
-        rt.set_font_families("JetBrains Mono", "JetBrains Mono");
+        for &font in crate::typography::FONTS { rt.add_font(font); }
+        let (ui, mono) = crate::typography::FAMILIES;
+        rt.set_font_families(ui, mono);
         rt.set_system_reduced_motion(true);
         let sample = format!("{}\nEND", "alpha beta gamma ".repeat(18));
         rt.update(|s, _| {
@@ -574,8 +575,9 @@ pub fn outgoing(s: &State) -> El {
     #[test] fn native_visual_drag_keeps_capture_across_frames_and_deletes_the_word() {
         for reverse in [false, true] {
             let mut rt = input_runtime(true, false);
-            rt.add_font(&include_bytes!("../../../public/fonts/JetBrainsMono-Regular.woff2")[..]);
-            rt.set_font_families("JetBrains Mono", "JetBrains Mono");
+            for &font in crate::typography::FONTS { rt.add_font(font); }
+            let (ui, mono) = crate::typography::FAMILIES;
+            rt.set_font_families(ui, mono);
             rt.set_system_reduced_motion(true);
             rt.update(|s, _| {
                 s.preferences.vim = Some(true);
