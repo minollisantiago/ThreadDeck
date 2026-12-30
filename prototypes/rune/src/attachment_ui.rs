@@ -48,6 +48,20 @@ fn download_action(s:&State,message:&str,file:&Attachment)->El{
         if file.size>50*1024*1024{open_external(s,&message,&file,tx);}else{save(s,&message,&file,tx);}
     }).help(if large{"Download file in browser · native Save supports up to 50 MiB"}else{"Download file"})
 }
+fn download_chip(s:&State,message:&str,file:&Attachment)->El {
+    let t=s.preferences.theme();
+    let large=file.size>50*1024*1024;
+    let message=message.to_owned();let file=file.clone();
+    let hint=if large {"Download in browser"} else {"Download"};
+    row().key(format!("download-{}",file.id)).role("button").label(format!("Download {}",file.filename))
+        .help(format!("{hint} {} · {}",file.filename,size_label(Some(file.size)))).help_side(Side::Top).help_delay(0.35)
+        .focusable(true).focus_ring(2.0,3.0,t.ink).disabled(s.downloads.busy)
+        .min_w(0.0).shrink().max_w(320.0).h(38.0).pl(4.0).pr(14.0).gap(8.0).center_y().radius(19.0).fill(t.row).hover_fill(t.hover)
+        .child(el().size(30.0,30.0).center().radius(15.0).fill(t.ground).child(icon(file_icon(&file.filename,false),16.0,t.ink)))
+        .child(text(&file.filename).min_w(0.0).shrink().truncate().font(font(11.0,400.0)).color(t.text))
+        .child(icon("Download",14.0,t.muted))
+        .on_press(move|s:&mut State,tx:&mut Tx|if large {open_external(s,&message,&file,tx)} else {save(s,&message,&file,tx)})
+}
 pub fn card(s:&State,message:&str,file:&Attachment)->El{
     if let Some(mode)=video::mode(file){
         let mut actions=row().gap(2.0).center_y();
@@ -64,10 +78,10 @@ pub fn card(s:&State,message:&str,file:&Attachment)->El{
     if crate::audio_playback::mime(&file.filename,file.content_type.as_deref()).is_some(){return audio_card(s,message,file);}
     let t=s.preferences.theme();let html=crate::html_preview::is_html(&file.filename);
     if html { return html_card(s,message,file); }
-    let mut actions=row().gap(2.0).center_y();
-    let preview = document_type(file) && !file.filename.to_ascii_lowercase().ends_with(".csv");
-    if preview {let id=message.to_owned();let file=file.clone();actions=actions.child(action(s,format!("preview-{}",file.id),"Preview text".into(),"Eye",false,move|s,_|open(s,&id,&file)));}
-    quiet_row(t,format!("attachment-card-{}",file.id),&file.filename,Some(file.size),true,false,preview.then(|| (message.into(),file.clone()))).child(actions.child(download_action(s,message,file)))
+    if !document_type(file) || file.filename.to_ascii_lowercase().ends_with(".csv") { return download_chip(s,message,file); }
+    let id=message.to_owned();let doc=file.clone();
+    let actions=row().gap(2.0).center_y().child(action(s,format!("preview-{}",file.id),"Preview text".into(),"Eye",false,move|s,_|open(s,&id,&doc)));
+    quiet_row(t,format!("attachment-card-{}",file.id),&file.filename,Some(file.size),true,false,Some((message.into(),file.clone()))).child(actions.child(download_action(s,message,file)))
 }
 fn html_card(s:&State,message:&str,file:&Attachment)->El {
     let t=s.preferences.theme();

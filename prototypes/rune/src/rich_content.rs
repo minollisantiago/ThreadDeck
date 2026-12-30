@@ -168,7 +168,7 @@ pub fn view(s: &State, message: &Message, index: usize) -> El {
         out = out.child(text(error).role("alert").font(TextStyle::new(12.0, 400.0)).color(s.preferences.theme().danger).w_full().wrap());
     }
     if message.rich.nodes.is_empty() && !crate::transcript::body(message).is_empty() { out = out.child(rich_text::view(s, message, index)); }
-    let mut attachments=col().w_full().my(18.0).gap(8.0);let mut count=0;
+    let mut attachments=row().w_full().flex_wrap().my(18.0).gap(8.0);let mut count=0;
     for file in &message.attachments { if render.used.insert(file.id.clone()) { attachments=attachments.child(attachments::card(s,&message.id,file));count+=1; } }
     if count>0{out=out.child(attachments);}
     out
