@@ -109,6 +109,30 @@ fn control(key: &str, label: &str, icon: &'static Icon, press: fn(&mut State, &m
         .child(rune::icon(icon,17.0).color(hex(ink)).a11y_hidden())
 }
 
+fn beacon(size: f32, animate: bool) -> El {
+    use rune::{Beat, Easing, Sequence};
+    const RIPPLE: &[Beat] = &[
+        Beat::new(0.0).scale(0.18),
+        Beat::new(2.4).scale(1.12).opacity(0.0).easing(Easing::LINEAR),
+    ];
+    const PULSE: &[Beat] = &[
+        Beat::new(0.0).scale(0.8).opacity(0.75), Beat::new(1.6).scale(1.08),
+        Beat::new(3.2).scale(0.8).opacity(0.75),
+    ];
+    let mut disc = el().key("voice-beacon").size(size,size).center().radius(size/2.0).fill(hex("#281434"));
+    for (i, color) in ["#ffc879", "#ff745e", "#ff9ecb"].iter().enumerate() {
+        let phase = i as f32 / 3.0;
+        let diameter = if animate { size } else { size * (0.18 + 0.94 * phase) };
+        let inset = (size - diameter) / 2.0;
+        let ring = el().key(format!("voice-ring-{i}")).absolute(inset,inset).size(diameter,diameter)
+            .radius(diameter/2.0).border(2.0,hex(color)).origin(0.5,0.5);
+        disc = disc.child(if animate { ring.sequence(Sequence::new(RIPPLE).delay(i as f64 * 0.8).repeating()) }
+            else { ring.opacity(1.0 - phase) });
+    }
+    let core = el().size(8.0,8.0).radius(4.0).fill(hex("#fff8d2")).shadow(0.0,8.0,hex("#ff745e")).origin(0.5,0.5);
+    disc.child(if animate { core.sequence(Sequence::new(PULSE).repeating()) } else { core })
+}
+
 fn controls(s: &State) -> El {
     let c = &s.voice_call;
     let (name, status) = if c.starting.is_some() { ("Hush", "Connecting…") }
@@ -120,16 +144,20 @@ fn controls(s: &State) -> El {
     let size = if compact { 34.0 } else { 42.0 };
     let hush = name == "Hush";
     let accent = hex(if hush { "#ffb676" } else { "#79dbff" });
-    let face = if hush { shell::icon(s,"Ready",size,rune::Color::WHITE) }
-        else { shell::avatar(s,size).key("voice-profile") };
-    let avatar = el().size(size+8.0,size+8.0).min_w(size+8.0).center().radius((size+8.0)/2.0)
-        .border(1.5,accent).a11y_hidden().child(face);
+    let slot = el().size(size+8.0,size+8.0).min_w(size+8.0).center().radius((size+8.0)/2.0).a11y_hidden();
+    let avatar = if c.starting.is_some() {
+        slot.child(beacon(size, s.window_visible && !s.transcript_reduced_motion.get()))
+    } else {
+        let face = if hush { shell::icon(s,"Ready",size,rune::Color::WHITE) }
+            else { shell::avatar(s,size).key("voice-profile") };
+        slot.border(1.5,accent).child(face)
+    };
     let speaker = col().grow(1.0).min_w(0.0).gap(3.0).role("status")
         .child(text(name).font(TextStyle::new(17.0,600.0)).color(hex("#f4f3fc")))
         .child(row().center_y().gap(7.0).child(el().size(6.0,6.0).radius(3.0).fill(accent))
             .child(text(status).font(TextStyle::new(11.0,400.0)).color(accent)));
     let timer = text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60))
-        .font(TextStyle::new(if compact { 17.0 } else { 20.0 },400.0)).color(hex("#e1e0ee"));
+        .font(TextStyle::new(if compact { 15.0 } else { 17.0 },400.0)).color(hex("#e1e0ee"));
     let (label, icon) = if c.muted { ("Unmute", &MUTED) } else { ("Mute", &MIC) };
     let mute = control("voice-mute",label,icon,|s,_| {
         let c=&mut s.voice_call;
