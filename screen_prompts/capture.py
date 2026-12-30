@@ -9,8 +9,8 @@ from media import CAP, LIMIT
 
 
 class Recorder:
-    def __init__(self, path, rate):
-        self.path = path
+    def __init__(self, recording, rate):
+        self.recording = recording
         self.rate = rate
         self.lock = Lock()
         self.done = Event()
@@ -83,6 +83,8 @@ class Recorder:
 
     def finish(self):
         with self.lock:
+            if self.done.is_set():
+                return
             self.stop_at = self.elapsed()
             self.done.set()
         try:
@@ -98,7 +100,7 @@ class Recorder:
 
     def encode(self):
         try:
-            with av.open(str(self.path), 'w') as output:
+            with av.open(self.recording, 'w', format='mp4') as output:
                 video = output.add_stream('libx264', rate=15)
                 video.options = {'preset': 'veryfast', 'crf': '20', 'maxrate': '6000k', 'bufsize': '6000k'}
                 video.pix_fmt = 'yuv420p'
@@ -118,7 +120,7 @@ class Recorder:
                     frame.pts, frame.time_base = tick, Fraction(1, 15)
                     output.mux(video.encode(frame))
                     previous = tick
-                    if self.path.exists() and self.path.stat().st_size >= CAP-4*1024**2:
+                    if self.recording.tell() >= CAP-4*1024**2:
                         self.problem = 'Recording reached the local size limit.'
                         break
                 if previous < 0:

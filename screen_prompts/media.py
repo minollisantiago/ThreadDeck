@@ -1,10 +1,7 @@
-"""Bounded local media jobs. Only run on files owned by this process."""
-from contextlib import contextmanager
+"""Bounded, seekable recording in memory. No temporary media files."""
+from io import BytesIO
 from pathlib import Path
 import os
-import shutil
-import tempfile
-import time
 
 import av
 import numpy as np
@@ -15,28 +12,24 @@ RATE = 16000
 HOME = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'ThreadDeck/screen-prompts-v1'
 
 
-@contextmanager
-def workspace(root=HOME / 'jobs'):
-    root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for path in root.glob('capture-*'):
-        if not path.is_symlink() and path.stat().st_mtime < time.time() - 86400:
-            shutil.rmtree(path, ignore_errors=True)
-    with tempfile.TemporaryDirectory(dir=root, prefix='capture-', ignore_cleanup_errors=True) as tmp:
-        yield Path(tmp)
+class Recording(BytesIO):
+    def write(self, data):
+        if self.tell() + len(data) > CAP:
+            raise ValueError('Recording reached the size limit.')
+        return super().write(data)
 
 
-def open_media(path):
-    if not path.is_file() or path.stat().st_size > CAP:
-        raise ValueError('Recording missing or larger than 128 MiB.')
-    return av.open(str(path), options={'protocol_whitelist': 'file', 'format_whitelist': 'mov,matroska,webm'})
+def open_media(recording):
+    recording.seek(0)
+    return av.open(recording, format='mov')
 
 
-def scan(path, cancelled):
+def scan(recording, cancelled):
     samples = []
     audio = np.zeros(RATE * LIMIT, dtype=np.float32)
     end = 0
     convert = av.AudioResampler(format='flt', layout='mono', rate=RATE)
-    with open_media(path) as clip:
+    with open_media(recording) as clip:
         if not clip.streams.video:
             raise ValueError('Video track missing.')
         video = clip.streams.video[0]
@@ -74,8 +67,8 @@ def scan(path, cancelled):
     return samples, audio[:end]
 
 
-def still(path, target):
-    with open_media(path) as clip:
+def still(recording, target):
+    with open_media(recording) as clip:
         stream = clip.streams.video[0]
         origin = (clip.start_time or 0) / av.time_base
         clip.seek(int((origin + target / 1000) / stream.time_base), stream=stream)

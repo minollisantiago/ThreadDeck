@@ -1,6 +1,6 @@
 """Private, responsive timeline shared by both desktop hosts."""
 import threading
-from PySide6.QtCore import QUrl, Qt, QTimer
+from PySide6.QtCore import QBuffer, QIODevice, QUrl, Qt, QTimer
 from PySide6.QtGui import QPixmap, QIcon
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
@@ -13,8 +13,8 @@ from speech import transcribe
 from timeline import associate, select
 
 
-def analyze(path, slots, cancelled, status):
-    samples, audio = scan(path, cancelled)
+def analyze(recording, slots, cancelled, status):
+    samples, audio = scan(recording, cancelled)
     status('Transcribing locally…')
     try:
         phrases, _ = transcribe(audio, cancelled)
@@ -29,16 +29,16 @@ def analyze(path, slots, cancelled, status):
         if cancelled():
             raise InterruptedError()
         if row['frame'] is not None:
-            row['frame'], row['image'] = still(path, row['frame'])
+            row['frame'], row['image'] = still(recording, row['frame'])
     return rows or [dict(ms=0, text='', frame=None)], notice
 
 
 class Timeline(QDialog):
-    def __init__(self, path, slots, rows, notice):
+    def __init__(self, recording, slots, rows, notice):
         super().__init__()
         self.setWindowTitle('Review screen recording')
         self.resize(760, 740)
-        self.path, self.slots, self.rows = path, slots, rows
+        self.recording, self.slots, self.rows = recording, slots, rows
         self.result_data = None
         self.layouts = []
         layout = QVBoxLayout(self)
@@ -61,7 +61,11 @@ class Timeline(QDialog):
         self.player.positionChanged.connect(self.slider.setValue)
         self.slider.sliderMoved.connect(self.player.setPosition)
         controls.addWidget(self.slider)
-        self.player.setSource(QUrl.fromLocalFile(str(path)))
+        # Qt reads asynchronously. Keep its cursor independent of PyAV seeks.
+        self.playback = QBuffer(self)
+        self.playback.setData(recording.getvalue())
+        self.playback.open(QIODevice.ReadOnly)
+        self.player.setSourceDevice(self.playback)
         layout.addLayout(controls)
         if notice:
             message = QLabel(notice)
@@ -118,7 +122,7 @@ class Timeline(QDialog):
                 thumb.setToolTip(stamp(row['frame']))
 
             def replace():
-                row['frame'], row['image'] = still(self.path, self.player.position())
+                row['frame'], row['image'] = still(self.recording, self.player.position())
                 refresh()
 
             refresh()
@@ -145,7 +149,7 @@ class Timeline(QDialog):
 
     def update_count(self):
         count = sum(r['check'].isChecked() for r in self.rows if 'check' in r)
-        self.summary.setText(f'Video stays local · {count} images · Send or Queue from the original prompt')
+        self.summary.setText(f'Video won’t be saved · {count} images · Send or Queue from the original prompt')
 
     def collect(self):
         for row in self.rows:
@@ -174,7 +178,7 @@ class Timeline(QDialog):
             super().reject()
 
 
-def review(path, options):
+def review(recording, options):
     slots = options['slots']
     progress = QProgressDialog('Reading video…', 'Cancel', 0, 0)
     progress.setWindowTitle('Screen recording')
@@ -185,7 +189,7 @@ def review(path, options):
 
     def work():
         try:
-            result.append(analyze(path, slots, stop.is_set, status.append))
+            result.append(analyze(recording, slots, stop.is_set, status.append))
         except Exception as exc:
             result.append(exc)
 
@@ -202,8 +206,12 @@ def review(path, options):
     if isinstance(result[0], Exception):
         QMessageBox.warning(None, 'Recording failed', str(result[0]))
         return None
-    dialog = Timeline(path, slots, *result[0])
-    dialog.exec()
-    dialog.player.stop()
-    dialog.player.setSource(QUrl())
-    return dialog.result_data
+    dialog = Timeline(recording, slots, *result[0])
+    try:
+        dialog.exec()
+        return dialog.result_data
+    finally:
+        dialog.player.stop()
+        dialog.player.setSource(QUrl())
+        dialog.playback.close()
+        dialog.playback.setData(b'')
