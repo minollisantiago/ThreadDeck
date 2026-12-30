@@ -1,7 +1,7 @@
 //! The workspace owns the helper. Dropping a pending ticket drops its receiver,
 //! so a late HTTP reply cannot launch a microphone after cancellation.
-use crate::{State, ui::button};
-use rune::{El, ElementShader, PhysicalInput, PhysicalKeyCode, Tx, col, el, row, text};
+use crate::{State, appearance::hex, shell, ui::button};
+use rune::{Cursor, El, ElementShader, Icon, PhysicalInput, PhysicalKeyCode, TextStyle, Tx, col, el, row, text};
 use serde_json::{Value, json};
 use std::{io::{BufRead, BufReader, Write},process::{Child,Command,Stdio},sync::mpsc,time::{Duration,Instant}};
 
@@ -93,35 +93,76 @@ pub fn poll(s:&mut State,now:f64)->bool {
     let seconds=c.since.map_or(0,|t|t.elapsed().as_secs());
     changed|=seconds!=c.seconds;c.seconds=seconds;changed
 }
+const MIC: Icon = Icon { name: "voice-mic", view: 24.0, body: include_str!("../assets/composer/Mic.svg") };
+const MUTED: Icon = Icon { name: "voice-muted", view: 24.0, body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M2 2l20 20M9 9v3a3 3 0 0 0 5 2M10 3a3 3 0 0 1 5 2v4M5 10v2a7 7 0 0 0 12 5M19 10v2M12 19v3"/>"# };
+const HANG_UP: Icon = Icon { name: "voice-end", view: 24.0, body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M2 14v-2C2 5 22 5 22 12v2q0 2-2 2l-3-1q-1 0-1-2v-1q-4-1.5-8 0v1q0 2-1 2l-3 1q-2 0-2-2Z"/>"# };
+
+fn control(key: &str, label: &str, icon: &'static Icon, press: fn(&mut State, &mut Tx)) -> El {
+    let (ink, fill, line, hover) = if key == "voice-end" {
+        ("#ff8c99", "#452735", "#713a4a", "#60303e")
+    } else {
+        ("#ededf3", "#31313e", "#454553", "#454656")
+    };
+    el().key(key).role("button").label(label).help(label).cursor(Cursor::Pointer).focusable(true)
+        .size(36.0,36.0).min_w(36.0).radius(18.0).center().fill(hex(fill)).border(1.0,hex(line))
+        .hover_fill(hex(hover)).focus_ring(2.0,2.0,hex(ink)).on_press(press)
+        .child(rune::icon(icon,17.0).color(hex(ink)).a11y_hidden())
+}
+
+fn controls(s: &State) -> El {
+    let c = &s.voice_call;
+    let (name, status) = if c.starting.is_some() { ("Hush", "Connecting…") }
+        else if c.output > 0.04 && (c.muted || c.output >= c.level) { ("Hush", "Speaking") }
+        else if c.muted { ("You", "Muted") }
+        else if c.level > 0.04 { ("You", "Speaking") }
+        else { ("Hush", "Listening") };
+    let compact = crate::responsive::small(s);
+    let size = if compact { 34.0 } else { 42.0 };
+    let hush = name == "Hush";
+    let accent = hex(if hush { "#ffb676" } else { "#79dbff" });
+    let face = if hush { shell::icon(s,"Ready",size,rune::Color::WHITE) }
+        else { shell::avatar(s,size).key("voice-profile") };
+    let avatar = el().size(size+8.0,size+8.0).min_w(size+8.0).center().radius((size+8.0)/2.0)
+        .border(1.5,accent).a11y_hidden().child(face);
+    let speaker = col().grow(1.0).min_w(0.0).gap(3.0).role("status")
+        .child(text(name).font(TextStyle::new(17.0,600.0)).color(hex("#f4f3fc")))
+        .child(row().center_y().gap(7.0).child(el().size(6.0,6.0).radius(3.0).fill(accent))
+            .child(text(status).font(TextStyle::new(11.0,400.0)).color(accent)));
+    let timer = text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60))
+        .font(TextStyle::new(if compact { 17.0 } else { 20.0 },400.0)).color(hex("#e1e0ee"));
+    let (label, icon) = if c.muted { ("Unmute", &MUTED) } else { ("Mute", &MIC) };
+    let mute = control("voice-mute",label,icon,|s,_| {
+        let c=&mut s.voice_call;
+        if let Some(stdin)=c.media.as_mut().and_then(|m|m.child.stdin.as_mut()) {
+            if writeln!(stdin,"{}",if c.muted{"resume"}else{"mute"}).is_err(){c.fail("Lost voice controls.".into());}
+        }
+    }).disabled(c.since.is_none());
+    row().w_full().center_y().gap(if compact { 6.0 } else { 10.0 }).pt(14.0).px(if compact { 10.0 } else { 16.0 })
+        .child(avatar).child(speaker).child(timer).child(mute).child(control("voice-end","End call",&HANG_UP,toggle))
+}
+
 pub fn sidebar(s:&State,content:El)->El {
     if !enabled(s) || (!s.voice_call.active() && s.voice_call.error.is_none()){return content;}
     let c=&s.voice_call;let t=s.preferences.theme();
-    let mut hub=col().key("voice-hub").w_full().padding(10.0).gap(6.0).fill(t.surface).radius(12.0).border(1.0,t.rule);
+    let mut hub=col().key("voice-hub").w_full();
     if !c.active(){
+        hub=hub.padding(10.0).gap(6.0).fill(t.surface).radius(12.0).border(1.0,t.rule);
         if let Some(error)=&c.error{hub=hub.child(crate::proposals::copy(s,error));}
         hub=hub.child(button(t,"voice-dismiss","Dismiss",false,|s,_|s.voice_call.error=None).w_full());
     }else{
-        let status=if c.starting.is_some(){"Connecting…"}else if c.output>0.04 && c.output>=c.level{"Agent"}else if c.muted{"Muted"}else if c.level>0.04{"You"}else{"Listening"};
         let animate=c.since.is_some()&&!s.transcript_reduced_motion.get()&&s.window_visible;
-        let controls=row().w_full().gap(5.0).center_y()
-            .child(if let Some(action)=&c.action {button(t,"voice-target",action,false,|s,tx|{
-                if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|item.thread_id.is_some() && item.thread_id==s.voice_call.target).cloned(){crate::open_thread(s,session,tx);}
-            }).grow(1.0).min_w(0.0).clip_x()}else{text("Voice Hub").color(t.ink).min_w(0.0).clip_x()})
-            .child(text(status).color(t.ink).grow(1.0))
-            .child(text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60)).color(t.muted))
-            .child(button(t,"voice-mute",if c.muted{"Unmute"}else{"Mute"},c.muted,|s,_|{
-                let c=&mut s.voice_call;
-                if let Some(stdin)=c.media.as_mut().and_then(|m|m.child.stdin.as_mut()) {
-                    if writeln!(stdin,"{}",if c.muted{"resume"}else{"mute"}).is_err(){c.fail("Lost voice controls.".into());}
-                }
-            }).disabled(c.since.is_none()))
-            .child(button(t,"voice-end","End call",true,toggle));
         let wave=ElementShader::new(include_str!("voice_relay.wgsl")).clock(animate && c.level+c.output>0.0)
             .uniform_f32(c.level).uniform_f32(c.output)
-            .uniform_f32(if s.preferences.mode==crate::appearance::Mode::Light{0.62}else{1.0})
+            .uniform_f32(if c.output>=c.level {1.0}else{0.0})
             .uniform_f32(if animate{c.mic_time}else{0.0}).uniform_f32(if animate{c.agent_time}else{0.0})
             .uniform_f32(c.at).uniform_f32(if animate{1.0}else{0.0});
-        hub=hub.child(controls).child(el().key("voice-call-wave").w_full().h(64.0).a11y_hidden().shader(wave));
+        hub=hub.radius(20.0).clip_rounded(20.0).fill(hex("#222230")).border(1.0,hex("#4b4b57"))
+            .child(controls(s)).child(el().key("voice-call-wave").w_full().h(64.0).a11y_hidden().shader(wave));
+        if let Some(action)=&c.action {
+            hub=hub.child(button(t,"voice-target",action,false,|s,tx|{
+                if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|item.thread_id.is_some() && item.thread_id==s.voice_call.target).cloned(){crate::open_thread(s,session,tx);}
+            }).w_full().clip_x().disabled(c.target.is_none()));
+        }
     }
     col().key("voice-sidebar").h_full().w_full().gap(30.0).child(el().grow(1.0).min_h(0.0).w_full().clip_y().child(content)).child(hub)
 }

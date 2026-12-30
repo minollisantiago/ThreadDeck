@@ -24,8 +24,10 @@ fn fs_main(input: RuneShaderIn) -> @location(0) vec4f {
     let dt = clamp(u_rune.time-rune_param(5u),0.0,0.04)*rune_param(6u);
     let mic = strand(x,y,aa,rune_param(0u),rune_param(3u)+dt);
     let speaker = strand(1.0-x,y,aa,rune_param(1u),rune_param(4u)+dt);
-    let purple = mix(mix(vec3f(0.54,0.67,1.0),vec3f(0.76,0.63,1.0),min(1.0,x*2.0)),vec3f(0.99,0.62,0.91),max(0.0,x*2.0-1.0));
-    let cyan = mix(mix(vec3f(0.54,0.61,1.0),vec3f(0.50,0.93,1.0),min(1.0,x*2.0)),vec3f(0.40,0.93,0.81),max(0.0,x*2.0-1.0));
-    let rgb = mix(purple,cyan,speaker/max(0.0001,mic+speaker));
-    return rune_from_srgb(vec4f(rgb*rune_param(2u),mic+(1.0-mic)*speaker));
+    let blue = mix(mix(vec3f(0.47,0.44,1.0),vec3f(0.75,0.97,1.0),min(1.0,x*2.0)),vec3f(0.26,0.86,1.0),max(0.0,x*2.0-1.0));
+    let coral = mix(mix(vec3f(1.0,0.45,0.71),vec3f(1.0,0.84,0.53),min(1.0,x*2.0)),vec3f(1.0,0.50,0.37),max(0.0,x*2.0-1.0));
+    let rgb = mix(blue,coral,speaker/max(0.0001,mic+speaker));
+    let glow = mix(vec3f(0.34,0.62,1.0),vec3f(1.0,0.44,0.39),rune_param(2u));
+    let background = mix(vec3f(0.133,0.133,0.188),glow,0.2*input.uv.y*sin(3.141593*x));
+    return rune_from_srgb(vec4f(mix(background,rgb,mic+(1.0-mic)*speaker),1.0));
 }
