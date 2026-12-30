@@ -14,6 +14,7 @@ impl Shell {
     pub fn new(error: Option<String>) -> Self { Self { popup: None, error, icons: HashMap::new(), cache: None, rail: Default::default(), sidebar_resizing:false } }
     pub fn load_icons(&mut self, waker: Arc<dyn Fn() + Send + Sync>) {
         let cache = ImageCache::new(waker);
+        self.icons.insert("Ready", cache.load(include_bytes!("../../../src/assets/hush/ready.png") as &[u8]));
         macro_rules! icon { ($name:literal) => { self.icons.insert($name, cache.load(include_bytes!(concat!("../assets/icons/", $name, ".png")) as &[u8])); }; }
         icon!("Brand"); icon!("PanelLeft"); icon!("MessagesSquare"); icon!("Search"); icon!("SearchCode");
         icon!("Sun"); icon!("Moon"); icon!("Settings"); icon!("UserRound"); icon!("RefreshCw");
@@ -42,7 +43,9 @@ impl Shell {
 fn font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
 pub fn icon(s: &State, name: &str, size: f32, tint: rune::Color) -> El {
     let base = el().size(size, size).a11y_hidden();
-    if let Some(image) = s.shell.icons.get(name) { base.pixels(image.pixels()).pixels_tint(tint) } else { base }
+    let Some(image) = s.shell.icons.get(name) else { return base; };
+    let icon = base.pixels(image.pixels());
+    if name == "Ready" { icon } else { icon.pixels_tint(tint) }
 }
 fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {

@@ -110,11 +110,12 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     }
     sections = sections.child(button(s, "rail-moonlight", "Hush", "Scenes", s.moonlight.is_some(), false, crate::moonlight::toggle)
         .expanded(s.moonlight.is_some()).controls("moonlight-workspace"));
+    const RAIL_AVATAR: f32 = 30.0;
     let profile = if small {
         button(s, "profile-trigger", "Profile", "Profile and preferences", false, false, |s, tx| shell::toggle_popup(s, Popup::Profile, tx))
     } else { el().key("profile-trigger").role("button").label("Profile and preferences").help("Profile and preferences").help_side(Side::Right).help_delay(0.35).focusable(true)
         .expanded(s.shell.popup == Some(Popup::Profile)).controls("dock-popup").size(36.0, 36.0).min_h(36.0).padding(3.0).radius(18.0)
-        .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, 30.0))
+        .hover_fill(t.row).focus_fill(t.row).hover_motion(Anim::INSTANT, Anim::INSTANT).focus_ring(2.0, 2.0, t.accent).child(shell::avatar(s, RAIL_AVATAR))
         .on_press(|s: &mut State, tx: &mut Tx| shell::toggle_popup(s, Popup::Profile, tx)) }
         .on_drawn_layout(|s:&mut State,rect|s.profile_popup.anchor=Some(rect));
     let rail = col().key("workspace-rail").role("navigation").label("Workspace controls").h_full().fill(t.surface).scroll(ScrollSpec::default());
@@ -132,7 +133,8 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     } else { rail.w(64.0).px(11.0)
         .pt(if short { 11.0 } else if small { 19.0 } else { 23.0 }).pb(if short { 11.0 } else if small { 15.0 } else { 19.0 }).gap(gap)
         .border(1.0, t.rule).radius(14.0).items_center()
-        .child(el().key("rail-brand").role("img").label("ThreadDeck").help("ThreadDeck").help_side(Side::Right).help_delay(0.35).h(32.0).min_h(32.0).center().child(shell::icon(s, "Brand", 25.0, t.ink)))
+        .child(el().key("rail-brand").role("img").label("ThreadDeck").help("ThreadDeck").help_side(Side::Right).help_delay(0.35).size(32.0,32.0).min_h(32.0).center()
+            .child(shell::icon(s,"Ready",RAIL_AVATAR,t.ink).key("rail-hush-avatar")))
         .child(button(s, "sidebar-toggle", "SidebarToggle", "Toggle session sidebar", false, false, crate::responsive::toggle)
             .help(if if crate::responsive::narrow(s){!crate::responsive::is_open(s)}else{s.preferences.sidebar_hidden} { "Open sidebar" } else { "Collapse sidebar" }).expanded(if crate::responsive::narrow(s){crate::responsive::is_open(s)}else{!s.preferences.sidebar_hidden}).controls("thread-sidebar"))
         .child(crate::catch_up::trigger(s))
@@ -179,6 +181,7 @@ mod tests {
     fn hover(rt:&mut rune::Runtime<State>,key:&str) {let(x,y)=rt.find(key).unwrap();rt.pointer_move(x,y);rt.frame(0.0);}
     #[test] fn rail_matches_electron_order_and_geometry() {
         let rt=runtime(false,true,(1440.0,878.0));
+        assert_eq!(rt.presented("rail-hush-avatar").unwrap().0,[17.0,24.0,30.0,30.0]);
         for(key,y)in[("sidebar-toggle",75.0),("catch-up-trigger",131.0),("rail-threads",202.0),("rail-schedules",252.0),("rail-proposals",302.0),("rail-calendar",352.0),("rail-plugins",623.0),("theme-toggle",673.0),("settings-trigger",723.0),("rail-preview",773.0),("profile-trigger",823.0)]{
             assert_eq!(rt.presented(key).unwrap().0,[14.0,y,36.0,36.0],"{key}");
         }

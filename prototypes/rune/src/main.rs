@@ -310,7 +310,8 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= thread_windows::poll(s);
     changed |= desktop::poll(s, tx);
     if audio_recording::poll(s, tx) {
-        s.voice_ui.sample(now);
+        let live = &s.composer.recording.live;
+        s.voice_ui.sample(now, &live.state, &live.peaks);
         changed=true;
     }
     changed |= inline_audio::poll(s, now, tx);

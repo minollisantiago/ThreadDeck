@@ -5,9 +5,25 @@ use rune::{El, ElementShader, Image, ImageCache, ImageFilter, TextStyle, el, row
 struct Sprite { animated: Image, still: Image }
 
 #[derive(Default)]
-pub struct Visuals { transcribing: Option<Sprite>, working: Option<Sprite>, sample_time: f32 }
+pub struct Visuals {
+    transcribing: Option<Sprite>, working: Option<Sprite>,
+    at: f64, phase_time: f64, running: bool, level: f32, target: f32,
+}
 impl Visuals {
-    pub fn sample(&mut self, now:f64) { self.sample_time=now as f32; }
+    pub fn sample(&mut self, now: f64, state: &str, peaks: &[f32]) {
+        // Recorder timestamps describe captured audio, not frame times. Carry
+        // forward the GPU's phase and 55 ms envelope on each meter update.
+        let dt = (now - self.at).max(0.0);
+        if self.running { self.phase_time = (self.phase_time + dt) % 4.0; }
+        if !matches!(state, "recording" | "paused") { self.phase_time = 0.0; }
+        let target = amplitude(peaks);
+        self.level = if self.running && state == "recording" {
+            self.target + (self.level - self.target) * (-dt as f32 / 0.055).exp()
+        } else { target };
+        self.target = target;
+        self.at = now;
+        self.running = state == "recording";
+    }
     pub fn load(&mut self, cache: &ImageCache) {
         self.transcribing = Some(Sprite {
             animated: cache.load(include_bytes!("../assets/voice-ui/hush-transcribing.apng") as &[u8]),
@@ -52,15 +68,27 @@ pub fn ribbon(s: &State) -> El {
     let live = &s.composer.recording.live;
     let reduced=s.transcript_reduced_motion.get();
     let animate=!reduced && s.window_visible && live.state=="recording";
-    let previous=amplitude(&live.peaks[..live.peaks.len().saturating_sub(1)]);
+    let time=if reduced {0.0} else {s.voice_ui.phase_time as f32};
     el().key("recording-aurora").h(44.0).w_full().a11y_hidden().shader(ElementShader::new(include_str!("voice_aurora.wgsl"))
-        .clock(animate).uniform_f32(amplitude(&live.peaks)).uniform_f32(if reduced{0.0}else{live.time as f32})
+        .clock(animate).uniform_f32(amplitude(&live.peaks)).uniform_f32(time)
         .uniform_f32(if s.preferences.mode == crate::appearance::Mode::Light { 0.62 } else { 1.0 })
-        .uniform_f32(previous).uniform_f32(s.voice_ui.sample_time).uniform_f32(if animate{1.0}else{0.0}))
+        .uniform_f32(s.voice_ui.level).uniform_f32(s.voice_ui.at as f32).uniform_f32(if animate{1.0}else{0.0}))
 }
 
 #[cfg(test)]
 mod tests {
+    #[test] fn aurora_clock_ignores_irregular_telemetry_and_freezes_through_pause() {
+        let mut v=super::Visuals::default();
+        v.sample(10.0,"recording",&[0.2]);
+        v.sample(10.31,"recording",&[0.5]);
+        v.sample(10.82,"paused",&[0.5]);
+        v.sample(34.0,"recording",&[0.1]);
+        assert!((v.phase_time-0.82).abs()<0.0001);
+        v.sample(34.18,"recording",&[0.3]);
+        assert!((v.phase_time-1.0).abs()<0.0001);
+        v.sample(34.3,"finalizing",&[]);
+        assert_eq!(v.phase_time,0.0);
+    }
     use super::*;
     fn working_session(s: &mut State) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
