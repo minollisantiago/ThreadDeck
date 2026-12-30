@@ -1,4 +1,5 @@
 import { memo, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ArrowRight } from 'lucide-react'
 import { z } from 'zod'
 import { type PublishedMessage } from '../../shared/chat'
 import { ChatMarkdown } from './markdown'
@@ -71,7 +72,10 @@ const PublishedMessageBody = memo(function PublishedMessageBody({ raw, continuat
     const parsed = componentSchema.safeParse(value)
     if (!parsed.success) return <p key={key} className="chat-muted">Unsupported Discord content{discordUrl && <> · <a href={discordUrl}>Open in Discord</a></>}</p>
     const item = parsed.data
-    if (item.type === 2 && item.custom_id && agentButtonId.test(item.custom_id) && actionsEnabled && raw.author.bot) return <button key={key} type="button" className="chat-answer-button" disabled={item.disabled || actionsStale || actionLock.current} aria-pressed={answer?.id === item.custom_id} onClick={() => void choose(item.custom_id!, item.label || 'Choose option')}><span>{item.label || 'Choose option'}</span>{answer?.id === item.custom_id && <small>{answer.pending ? 'Sending…' : 'Selected'}</small>}</button>
+    if (item.type === 2 && item.custom_id && agentButtonId.test(item.custom_id) && actionsEnabled && raw.author.bot) return <button key={key} type="button" className="chat-answer-button" disabled={item.disabled || actionsStale || actionLock.current} aria-pressed={answer?.id === item.custom_id} onClick={() => void choose(item.custom_id!, item.label || 'Choose option')}>
+      <span>{item.label || 'Choose option'}</span>
+      {answer?.id === item.custom_id ? <small>{answer.pending ? 'Sending…' : 'Selected'}</small> : <ArrowRight size={15} aria-hidden="true" />}
+    </button>
     if (item.type === 10) return <ChatMarkdown key={key} text={item.content || ''} />
     if (item.type === 14) return <hr key={key} />
     if ([1, 9, 17].includes(item.type)) return <div key={key} className={item.type === 17 ? 'chat-container' : 'chat-component-group'} style={item.accent_color != null ? { '--chat-container-accent': `#${item.accent_color.toString(16).padStart(6, '0')}` } as CSSProperties : undefined}>{item.components?.map((child, i) => component(child, `${key}-${i}`, message, used))}{item.accessory ? component(item.accessory, `${key}-accessory`, message, used) : null}</div>
