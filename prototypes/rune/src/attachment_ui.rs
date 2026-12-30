@@ -1,7 +1,8 @@
 //! Electron attachment presentation. Byte access and mutation guards stay in the parent.
 use super::*;
 use crate::appearance::{self,Theme};
-use rune::{Anim,Icon,Side,TextStyle,ScrollSpec};
+use rune::{Anim,Icon,Side,TextStyle};
+#[path="attachment_pills.rs"] pub mod pills;
 
 pub(super) fn skeleton(s: &State, name: &str, key: &str) -> El {
     let t = s.preferences.theme();
@@ -44,36 +45,6 @@ fn download_action(s:&State,message:&str,file:&Attachment)->El{
     action(s,format!("download-{}",file.id),label,"Download",disabled,move|s,tx|{
         if file.size>50*1024*1024{open_external(s,&message,&file,tx);}else{save(s,&message,&file,tx);}
     }).help(if large{"Download file in browser · native Save supports up to 50 MiB"}else{"Download file"})
-}
-fn remove_action(s:&State,file:&crate::composer::File)->El{
-    let id=file.id.clone();let thread=s.draft_key().cloned().unwrap_or_default();
-    action(s,format!("remove-{id}"),format!("Remove {}",file.name),"X",s.composer.uploading||s.composer.recording.pending(),move|s,_|{
-        if crate::upload_refs::removed(s,&id){s.composer.drafts.entry(thread.clone()).or_default().files.retain(|file|file.id!=id);}
-    }).help("Remove attachment")
-}
-pub fn staged(s:&State)->El{
-    let Some(draft)=s.draft_key().and_then(|key|s.composer.drafts.get(key))else{return el();};
-    if draft.files.is_empty(){return el();}let t=s.preferences.theme();
-    let mut files=row().key("composer-staged-files").w_full().px(14.0).py(8.0).gap(8.0).flex_wrap().max_h(160.0).scroll(ScrollSpec::default());
-    for file in &draft.files{
-        if file.audio_prompt||(s.controls.supports("audio-prompt")&&crate::audio_prompt::supported(&file.name)){
-            let id=file.id.clone();let blocked=s.draft_key().is_none_or(|key|s.composer.blocked(key)||s.draft_store.problem(key).is_some())||s.composer_stale();
-            files=files.child(row().key(format!("staged-{}",file.id)).min_w(0.0).max_w(620.0).padding(8.0).gap(8.0).center_y().radius(8.0).border(1.0,t.rule)
-                .child(text(format!("{}{}",file.name,if file.available{""}else{" · reattach after reload"})).font(font(11.0,400.0)).color(t.text).min_w(0.0).shrink().truncate().help(file.name.clone()))
-                .child(row().key(format!("audio-prompt-{id}")).role("checkbox").label(format!("Audio prompt: {}",file.name)).checked(file.audio_prompt).focusable(true).disabled(blocked).gap(4.0).center_y().focus_ring(2.0,3.0,t.ink)
-                    .child(el().size(13.0,13.0).center().radius(2.0).fill(if file.audio_prompt{t.accent}else{t.surface}).border(1.0,t.rule).child(if file.audio_prompt{icon("Check",10.0,t.ground)}else{el()}))
-                    .child(text("Audio prompt").font(font(11.0,400.0)).color(t.text)).on_press(move|s:&mut State|crate::audio_prompt::toggle(s,&id)))
-                .child(remove_action(s,file)));
-        }else{
-            let readiness=if file.available{"Ready to send"}else{"Reattach this file after reload"};
-            let row=quiet_row(t,format!("staged-{}",file.id),&file.name,file.size,file.available,false,None)
-                .child(row().gap(2.0).center_y()
-                    .child(el().role("img").label(readiness).help(readiness).help_side(Side::Top).help_delay(0.35).focusable(!file.available).size(24.0,30.0).center()
-                        .child(icon(if file.available{"Check"}else{"CircleAlert"},if file.available{14.0}else{15.0},if file.available{t.working}else{t.warning})))
-                    .child(remove_action(s,file)));
-            files=files.child(row);
-        }
-    }files
 }
 pub fn card(s:&State,message:&str,file:&Attachment)->El{
     if let Some(mode)=video::mode(file){

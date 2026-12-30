@@ -455,6 +455,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.chat_header.poll(now, tx);
     changed |= s.clipboard.poll(now, tx);
     changed |= s.thumbnails.poll(s.generation, s.port);
+    changed |= attachments::poll_pills(s, tx);
     changed |= read_actions::poll(s);
     changed |= startup_navigation::poll(s, tx);
     changed |= catch_up::poll(s, now, tx);
@@ -607,6 +608,7 @@ fn application(detached: bool) -> App<State> {
         s.preview.worker.set_waker(waker.clone());
         s.preview.cache = Some(rune::ImageCache::new(waker.clone()));
         s.thumbnails.cache = Some(rune::ImageCache::new(waker.clone()));
+        s.composer.pills.cache = Some(rune::ImageCache::new(waker.clone()));
         s.thumbnails.worker.set_waker(waker.clone());
         s.downloads.worker.set_waker(waker.clone());
         s.identity.worker.set_waker(waker.clone());

@@ -263,7 +263,8 @@ pub fn view(s: &State) -> El {
             }
             editor=editor.child(bar);
         }
-        if !draft.files.is_empty() { editor = editor.child(crate::attachments::staged(s)); }
+        if !draft.files.is_empty() || s.composer.pills.can_undo(thread) { editor = editor.child(crate::attachments::staged(s)); }
+        if let Some(layer) = crate::attachments::pill_overlay(s) { panel = panel.child(layer); }
         if draft.files.iter().any(|file| file.audio_prompt) {
             editor = editor.child(text("Kimaki transcribes and runs this audio only when you Send/Queue. The recording and transcript are published to Discord.")
                 .key("audio-prompt-notice").role("status").font(TextStyle::new(11.0,400.0).lh(17.6)).color(t.muted).w_full().px(14.0).pb(8.0).wrap());

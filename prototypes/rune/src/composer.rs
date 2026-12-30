@@ -58,7 +58,8 @@ pub struct Composer {
     pub editor_prefix: Option<std::time::Instant>,
     pub drafts: HashMap<String, Draft>, pub outgoing: Vec<Outgoing>, pub error: Option<String>,
     pub worker: Latest<(String, Result<Value, String>)>,
-    pub uploads: Latest<(String, Vec<Result<File, String>>)>,
+    pub uploads: Latest<(String, Vec<Result<(File, Option<Vec<u8>>), String>>)>,
+    pub pills: crate::attachments::Pills,
     pub uploading: bool, busy: bool, next_check: f64, next_operation: usize,
     pub dragging: bool,
     journal: PathBuf,
@@ -98,7 +99,7 @@ impl Composer {
         }
         let journal_error = error.is_some();
         Self { editor_layout:Default::default(),vim_editor: None, recording: Default::default(), screen: Default::default(), focused: false, expanded: false, editor_anchor: None, editor_away: false, editor_prefix: None,
-            drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), journal_error,
+            drafts: HashMap::new(), outgoing, error, worker: Latest::default(), uploads: Latest::default(), pills: Default::default(), journal_error,
             uploading: false, dragging: false, busy: false, next_check: 0.0, next_operation: 0, journal }
     }
     pub fn blocked(&self, thread: &str) -> bool {
@@ -127,7 +128,8 @@ impl Composer {
             for result in results {
                 // Uploading alone never transcribes or dispatches. Match Electron's
                 // first-audio default only when the published capability is present.
-                match result { Ok(mut file) => {
+                match result { Ok((mut file, preview)) => {
+                    if let Some(bytes) = preview { self.pills.load(&file.id, bytes); }
                     uploaded_audio_intent(&mut file, &draft.files, audio_capable);
                     draft.files.push(file);
                 }, Err(e) => self.error = Some(e) }
@@ -313,15 +315,26 @@ fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     s.composer.uploads.request((s.port, thread.to_owned(), uploads), |(port, thread, uploads)| {
         let files = uploads.into_iter().map(|upload| {
             let explicit_audio = matches!(&upload, Upload::PublishedAudio { .. });
-            let mut size=match &upload{Upload::Path(path)=>path.metadata().ok().map(|m|m.len()),Upload::Image(image)=>Some(image.png().len() as u64),_=>None};
+            let mut size = None;
+            let mut preview = None;
             let value = match upload {
                 Upload::PublishedAudio { path, name } => crate::attachments::download(port, &path, 10 * 1024 * 1024)
                     .and_then(|bytes| if bytes.is_empty() { Err("Published audio is empty. Download or choose another recording.".into()) }
                         else { size=Some(bytes.len() as u64);crate::upload_refs::upload(|owner| client::upload_bytes(port, &name, &bytes, owner)) }),
-                Upload::Path(path) => crate::upload_refs::upload(|owner| client::upload(port, &path, owner)),
-                Upload::Image(image) => crate::upload_refs::upload(|owner| client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png(), owner)),
+                Upload::Path(path) => {
+                    let (name, bytes) = client::read_upload(&path)?;
+                    size = Some(bytes.len() as u64);
+                    let uploaded = crate::upload_refs::upload(|owner| client::upload_bytes(port, name, &bytes, owner));
+                    if matches!(name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str(), "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp" | "avif") { preview = Some(bytes); }
+                    uploaded
+                }
+                Upload::Image(image) => {
+                    size = Some(image.png().len() as u64);
+                    preview = Some(image.png().to_vec());
+                    crate::upload_refs::upload(|owner| client::upload_bytes(port, &format!("screenshot-{}.png", uuid::Uuid::new_v4()), image.png(), owner))
+                }
             };
-            value.and_then(|v| { let mut file: File = serde_json::from_value(v).map_err(|e| e.to_string())?; file.audio_prompt = explicit_audio;file.size=size; Ok(file) })
+            value.and_then(|v| { let mut file: File = serde_json::from_value(v).map_err(|e| e.to_string())?; file.audio_prompt = explicit_audio;file.size=size; Ok((file, preview)) })
         }).collect(); (thread, files)
     });
 }

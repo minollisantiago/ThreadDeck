@@ -70,7 +70,7 @@ pub fn post_timeout(port: u16, path: &str, value: &Value, timeout: Duration) -> 
     Ok(value)
 }
 
-pub fn upload(port: u16, path: &std::path::Path, owner: &str) -> Result<Value, String> {
+pub fn read_upload(path: &std::path::Path) -> Result<(&str, Vec<u8>), String> {
     let name = path.file_name().and_then(|n| n.to_str()).ok_or("Invalid filename")?;
     if name.chars().count() > 200 { return Err("Filename exceeds 200 characters".into()); }
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
@@ -79,7 +79,7 @@ pub fn upload(port: u16, path: &std::path::Path, owner: &str) -> Result<Value, S
     let mut bytes = Vec::new();
     file.take(10 * 1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() > 10 * 1024 * 1024 { return Err("Files must be at most 10 MiB".into()); }
-    upload_bytes(port, name, &bytes, owner)
+    Ok((name, bytes))
 }
 
 pub fn upload_bytes(port: u16, name: &str, bytes: &[u8], owner: &str) -> Result<Value, String> {
