@@ -268,6 +268,7 @@ pub fn control(s: &mut State, name: &str, arguments: &str, consume: Option<&str>
 }
 
 pub fn attach(s: &mut State, tx: &mut Tx) {
+    if crate::audio_recording::capturing(s) { s.composer.recording.attachment_blocked = true; return; }
     if s.demo || s.replay_mode || s.composer.uploading || s.composer.journal_error { return; }
     if !s.controls.supports("files") { s.composer.error = Some("The bridge does not support file attachments.".into()); return; }
     let Some(thread) = s.draft_key().cloned() else { return; };
@@ -305,6 +306,7 @@ pub fn forward_audio(s: &mut State, message: &str, file: &client::Attachment) {
 }
 fn stage(s: &mut State, thread: &str, uploads: Vec<Upload>) {
     if uploads.is_empty() { return; }
+    if crate::audio_recording::capturing(s) { s.composer.recording.attachment_blocked = true; return; }
     if s.composer.recording.pending() { s.composer.error = Some("Finish attaching or discard the recording before adding other files.".into()); return; }
     if s.composer.uploading { s.composer.error = Some("Files are still uploading. Try again when they finish.".into()); return; }
     if !s.controls.supports("files") || s.composer_stale() || s.draft_store.problem(thread).is_some() || s.composer.journal_error || s.demo || s.replay_mode {

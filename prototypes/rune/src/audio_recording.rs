@@ -6,6 +6,7 @@ const LIMIT: usize = 10 * 1024 * 1024;
 pub struct Recording { pub name: String, pub mime: String, pub bytes: Arc<Vec<u8>> }
 #[derive(Default)]
 pub struct Recorder {
+    pub attachment_blocked: bool,
     submit_on_finish: bool,
     pub target: Option<String>, host: Option<Host>, pub retained: Option<Recording>,
     pub uploading: bool, upload: rune::Latest<Result<File, String>>, pub player: Option<crate::audio_playback::Player>,

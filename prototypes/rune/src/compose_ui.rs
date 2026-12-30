@@ -186,10 +186,16 @@ pub fn view(s: &State) -> El {
         || s.downloads.error.is_some() || s.downloads.status.is_some() || (s.commands.open && s.commands.inline) {
         panel = panel.child(el().h(18.0));
     }
+    let capturing = crate::audio_recording::capturing(s) && s.composer.recording.target.as_ref() == Some(thread);
+    if capturing && s.composer.recording.attachment_blocked {
+        panel = panel.child(text("Stop or cancel your recording before attaching another file.")
+            .key("recording-attachment-warning").role("alert").font(TextStyle::new(12.0,400.0).lh(18.0))
+            .color(t.warning).w_full().px(20.0).pb(18.0).wrap());
+    }
     let mut editor = col().key("composer-box").w_full().padding(1.0).radius(15.0).clip_rounded(15.0).fill(t.surface)
         .border(1.0, if s.composer.focused { appearance::mix(t.accent, t.rule, 0.35) } else { t.rule })
         .on_focus_within_change(|s: &mut State, focused, _| s.composer.focused = focused)
-        .on_drop_files(composer::drop_files).accepts_files({ let enabled = composer::can_attach(s); move |_| enabled })
+        .on_drop_files(composer::drop_files).accepts_files({ let enabled = capturing || composer::can_attach(s); move |_| enabled })
         .on_drop_hover(|s: &mut State, over, _| s.composer.dragging = over);
     if s.composer.expanded { editor = editor.grow(1.0).min_h(0.0); }
     if let Some(draft) = draft {
@@ -292,7 +298,7 @@ pub fn view(s: &State) -> El {
         editor=editor.child(line);
     }
     let mut tools = row().key("composer-tools").w_full().padding(10.0).gap(if small{5.0}else{9.0}).center_y()
-        .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!composer::can_attach(s),composer::attach));
+        .child(crate::composer_chrome::tool(s,"attach-files","Attach files",!capturing && !composer::can_attach(s),composer::attach));
     // In the compact editor let model labels shrink first so Stop and Queue
     // stay on the same line. Extra editor/upload controls may need a second row.
     if s.composer.expanded || s.composer.uploading { tools = tools.flex_wrap(); }
