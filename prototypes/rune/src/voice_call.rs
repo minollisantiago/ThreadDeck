@@ -1,6 +1,6 @@
 //! The workspace owns the helper. Dropping a pending ticket drops its receiver,
 //! so a late HTTP reply cannot launch a microphone after cancellation.
-use crate::{State, appearance::hex, shell, ui::button};
+use crate::{State, appearance::hex, shell};
 use rune::{Cursor, El, ElementShader, Icon, PhysicalInput, PhysicalKeyCode, TextStyle, Tx, col, el, row, text};
 use serde_json::{Value, json};
 use std::{io::{BufRead, BufReader, Write},process::{Child,Command,Stdio},sync::mpsc,time::{Duration,Instant}};
@@ -133,31 +133,36 @@ fn beacon(size: f32, animate: bool) -> El {
     disc.child(if animate { core.sequence(Sequence::new(PULSE).repeating()) } else { core })
 }
 
-fn controls(s: &State) -> El {
+fn speaker(s: &State) -> (&'static str, &'static str) {
     let c = &s.voice_call;
-    let (name, status) = if c.starting.is_some() { ("Hush", "Connecting…") }
+    if c.starting.is_some() { ("Hush", "Connecting…") }
         else if c.output > 0.04 && (c.muted || c.output >= c.level) { ("Hush", "Speaking") }
         else if c.muted { ("You", "Muted") }
         else if c.level > 0.04 { ("You", "Speaking") }
-        else { ("Hush", "Listening") };
-    let compact = crate::responsive::small(s);
+        else { ("Hush", "Listening") }
+}
+
+fn controls(s: &State, compact: bool) -> El {
+    let c = &s.voice_call;
+    let (name, status) = speaker(s);
     let size = if compact { 34.0 } else { 42.0 };
     let hush = name == "Hush";
     let accent = hex(if hush { "#ffb676" } else { "#79dbff" });
-    let slot = el().size(size+8.0,size+8.0).min_w(size+8.0).center().radius((size+8.0)/2.0).a11y_hidden();
+    // The outline sits outside the avatar's layout box, like CSS outline-offset.
+    let slot = el().key("voice-avatar").size(size,size).min_w(size).center().a11y_hidden();
     let avatar = if c.starting.is_some() {
         slot.child(beacon(size, s.window_visible && !s.transcript_reduced_motion.get()))
     } else {
         let face = if hush { shell::icon(s,"Ready",size,rune::Color::WHITE) }
             else { shell::avatar(s,size).key("voice-profile") };
-        slot.border(1.5,accent).child(face)
+        slot.child(face).child(el().absolute(-4.5,-4.5).size(size+9.0,size+9.0).radius((size+9.0)/2.0).border(1.5,accent))
     };
-    let speaker = col().grow(1.0).min_w(0.0).gap(3.0).role("status")
-        .child(text(name).font(TextStyle::new(17.0,600.0)).color(hex("#f4f3fc")))
-        .child(row().center_y().gap(7.0).child(el().size(6.0,6.0).radius(3.0).fill(accent))
-            .child(text(status).font(TextStyle::new(11.0,400.0)).color(accent)));
+    let speaker = col().grow(1.0).min_w(0.0).pl(7.0).gap(3.0).role("status")
+        .child(text(name).font(TextStyle::new(17.0,650.0).lh(22.1).tracking(-0.3)).color(hex("#f4f3fc")))
+        .child(row().center_y().gap(7.0).child(el().size(6.0,6.0).radius(3.0).fill(accent).shadow(0.0,9.0,accent))
+            .child(text(status).font(TextStyle::new(11.0,400.0).mono().lh(13.0)).color(accent)));
     let timer = text(format!("{:02}:{:02}",c.seconds/60,c.seconds%60))
-        .font(TextStyle::new(if compact { 15.0 } else { 17.0 },400.0)).color(hex("#e1e0ee"));
+        .font(TextStyle::new(if compact { 15.0 } else { 17.0 },400.0).mono()).pr(if compact {0.0} else {5.0}).color(hex("#e1e0ee"));
     let (label, icon) = if c.muted { ("Unmute", &MUTED) } else { ("Mute", &MIC) };
     let mute = control("voice-mute",label,icon,|s,_| {
         let c=&mut s.voice_call;
@@ -165,18 +170,22 @@ fn controls(s: &State) -> El {
             if writeln!(stdin,"{}",if c.muted{"resume"}else{"mute"}).is_err(){c.fail("Lost voice controls.".into());}
         }
     }).disabled(c.since.is_none());
-    row().w_full().center_y().gap(if compact { 6.0 } else { 10.0 }).pt(14.0).px(if compact { 10.0 } else { 16.0 })
+    row().key("voice-controls").w_full().center_y().gap(if compact { 6.0 } else { 9.0 })
+        .pt(if compact {14.0} else {18.0}).pl(if compact {14.0} else {20.0}).pr(if compact {10.0} else {18.0})
         .child(avatar).child(speaker).child(timer).child(mute).child(control("voice-end","End call",&HANG_UP,toggle))
 }
 
 pub fn sidebar(s:&State,content:El)->El {
     if !enabled(s) || (!s.voice_call.active() && s.voice_call.error.is_none()){return content;}
     let c=&s.voice_call;let t=s.preferences.theme();
-    let mut hub=col().key("voice-hub").w_full();
+    // Electron queries the manager's content width, not the window width.
+    let compact = crate::responsive::mobile(s) && s.responsive.width - 14.0 - 2.0 <= 380.0;
+    let mut hub=col().key("voice-hub").role("region").label("Voice Hub").w_full();
     if !c.active(){
-        hub=hub.padding(10.0).gap(6.0).fill(t.surface).radius(12.0).border(1.0,t.rule);
-        if let Some(error)=&c.error{hub=hub.child(crate::proposals::copy(s,error));}
-        hub=hub.child(button(t,"voice-dismiss","Dismiss",false,|s,_|s.voice_call.error=None).w_full());
+        hub=row().key("voice-error").w_full().center_y().gap(9.0)
+            .child(text(c.error.as_deref().unwrap_or_default()).role("alert").grow(1.0).min_w(0.0).wrap().font(TextStyle::new(12.0,400.0).mono()).color(t.ink))
+            .child(el().key("voice-dismiss").role("button").label("Dismiss").focusable(true).radius(8.0).fill(t.row).py(7.0).px(9.0)
+                .child(shell::icon(s,"X",17.0,t.ink)).on_press(|s:&mut State|s.voice_call.error=None));
     }else{
         let animate=c.since.is_some()&&!s.transcript_reduced_motion.get()&&s.window_visible;
         let wave=ElementShader::new(include_str!("voice_relay.wgsl")).clock(animate && c.level+c.output>0.0)
@@ -184,13 +193,49 @@ pub fn sidebar(s:&State,content:El)->El {
             .uniform_f32(if c.output>=c.level {1.0}else{0.0})
             .uniform_f32(if animate{c.mic_time}else{0.0}).uniform_f32(if animate{c.agent_time}else{0.0})
             .uniform_f32(c.at).uniform_f32(if animate{1.0}else{0.0});
-        hub=hub.radius(20.0).clip_rounded(20.0).fill(hex("#222230")).border(1.0,hex("#4b4b57"))
-            .child(controls(s)).child(el().key("voice-call-wave").w_full().h(64.0).a11y_hidden().shader(wave));
+        let background=ElementShader::new(include_str!("voice_hub.wgsl")).uniform_f32(if speaker(s).0=="Hush" {1.0} else {0.0});
+        hub=hub.radius(20.0).clip_rounded(20.0).shadow(5.0,12.0,rune::Color::BLACK.alpha(2.0/15.0)).padding(1.0)
+            .child(el().absolute(0.0,0.0).w_full().h_full().shader(background).inert().a11y_hidden())
+            .child(controls(s,compact)).child(el().h(1.0)).child(el().key("voice-call-wave").w_full().h(64.0).min_h(64.0).a11y_hidden().shader(wave));
         if let Some(action)=&c.action {
-            hub=hub.child(button(t,"voice-target",action,false,|s,tx|{
+            hub=hub.child(el().key("voice-target").role("button").label(action.clone()).help(action.clone()).focusable(true)
+                .border_sides([1.0,0.0,0.0,0.0],rune::Color::WHITE.alpha(24.0/255.0)).px(18.0).pt(9.0).pb(12.0)
+                .child(text(action).font(TextStyle::new(12.0,400.0).mono().lh(14.0)).color(hex("#b4cbff")).w_full().truncate())
+                .on_press(|s:&mut State,tx:&mut Tx|{
                 if let Some(session)=s.projects.iter().flat_map(|p|&p.sessions).find(|item|item.thread_id.is_some() && item.thread_id==s.voice_call.target).cloned(){crate::open_thread(s,session,tx);}
             }).w_full().clip_x().disabled(c.target.is_none()));
         }
+        hub=hub.child(el().absolute(0.0,0.0).w_full().h_full().radius(20.0).border(1.0,rune::Color::WHITE.alpha(48.0/255.0)).inert().a11y_hidden());
     }
-    col().key("voice-sidebar").h_full().w_full().gap(30.0).child(el().grow(1.0).min_h(0.0).w_full().clip_y().child(content)).child(hub)
+    // One stationary manager surface. Only the scrollable browser yields height.
+    let browser=content.w_full().h_full().radius(0.0).border(0.0,t.rule).fill(rune::Color::TRANSPARENT);
+    col().key("voice-sidebar").w(430.0).h_full().fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0,t.rule)
+        .child(el().grow(1.0).min_h(0.0).w_full().clip_y().child(browser))
+        .child(col().key("voice-dock").w_full().pt(30.0).pb(16.0).px(if compact && c.active(){8.0}else{16.0}).child(hub))
+}
+
+#[cfg(test)] mod tests {
+    use super::*;
+    #[test] fn voice_dock_stays_inside_the_full_width_manager() {
+        for width in [360.0,416.0,430.0,540.0] {
+            let mut s = crate::initial();
+            s.demo=false; s.detached=false;
+            s.responsive.width=if width < 430.0 {width+14.0} else {1600.0};
+            s.plugins.data=Some(crate::plugins::decode(json!({"plugins":[{"id":"voice","enabled":true,"available":true,"timezone":"UTC"}]})).unwrap());
+            s.voice_call.since=Some(Instant::now());
+            let mut rt=rune::Runtime::new(s,|s,_| sidebar(s,shell::browser(s)).w_full(),(width,740.0),rune::Env::new(true,1.0));
+            rt.set_system_reduced_motion(true);rt.frame(0.0);rt.frame(0.1);
+            let rect=|k|rt.presented(k).unwrap().0;
+            let inset=if width==360.0 {8.0}else{16.0};
+            let hub=rect("voice-hub");
+            assert_eq!(rect("voice-sidebar"),[0.0,0.0,width,740.0]);
+            assert_eq!(rect("thread-sidebar")[2],width);
+            assert_eq!((hub[0],hub[2]),(inset,width-2.0*inset));
+            assert!((hub[1]+hub[3]-724.0).abs()<0.1,"{hub:?}");
+            assert_eq!(rect("voice-avatar")[2],if width==360.0 {34.0}else{42.0});
+            assert_eq!(rect("voice-call-wave")[3],64.0);
+            assert!(rect("voice-end")[0]+36.0 <= width-inset-10.0);
+            assert!((rect("thread-sidebar")[3]+30.0-hub[1]).abs()<0.1);
+        }
+    }
 }

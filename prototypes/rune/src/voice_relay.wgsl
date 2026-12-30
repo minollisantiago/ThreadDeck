@@ -27,7 +27,6 @@ fn fs_main(input: RuneShaderIn) -> @location(0) vec4f {
     let blue = mix(mix(vec3f(0.47,0.44,1.0),vec3f(0.75,0.97,1.0),min(1.0,x*2.0)),vec3f(0.26,0.86,1.0),max(0.0,x*2.0-1.0));
     let coral = mix(mix(vec3f(1.0,0.45,0.71),vec3f(1.0,0.84,0.53),min(1.0,x*2.0)),vec3f(1.0,0.50,0.37),max(0.0,x*2.0-1.0));
     let rgb = mix(blue,coral,speaker/max(0.0001,mic+speaker));
-    let glow = mix(vec3f(0.34,0.62,1.0),vec3f(1.0,0.44,0.39),rune_param(2u));
-    let background = mix(vec3f(0.133,0.133,0.188),glow,0.2*input.uv.y*sin(3.141593*x));
-    return rune_from_srgb(vec4f(mix(background,rgb,mic+(1.0-mic)*speaker),1.0));
+    // Let the continuous card gradient and avatar outline show through.
+    return rune_from_srgb(vec4f(rgb,clamp(mic+(1.0-mic)*speaker,0.0,1.0)));
 }
