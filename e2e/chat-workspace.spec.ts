@@ -221,6 +221,40 @@ async function syntheticMicrophone(page: Page) {
     } })
   })
 }
+test('desktop recording shortcuts open screen capture and stage audio without sending', async ({ page }) => {
+  await syntheticMicrophone(page)
+  await page.addInitScript(() => {
+    window.threaddeckDesktop = {
+      control: () => {}, onMaximized: () => () => {}, screenPromptAvailable: async () => true,
+      screenPrompt: async () => { document.body.dataset.screenOpened = 'yes'; return null },
+    }
+  })
+  const submissions = await fixture(page, 'submitted', true, undefined, 0, true, true)
+  await page.route('**/api/chat/files?*', route => route.fulfill({ status: 201, json: {
+    id: '7c18b13a-6d07-419d-b54f-e8024fc91673', name: new URL(route.request().url()).searchParams.get('name'),
+  } }))
+  const prompt = page.getByRole('textbox', { name: 'Write a prompt' })
+  await prompt.fill('Keep this draft')
+  await expect(page.getByRole('button', { name: 'Record screen' })).toBeEnabled()
+  await page.keyboard.press('Control+Alt+r')
+  await expect(page.locator('body')).not.toHaveAttribute('data-screen-opened', 'yes')
+  await page.keyboard.press('Control+Shift+r')
+  await expect(page.locator('body')).toHaveAttribute('data-screen-opened', 'yes')
+  await page.keyboard.press('Control+k')
+  await expect(page.getByRole('dialog', { name: 'Find a session' })).toBeVisible()
+  await page.keyboard.press('Control+r')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Record audio prompt' })).toBeEnabled()
+  await prompt.focus()
+  await page.keyboard.press('Control+r')
+  await expect(page.getByRole('button', { name: 'Pause recording' })).toBeVisible()
+  await page.waitForFunction(() => (window as unknown as { recordingContext: AudioContext }).recordingContext.currentTime > .25)
+  await page.getByRole('button', { name: 'Pause recording' }).click()
+  await page.keyboard.press('Control+r')
+  await expect(page.getByText('Ready to send', { exact: true })).toBeVisible()
+  await expect(prompt).toHaveValue('Keep this draft')
+  expect(submissions).toHaveLength(0)
+})
 test('records native browser audio, stages the true container and sends an explicit audio prompt', async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 1050 })
   await syntheticMicrophone(page)

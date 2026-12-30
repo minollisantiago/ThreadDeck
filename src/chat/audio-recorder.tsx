@@ -5,6 +5,7 @@ import { audioTime } from '../../shared/audio'
 import { TooltipHint } from '../components/ui/tooltip'
 import { AudioMessage } from './audio-message'
 import { AuroraRibbon } from './aurora-ribbon'
+import { useRecordingShortcut } from './recording-shortcut'
 import './audio.css'
 
 const limit = 10 * 1024 * 1024, maxSeconds = 300
@@ -66,7 +67,7 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
     setSeconds(Math.floor(elapsed() / 1000))
   }
   async function start() {
-    if (document.body.dataset.voiceCall) return
+    if (document.body.dataset.voiceCall || document.body.dataset.screenRecording) return
     if (!enabled || !supported || recorder.current) return
     const token = ++generation.current
     submitOnStop.current = false; setPeaks([])
@@ -128,7 +129,15 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
       input.getAudioTracks().forEach(track => { track.onended = () => { if (token === generation.current && next.state !== 'inactive') next.stop() } })
     } catch (cause) { if (token === generation.current) { release(); recorder.current = null; setState('idle'); callbacks.current.onBusy(false); setError(cause instanceof Error ? `Microphone unavailable: ${cause.message}` : 'Microphone unavailable') } }
   }
-  const trigger = state === 'idle' && !attached ? <TooltipHint label={supported ? 'Record audio prompt · up to 5 minutes' : 'Microphone recording is unavailable; attach an audio file instead'}><button className="chat-record-button" type="button" aria-label="Record audio prompt" disabled={!enabled || !supported} onClick={() => void start()}><Mic size={17} aria-hidden="true" /></button></TooltipHint> : null
+  useRecordingShortcut('audio', () => {
+    if (state === 'idle' && !attached) void start()
+    else if ((state === 'recording' || state === 'paused') && recorder.current && recorder.current.state !== 'inactive') {
+      // Only the explicit submit button sets submitOnStop. Stopping here stages the clip.
+      recorder.current.stop()
+    }
+  })
+  const shortcut = window.threaddeckDesktop && supported ? 'Control+R' : undefined
+  const trigger = state === 'idle' && !attached ? <TooltipHint label={supported ? `Record audio prompt${shortcut ? ' · Ctrl+R' : ''} · up to 5 minutes` : 'Microphone recording is unavailable; attach an audio file instead'}><button className="chat-record-button" type="button" aria-label="Record audio prompt" aria-keyshortcuts={shortcut} disabled={!enabled || !supported} onClick={() => void start()}><Mic size={17} aria-hidden="true" /></button></TooltipHint> : null
   return <><div className="chat-recorder">
     {controls === undefined && trigger}
     {(state === 'starting' || state === 'recording' || state === 'paused') && <div className="chat-capture" role="group" aria-label="Audio recording" data-state={state}>

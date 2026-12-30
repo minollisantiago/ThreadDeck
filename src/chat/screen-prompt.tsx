@@ -4,6 +4,7 @@ import { TooltipHint } from '../components/ui/tooltip'
 import { chatFileSchema } from '../../shared/chat'
 import { chatRequest } from './api'
 import type { Draft } from './drafts'
+import { useRecordingShortcut } from './recording-shortcut'
 
 type Result = { v: 1; text: string; files: { name: string; data: string }[] }
 type Entry = { result?: Result; uploaded: Draft['files']; error?: string; sending?: boolean }
@@ -61,16 +62,8 @@ export function useScreenPrompt(owner: string | undefined, disabled: boolean, sl
     } catch { update(key, { uploaded: [], error: 'Something went wrong.' }) }
     finally { delete document.body.dataset.screenRecording }
   }
-  useEffect(() => {
-    const shortcut = (e: KeyboardEvent) => {
-      if (!blocked && !e.repeat && !e.isComposing && !e.defaultPrevented && e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && !e.getModifierState('AltGraph') && e.code === 'KeyR') {
-        e.preventDefault(); void start()
-      }
-    }
-    window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  })
-  const button = available && key && <TooltipHint label="Record screen · Ctrl+Alt+R"><button className="chat-record-button" aria-label="Record screen" aria-keyshortcuts="Control+Alt+R" type="button" disabled={blocked} onClick={start}><MonitorDot size={17} aria-hidden="true" /></button></TooltipHint>
+  useRecordingShortcut('screen', start)
+  const button = available && key && <TooltipHint label="Record screen · Ctrl+Shift+R"><button className="chat-record-button" aria-label="Record screen" aria-keyshortcuts="Control+Shift+R" type="button" disabled={blocked} onClick={start}><MonitorDot size={17} aria-hidden="true" /></button></TooltipHint>
   const card = entry && !entry.error && <div className="chat-audio-notice" role="status">
     {entry.result ? <details><summary>Screen recording · {entry.result.files.length} images · Local until sent</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}>{entry.result.text}</pre></details> : 'Recording or reviewing locally…'}
     {entry.result && <button type="button" disabled={entry.sending} onClick={() => update(key)}>Remove</button>}
