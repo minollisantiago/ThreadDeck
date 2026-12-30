@@ -75,6 +75,17 @@ export function AttachmentRow({ name, size, url, video, preview, remove, disable
     : ['zip', 'tar', 'gz', '7z', 'rar'].includes(extension || '') ? FileArchive
       : ['csv', 'tsv', 'xls', 'xlsx'].includes(extension || '') ? FileSpreadsheet
         : ['pdf', 'txt', 'md', 'json', 'yaml', 'yml', 'log'].includes(extension || '') ? FileText : File
+  if (url && !preview && !video && !remove) {
+    const dot = name.lastIndexOf('.')
+    const split = dot > 0 && name.length - dot <= 10 ? dot : name.length
+    return <TooltipHint label={`Download ${name} · ${attachmentSize(size)}`}>
+      <a className="chat-download-chip" href={url} download={name} aria-label={`Download ${name}`}>
+        <Icon size={16} aria-hidden />
+        <span className="chat-chip-name"><span>{name.slice(0, split)}</span>{name.slice(split)}</span>
+        <Download size={14} aria-hidden />
+      </a>
+    </TooltipHint>
+  }
   const cover = preview && url && !video
   return <span className={`chat-attachment-row${cover ? ' chat-html-card' : ''}`} role="group" aria-label={name} data-unavailable={!available}>
     {cover && <HtmlThumbnail key={url} name={name} url={url} preview={preview} />}

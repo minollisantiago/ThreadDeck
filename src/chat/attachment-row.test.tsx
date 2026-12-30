@@ -48,7 +48,7 @@ it('shows readiness or an unavailable warning without enabling removal during up
   expect(screen.getByText('—')).toBeTruthy()
 })
 
-it('uses quiet rows for published files and leaves screenshot thumbnails intact', () => {
+it('uses download chips alongside HTML and image previews', () => {
   const message = publishedMessageSchema.parse({ id: '100000000000000007', channel_id: '100000000000000001', timestamp: new Date().toISOString(), author: { id: 'human', username: 'You' }, attachments: [
     { id: 'pdf', filename: 'report.pdf', size: 577 * 1024 },
     { id: 'html', filename: 'dashboard.html', size: 0 },
@@ -56,7 +56,7 @@ it('uses quiet rows for published files and leaves screenshot thumbnails intact'
   ] })
   const preview = vi.fn()
   const { container } = render(<PublishedMessages threadId={message.channel_id} messages={[message]} preview={preview} />)
-  expect(container.querySelectorAll('.chat-attachment-row')).toHaveLength(2)
+  expect(container.querySelectorAll('.chat-download-chip')).toHaveLength(1)
   expect(container.querySelectorAll('.chat-image')).toHaveLength(1)
   expect(screen.getByRole('button', { name: 'Enlarge screenshot.png' })).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Download report.pdf' }).getAttribute('href')).toContain('/messages/100000000000000007/attachments/pdf')

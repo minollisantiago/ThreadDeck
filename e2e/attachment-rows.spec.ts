@@ -33,37 +33,21 @@ async function fixture(page: Page, theme: string) {
   })
   await page.goto('/')
   await page.locator('.chat-manager').getByRole('button', { name: 'Attachment rows', exact: true }).click()
-  await expect(page.locator('.chat-attachment-row')).toHaveCount(6)
+  await expect(page.locator('.chat-download-chip')).toHaveCount(5)
 }
 
-for (const width of [320, 390, 430, 768, 1024, 1440, 1920]) for (const theme of ['dark', 'light']) test(`quiet file rows stay one line at ${width}px in ${theme}`, async ({ page }) => {
+for (const width of [320, 390, 430, 768, 1024, 1440, 1920]) for (const theme of ['dark', 'light']) test(`file chips fit the message at ${width}px in ${theme}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1080 })
   await fixture(page, theme)
-  const rows = page.locator('.chat-attachments > .chat-attachment-row:not(.chat-html-card)')
-  for (const row of await rows.all()) {
-    const layout = await row.evaluate(node => {
-      const r = node.getBoundingClientRect(), name = node.querySelector('.chat-attachment-name')!, n = name.getBoundingClientRect(), w = node.querySelector('.chat-attachment-size')!.getBoundingClientRect(), a = node.querySelector('.chat-attachment-actions')!.getBoundingClientRect()
-      return { height: r.height, nameWidth: n.width, nameRight: n.right, weightLeft: w.left, weightRight: w.right, actionsLeft: a.left, actionsRight: a.right, right: r.right, overflow: getComputedStyle(name).textOverflow }
-    })
-    expect(layout.height).toBe(44)
-    expect(layout.nameWidth).toBeGreaterThan(8)
-    expect(layout.nameRight).toBeLessThanOrEqual(layout.weightLeft)
-    expect(layout.weightRight).toBeLessThanOrEqual(layout.actionsLeft)
-    expect(layout.actionsRight).toBeLessThanOrEqual(layout.right)
-    expect(layout.overflow).toBe('ellipsis')
-  }
+  const chips = page.locator('.chat-download-chip')
+  expect(await chips.evaluateAll(nodes => nodes.every(node => node.clientHeight === 38 && node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= node.parentElement!.getBoundingClientRect().right + 1))).toBe(true)
   await expect(page.locator('.chat-image')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Enlarge inflation-chart.png', exact: true })).toBeVisible()
-  await expect(page.getByText('0 B', { exact: true })).toBeVisible()
-  await expect(page.getByText('2.4 MiB', { exact: true })).toBeVisible()
   const pdf = page.getByRole('link', { name: `Download ${longName}`, exact: true })
   await expect(pdf).toHaveAttribute('download', longName)
-  await expect(pdf).toHaveText('')
-  await pdf.hover()
-  await expect(page.getByRole('tooltip', { name: 'Download file', exact: true })).toBeVisible()
-  const filename = rows.first().locator('.chat-attachment-name')
-  await filename.focus()
-  await expect(page.getByRole('tooltip', { name: longName, exact: true })).toBeVisible()
+  await expect(pdf).toHaveText(longName)
+  await pdf.focus()
+  await expect(page.getByRole('tooltip', { name: `Download ${longName} · 577 KiB`, exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.locator('.chat-composer input[type=file]').setInputFiles([{ name: 'draft-report.pdf', mimeType: 'application/pdf', buffer: Buffer.alloc(1024) }, { name: 'empty-draft.txt', mimeType: 'text/plain', buffer: Buffer.alloc(0) }])
   const staged = page.locator('.chat-pill-strip > .chat-file-pill')
