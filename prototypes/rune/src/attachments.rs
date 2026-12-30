@@ -245,7 +245,10 @@ fn save(s: &mut State, message: &str, file: &Attachment, tx: &mut Tx) {
         Err(error) => { s.downloads.busy = false; s.downloads.error = Some(error.to_string()); }
     });
 }
-struct Thumbnail { image: Option<Image>, error: Option<String>, ready: bool }
+#[derive(serde::Deserialize, Default)]
+struct PageExcerpt { title: String, excerpt: String }
+#[derive(Default)]
+struct Thumbnail { image: Option<Image>, error: Option<String>, ready: bool, page: Option<PageExcerpt> }
 type Job = (String, String);
 pub struct Thumbnails {
     pub worker: Latest<(u64, String, Result<Vec<u8>, String>)>, pub cache: Option<ImageCache>,
@@ -260,7 +263,7 @@ impl Thumbnails {
         let image = cache.rgba(w, h, vec![255; (w*h*4) as usize]);
         if image.size().is_none() { ready.recv_timeout(Duration::from_secs(5)).expect("fixture image decode"); }
         assert_eq!(image.size(), Some([w, h]));
-        self.items.insert(url.into(), Thumbnail { image: Some(image), error: None, ready: true });
+        self.items.insert(url.into(), Thumbnail { image: Some(image), ready: true, ..Default::default() });
     }
     pub fn new() -> Self { Self { worker: Latest::default(), cache: None, embed_widths: HashMap::new(), items: HashMap::new(), queue: VecDeque::new(), busy: false } }
     pub fn clear(&mut self) { self.items.clear(); self.embed_widths.clear(); self.queue.clear(); self.busy = false; }
@@ -271,6 +274,10 @@ impl Thumbnails {
                 self.busy = false; changed = true;
                 if let Some(item) = self.items.get_mut(&key) {
                     match result {
+                        Ok(bytes) if item.page.is_some() => {
+                            item.page = serde_json::from_slice(&bytes).ok();
+                            item.ready = true;
+                        }
                         Ok(bytes) => if let Some(cache) = &self.cache { item.image = Some(cache.load_scaled(bytes, 420.0, 1.0)); },
                         Err(_) => { item.error = Some("Image unavailable. Open the attachment to retry.".into()); item.ready = true; }
                     }
@@ -332,7 +339,7 @@ pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool,
     let image = image.key(format!("{key}-visible-{:x}", id.finish()))
         .on_visible(move |s: &mut State, visible, tx| {
             if visible && generation == s.generation && !s.thumbnails.items.contains_key(&url) && s.thumbnails.items.len() < 32 && crate::rich_content::proxy_image(&url) {
-                s.thumbnails.items.insert(url.clone(), Thumbnail { image: None, error: None, ready: false });
+                s.thumbnails.items.insert(url.clone(), Thumbnail::default());
                 s.thumbnails.queue.push_back((url.clone(), url.clone())); tx.request_poll();
             }
         });
@@ -340,11 +347,12 @@ pub fn proxy_card(s: &State, key: &str, url: &str, label: &str, thumbnail: bool,
 }
 fn request_thumbnail(s: &mut State, message: &str, file: &Attachment) {
     let video=video::mode(file).is_some();
-    if (!video && !is_image(file)) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }
+    let html = crate::html_preview::is_html(&file.filename) && !video && !is_image(file);
+    if (!html && !video && !is_image(file)) || file.size > 10 * 1024 * 1024 || s.thumbnails.items.contains_key(&file.id) || s.thumbnails.items.len() >= 32 { return; }
     let Some(thread) = &s.thread else { return; };
     if ![thread.as_str(), message, file.id.as_str()].iter().all(|id| crate::identity::valid_id(id)) { return; }
-    s.thumbnails.items.insert(file.id.clone(), Thumbnail { image: None, error: None, ready: false });
-    let suffix=if video{"?thumbnail=1"}else{""};
+    s.thumbnails.items.insert(file.id.clone(), Thumbnail { page: html.then(PageExcerpt::default), ..Default::default() });
+    let suffix=if video{"?thumbnail=1"}else if html{"?thumbnail=html"}else{""};
     s.thumbnails.queue.push_back((file.id.clone(), format!("/api/chat/threads/{thread}/messages/{message}/attachments/{}{suffix}", file.id)));
 }
 pub fn card(s: &State, message: &str, file: &Attachment) -> El {

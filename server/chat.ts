@@ -8,6 +8,7 @@ import { ChatError, defaultModelSchema, submitSchema, threadIdSchema } from '../
 import { trustedRequest } from './http.ts'
 import { readDiscordAttachment } from './attachments.ts'
 import { videoThumbnail } from './video-thumbnail.ts'
+import { htmlThumbnail } from './html-thumbnail.ts'
 import { discordUserIdSchema, profileResponseSchema } from '../shared/profile.ts'
 import { actionSchema } from '../shared/chat-actions.ts'
 
@@ -74,6 +75,10 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
         }
         if (attachment) {
           const file = await readDiscordAttachment(bridge, attachment[1], attachment[2], attachment[3], controller.signal, download)
+          if (url.searchParams.get('thumbnail') === 'html') {
+            if (!/\.html?$/i.test(file.name) && file.type.split(';')[0].trim().toLowerCase() !== 'text/html') return json(415, {})
+            return json(200, htmlThumbnail(file.bytes))
+          }
           if (url.searchParams.get('thumbnail') === '1') {
             const frame = await videoThumbnail(file.bytes, file.inline, controller.signal)
             response.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': frame.length }).end(frame)
