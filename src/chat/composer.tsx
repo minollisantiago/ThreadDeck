@@ -20,6 +20,8 @@ import { useSlashPicker } from './slash-picker'
 import { UploadStorage } from './upload-storage'
 import { HushError, HushStatus } from './hush-status'
 
+const recordingAttachmentWarning = 'Stop or cancel your recording before attaching another file.'
+
 export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, transcribing = false, promptError, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
   draftOwner?: string
   draft: Draft; change: (patch: Partial<Draft>) => void; expanded: boolean; toggle: () => void
@@ -37,6 +39,9 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   const [mode, setMode] = useState('NORMAL'), [uploadError, setUploadError] = useState(''), [uploading, setUploading] = useState(false)
   const [dragging, setDragging] = useState(false), dragDepth = useRef(0), uploadLock = useRef(false)
   const [recording, setRecording] = useState(false)
+  useEffect(() => {
+    if (!recording) setUploadError(message => message === recordingAttachmentWarning ? '' : message)
+  }, [recording])
   const [submitRecording, setSubmitRecording] = useState(false)
   const [recordControls, setRecordControls] = useState<HTMLSpanElement | null>(null)
   const screen = useScreenPrompt(draftOwner, !enabled || recording || uploading || pending || draft.files.some(f => !!f.audioPrompt), 10 - draft.files.length)
@@ -91,7 +96,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   }, [submitRecording, recording, uploading, ready, busy])
   async function uploadFiles(files: File[], recorded = false) {
     if (!files.length) return
-    if (recording && !recorded) { setUploadError('Stop or cancel your recording before attaching another file.'); return }
+    if (recording && !recorded) { setUploadError(recordingAttachmentWarning); return }
     if (uploadLock.current) { const error = new Error('Files are still uploading. Try again when they finish.'); setUploadError(error.message); if (recorded) throw error; return }
     if (!enabled) { const error = new Error('Wait for the conversation to connect before attaching files.'); setUploadError(error.message); if (recorded) throw error; return }
     uploadLock.current = true; setUploading(true); setUploadError('')
@@ -130,6 +135,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     {expanded && <div className="chat-editor-heading"><button onClick={toggle}>Back to chat <kbd>Ctrl P · P</kbd></button></div>}
     {selectionMenu || picker.popup}
     {screen.card}
+    {uploadError && <p className="chat-attachment-warning" role="alert">{uploadError}</p>}
     <div className="chat-composer-voice-shell">
       {screen.error ? <HushError message={screen.error} dismiss={screen.dismiss} />
         : promptError ? <HushError message={promptError} />
@@ -150,7 +156,6 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       {busy && <button onClick={stop}><Square size={12} />Stop</button>}{screen.button}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
     </div></div>
     {(!expanded || busy || draft.text.length > 50_000) && <div className="chat-composer-foot">{!expanded && <span><kbd>Ctrl P · P</kbd> expand editor</span>}{busy && <button disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button>}{draft.text.length > 50_000 && <span className="chat-composer-feedback" role="status">Over the 50,000 character prompt limit</span>}</div>}
-    {uploadError && <p className="chat-error" role="alert">{uploadError}</p>}
     <UploadStorage />
   </section>
 }

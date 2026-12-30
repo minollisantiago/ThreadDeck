@@ -240,6 +240,8 @@
 .chat-pane:has(.chat-composer.expanded) { --chat-composer-width: 100%; }
 .chat-composer { width: 100%; max-width: var(--chat-composer-width); margin: 0 auto; padding: 0 var(--chat-composer-gutter) 14px; flex-shrink: 0; position: relative; }
 .chat-composer-box { position: relative; background: var(--surface); border: 1px solid var(--rule); border-radius: 15px; overflow: hidden; }
+.chat-attachment-warning { flex: none; margin: 0 20px 8px; color: var(--warning); font: 12px/18px var(--font); overflow-wrap: anywhere; }
+.chat-attachment-warning:has(+ .chat-composer-voice-shell .chat-hush-status) { margin-bottom: 18px; }
 .dragging-files .chat-composer-box { border-color: var(--accent); outline: 1px dashed var(--accent); outline-offset: 4px; }
 .chat-drop-hint { position: absolute; z-index: 5; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; background: color-mix(in srgb, var(--surface) 94%, transparent); color: var(--accent); }.chat-drop-hint strong { font-size: 13px; font-weight: 500; }.chat-drop-hint span { font-size: 10px; color: var(--muted); }
 .chat-composer-box:focus-within { border-color: color-mix(in srgb, var(--accent) 35%, var(--rule)); }
