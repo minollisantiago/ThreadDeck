@@ -74,9 +74,10 @@ pub fn poll_pills(s: &mut State, tx: &mut Tx) -> bool {
 
 fn capacity(width: f32, count: usize, editable: bool) -> usize {
     if count < 2 { return count; }
-    let space = width + 8.0 - if editable { 96.0 } else { 0.0 };
+    let action = 48.0 + 8.0; // overflow and trash have the same width and gap
+    let space = width + 8.0 - if editable { action } else { 0.0 };
     if count <= 4 && count as f32 * 164.0 <= space { return count; }
-    (((space - 56.0) / 164.0) as usize).clamp(1, 4).min(count)
+    (((space - action) / 164.0) as usize).clamp(1, 4).min(count)
 }
 
 fn blocked(s: &State) -> bool {
@@ -131,20 +132,24 @@ pub fn staged(s: &State) -> El {
             }
         });
     if count == 0 {
-        return strip.child(text("Attachments removed").font(font(11.0,400.0)).color(t.subtle))
-            .child(button(s,"undo-attachments","Undo").disabled(blocked(s)).child(text("Undo").font(font(11.0,500.0)).color(t.ink)).on_press(restore));
+        return strip.child(button(s,"undo-attachments","Undo").disabled(blocked(s))
+            .fill(t.row).px(15.0).gap(8.0)
+            .child(icon("RotateCcw",15.0,t.text))
+            .child(text("Undo").font(font(11.0,400.0)).color(t.text)).on_press(restore));
     }
     let visible = capacity(width, count, true);
+    let action_width = if width <= 270.0 { 38.0 } else { 48.0 };
     for file in draft.files.iter().take(visible) { strip = strip.child(item(s, file, false)); }
     if visible < count {
         strip = strip.child(button(s,"more-attachments",&format!("Manage attachments, {} more",count-visible))
-            .w(if width < 270.0 {36.0} else {48.0}).fill(t.row)
+            .w(action_width).fill(t.row)
             .child(text(format!("+{}",count-visible)).font(font(11.0,500.0)).color(t.text)).on_press(open));
     }
     if count > 1 {
-        let mut remove = button(s,"clear-attachments","Remove all").disabled(blocked(s));
-        if width >= 270.0 { remove = remove.child(icon("X",13.0,t.muted)); }
-        strip = strip.child(remove.child(text("Remove all").font(font(11.0,400.0)).color(t.muted)).on_press(clear));
+        strip = strip.child(button(s,"clear-attachments","Remove all attachments").disabled(blocked(s))
+            .w(action_width).fill(t.row).hover_group().hover_fill(appearance::mix(t.accent,t.surface,0.14))
+            .help(format!("Remove all {count} attachments")).help_side(Side::Top).help_delay(0.35)
+            .child(icon("Trash2",16.0,t.muted).group_color(t.ink)).on_press(clear));
     }
     strip
 }

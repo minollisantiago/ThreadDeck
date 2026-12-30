@@ -13,7 +13,9 @@ pub(super) fn skeleton(s: &State, name: &str, key: &str) -> El {
 
 pub(super) fn icon(name:&str,size:f32,color:rune::Color)->El{
     macro_rules! glyph{($name:literal)=>{&Icon{name:concat!("attachment-",$name),view:24.0,body:include_str!(concat!("../assets/attachments/",$name,".svg"))}};}
-    let glyph:&'static Icon=match name{"ArrowLeft"=>glyph!("ArrowLeft"),"Copy"=>glyph!("Copy"),"FileArchive"=>glyph!("FileArchive"),"FileCode2"=>glyph!("FileCode2"),"FileSpreadsheet"=>glyph!("FileSpreadsheet"),"FileText"=>glyph!("FileText"),"Check"=>glyph!("Check"),"CircleAlert"=>glyph!("CircleAlert"),"Download"=>glyph!("Download"),"Eye"=>glyph!("Eye"),"X"=>glyph!("X"),"Image"=>glyph!("Image"),"Play"=>glyph!("Play"),"CornerUpRight"=>glyph!("CornerUpRight"),_=>glyph!("File")};
+    let glyph:&'static Icon=match name{
+        "Trash2"=>glyph!("Trash2"),"RotateCcw"=>glyph!("RotateCcw"),
+        "ArrowLeft"=>glyph!("ArrowLeft"),"Copy"=>glyph!("Copy"),"FileArchive"=>glyph!("FileArchive"),"FileCode2"=>glyph!("FileCode2"),"FileSpreadsheet"=>glyph!("FileSpreadsheet"),"FileText"=>glyph!("FileText"),"Check"=>glyph!("Check"),"CircleAlert"=>glyph!("CircleAlert"),"Download"=>glyph!("Download"),"Eye"=>glyph!("Eye"),"X"=>glyph!("X"),"Image"=>glyph!("Image"),"Play"=>glyph!("Play"),"CornerUpRight"=>glyph!("CornerUpRight"),_=>glyph!("File")};
     rune::icon(glyph,size).color(color).a11y_hidden()
 }
 fn file_icon(name:&str,preview:bool)->&'static str{
