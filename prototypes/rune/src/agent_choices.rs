@@ -79,17 +79,20 @@ pub fn button(s: &State, key: &str, message: &Message, label: &str, id: &str, di
     let message = message.id.clone();
     let id = id.to_owned();
     let mut button = row().key(key).role("button").label(label).focusable(!locked).disabled(locked)
-        .w_full().min_h(40.0).padding(10.0).gap(12.0).center_y().radius(8.0)
-        .border(1.0, if status.is_some() { t.ink } else { t.rule }).focus_ring(2.0, 2.0, t.ink)
+        .min_w(0.0).shrink().min_h(35.0).px(13.0).py(7.0).gap(15.0).center_y().radius(8.0)
+        .fill(if status.is_some() { t.hover } else { t.row })
+        .border(1.0, if status.is_some() { t.ink } else { crate::appearance::mix(t.text, t.rule, 0.12) }).focus_ring(2.0, 2.0, t.ink)
         .opacity(if locked && status.is_none() { 0.65 } else { 1.0 })
-        .child(text(label).font(TextStyle::new(12.0, 400.0)).color(t.text).grow(1.0).min_w(0.0).wrap());
+        .child(text(label).font(TextStyle::new(13.0, 600.0).lh(19.0)).color(t.text).min_w(0.0).shrink().wrap_anywhere());
     if let Some(status) = status {
         button = button.child(text(status).role("status").color(t.ink).font(TextStyle::new(11.0, 500.0)));
+    } else {
+        button = button.child(crate::shell::icon(s, "ArrowRight", 15.0, t.ink));
     }
     if !locked {
-        button = button.hover_fill(t.row).on_press(move |s: &mut State| choose(s, &thread, &message, &id));
+        button = button.hover_fill(t.hover).on_press(move |s: &mut State| choose(s, &thread, &message, &id));
     }
-    button
+    row().w_full().child(button)
 }
 
 #[cfg(test)]
