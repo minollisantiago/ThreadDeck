@@ -1,0 +1,32 @@
+.chat-pill-bar, .chat-pill-strip, .chat-file-pill, .chat-pill-label, .chat-pill-bar button, .chat-file-manager header {
+  display: flex; align-items: center; min-width: 0; gap: 8px;
+}
+.chat-pill-bar { flex: none; margin: 8px 14px; font: 11px/1.5 var(--font); color: var(--muted) }
+.chat-pill-strip { width: 100%; container-type: inline-size }
+.chat-file-pill { padding: 4px; gap: 2px; color: var(--text) }
+.chat-pill-strip .chat-file-pill { max-width: 156px; height: 38px; background: var(--row); border-radius: 24px }
+.chat-pill-bar button, .chat-file-manager header button { justify-content: center; padding: 0; min-height: 30px; border-radius: 24px }
+.chat-pill-bar button:hover:enabled, .chat-file-manager header button:hover { color: var(--text); background: var(--hover) }
+.chat-pill-label { flex: 1; text-align: left }
+.chat-pill-label > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.chat-pill-label > img, .chat-pill-label > svg { flex: none; width: 30px; height: 30px; border-radius: 50%; object-fit: cover }
+.chat-pill-label > svg { padding: 6px; background: var(--surface); color: var(--accent-ink) }
+.chat-file-pill[data-missing=true] { color: var(--warning); outline: 1px solid var(--warning) }
+.chat-pill-bar .chat-pill-remove, .chat-file-manager header button { flex: none; width: 28px; color: var(--muted) }
+.chat-pill-bar .chat-pill-more { flex: none; width: 48px; height: 38px; background: var(--row) }
+.chat-pill-bar .chat-pill-clear { flex: none; width: 88px; gap: 4px; white-space: nowrap }
+.chat-pill-bar > button { padding-inline: 10px }
+.chat-pill-preview { display: block; width: min(288px, 70vw); height: min(188px, 35vh); object-fit: contain; border-radius: 6px; margin-bottom: 6px }
+.chat-file-manager { width: min(460px, 94vw); margin: auto; padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 16px 44px #0004; overflow: visible }
+.chat-file-manager::backdrop { background: #0006 }
+.chat-file-manager header { justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--rule); font-size: 12px }
+.chat-file-list { padding: 8px; overflow-y: auto; max-height: 62dvh; overscroll-behavior: contain }
+.chat-file-list .chat-file-pill { padding: 8px; border-radius: 8px; gap: 8px }
+.chat-file-list .chat-file-pill:hover { background: var(--row) }
+.chat-file-list .chat-pill-label > span { white-space: normal; overflow-wrap: anywhere }
+.chat-file-list small { display: block; color: var(--subtle); font-size: 10px }
+@container (max-width: 270px) {
+  .chat-pill-bar .chat-pill-clear { width: 72px; font-size: 10px }
+  .chat-pill-clear svg { display: none }
+  .chat-pill-bar .chat-pill-more { width: 36px }
+}

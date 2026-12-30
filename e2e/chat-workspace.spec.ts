@@ -1863,7 +1863,7 @@ for (const expanded of [false, true]) test(`paste clipboard screenshots into the
     return !element.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
   })
   expect(prevented).toBe(true)
-  await expect(page.locator('.chat-staged-files > span')).toHaveCount(2)
+  await expect(page.locator('.chat-pill-strip > .chat-file-pill')).toHaveCount(2)
   expect(uploaded[0]).toMatch(/^screenshot-\d+-1\.png$/)
   expect(uploaded[1]).toBe('crop.png')
   if (expanded) await expect(input).toHaveText('Review this crop')
