@@ -13,13 +13,13 @@ import { TooltipHint } from '../components/ui/tooltip'
 import { inlineAudioType } from '../../shared/audio'
 import { AudioRecorder } from './audio-recorder'
 import { useScreenPrompt } from './screen-prompt'
-import { AttachmentRow } from './attachment-row'
+import { AttachmentPills, rememberImage } from './attachment-pills'
 import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
 import { UploadStorage } from './upload-storage'
-import { HushStatus } from './hush-status'
+import { HushError, HushStatus } from './hush-status'
 
-export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, transcribing = false, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
+export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, transcribing = false, promptError, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
   draftOwner?: string
   draft: Draft; change: (patch: Partial<Draft>) => void; expanded: boolean; toggle: () => void
   enabled: boolean; busy: boolean; pending: boolean; catalog: ChatCatalog; submit: (delivery: 'send' | 'queue') => void; stop: () => void
@@ -28,6 +28,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   selectionMenu?: ReactNode
   audioEnabled?: boolean
   transcribing?: boolean
+  promptError?: string
   onBusyChange?: (busy: boolean) => void
   catalogLoading?: boolean; catalogError?: string; retryCatalog?: () => void
 }) {
@@ -99,7 +100,9 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       for (const file of files) {
         const uploaded = await chatRequest(`files?name=${encodeURIComponent(file.name)}${draftOwner ? `&owner=${encodeURIComponent(draftOwner)}` : ''}`, chatFileSchema, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
         const audioPrompt = audioEnabled && Boolean(inlineAudioType(file.name, file.type)) && !latest.current.draft.files.some(file => file.audioPrompt)
-        latest.current.change({ files: [...latest.current.draft.files, { ...uploaded, size: file.size, ...(audioPrompt && { audioPrompt: true }), available: true }] })
+        const staged = { ...uploaded, size: file.size, ...(audioPrompt && { audioPrompt: true }), available: true }
+        rememberImage(staged, file)
+        latest.current.change({ files: [...latest.current.draft.files, staged] })
       }
     } catch (error) { setUploadError(error instanceof Error ? error.message : 'Upload failed'); if (recorded) throw error } finally { uploadLock.current = false; setUploading(false) }
   }
@@ -127,11 +130,13 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     {selectionMenu || picker.popup}
     {screen.card}
     <div className="chat-composer-voice-shell">
-      {(transcribing || busy) && <HushStatus activity={transcribing ? 'transcribing' : 'working'} />}
+      {screen.error ? <HushError message={screen.error} dismiss={screen.dismiss} />
+        : promptError ? <HushError message={promptError} />
+        : (transcribing || busy) && <HushStatus activity={transcribing ? 'transcribing' : 'working'} />}
     <div className="chat-composer-box" inert={Boolean(selectionMenu)}>
       {dragging && <div className="chat-drop-hint" aria-hidden="true"><Paperclip size={22} /><strong>Drop files to attach</strong><span>Up to 10 files · 10 MiB each</span></div>}
       {expanded ? <div ref={mount} className="chat-editor-mount" /> : <textarea ref={input} aria-label="Write a prompt" aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.activeDescendant} value={draft.text} placeholder="Ask anything, / for commands and skills, or attach files…" onChange={event => change({ text: event.target.value, anchor: event.target.selectionStart, head: event.target.selectionEnd })} onSelect={event => { const el = event.currentTarget, anchor = el.selectionDirection === 'backward' ? el.selectionEnd : el.selectionStart, head = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd; if (anchor !== latest.current.draft.anchor || head !== latest.current.draft.head) change({ anchor, head }) }} />}
-      {draft.files.length > 0 && <div className="chat-staged-files">{draft.files.map(file => audioEnabled && inlineAudioType(file.name) ? <span key={file.id}>{file.name}{file.available === false && ' · reattach after reload'}<label className="chat-audio-prompt-toggle"><input type="checkbox" checked={Boolean(file.audioPrompt)} onChange={event => change({ files: draft.files.map(item => ({ ...item, audioPrompt: item.id === file.id ? event.target.checked : false })) })} />Audio prompt</label><button disabled={uploading || recording} aria-label={`Remove ${file.name}`} onClick={() => change({ files: draft.files.filter(f => f.id !== file.id) })}>×</button></span> : <AttachmentRow key={file.id} name={file.name} size={file.size} available={file.available} disabled={uploading || recording} remove={() => change({ files: draft.files.filter(f => f.id !== file.id) })} />)}</div>}
+      <AttachmentPills key={draftOwner} files={draft.files} change={files => change({ files })} disabled={uploading || recording || pending} audioEnabled={audioEnabled} />
       {audioEnabled && <AudioRecorder controls={recordControls} enabled={enabled && !pending && !uploading && !screen.busy && !screen.ready} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
       {draft.files.some(file => file.audioPrompt) && <p className="chat-audio-notice">Kimaki transcribes and runs your audio when you send. Recording and transcript are published to Discord.</p>}
       <div className="chat-composer-tools"><button aria-label="Attach files" disabled={!enabled || uploading || draft.files.length >= 10} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></button><input hidden ref={fileInput} type="file" multiple onChange={async event => {

@@ -50,4 +50,7 @@
 .chat-hush-status picture { display: flex; flex-shrink: 0; }
 .chat-hush-status img { width: 48px; height: 26px; image-rendering: pixelated; }
 .chat-hush-status em { color: var(--accent-ink); font-style: normal; }
+.chat-hush-error { border-color: color-mix(in srgb, var(--danger) 45%, var(--rule)); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
+.chat-hush-error span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-hush-error button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: 0 -7px 0 -4px; pointer-events: auto; }
 @media (max-width: 660px) { .chat-hush-status { font-size: 10px; gap: 5px; } .chat-hush-status em, .chat-agent-prefix { display: none; } }

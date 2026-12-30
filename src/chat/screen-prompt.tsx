@@ -45,12 +45,12 @@ export function useScreenPrompt(owner: string | undefined, disabled: boolean, sl
   const entry = useSyncExternalStore(subscribe, () => local.get(key))
   const [available, setAvailable] = useState(false)
   useEffect(() => { void window.threaddeckDesktop?.screenPromptAvailable?.().then(setAvailable).catch(() => {}) }, [])
-  const blocked = disabled || !available || !key || Boolean(entry)
+  const blocked = disabled || !available || !key || Boolean(entry && !entry.error)
   async function start() {
     const record = window.threaddeckDesktop?.screenPrompt
-    if (!record || blocked || local.has(key)) return
+    if (!record || blocked || (local.has(key) && !local.get(key)?.error)) return
     if (document.body.dataset.voiceCall || document.querySelector('.chat-capture')) {
-      update(key, { uploaded: [], error: 'Finish the voice call or audio note first.' }); return
+      update(key, { uploaded: [], error: 'Microphone in use.' }); return
     }
     document.body.dataset.screenRecording = 'true'
     update(key, { uploaded: [] })
@@ -58,7 +58,7 @@ export function useScreenPrompt(owner: string | undefined, disabled: boolean, sl
       const result = await record({ slots, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() })
       if (result && (result.v !== 1 || !result.text || !Array.isArray(result.files) || result.files.length > Math.min(8, slots))) throw new Error('Invalid screen recording')
       update(key, result ? { result, uploaded: [] } : undefined)
-    } catch (err) { update(key, { uploaded: [], error: err instanceof Error ? err.message : 'Capture failed' }) }
+    } catch { update(key, { uploaded: [], error: 'Something went wrong.' }) }
     finally { delete document.body.dataset.screenRecording }
   }
   useEffect(() => {
@@ -71,9 +71,9 @@ export function useScreenPrompt(owner: string | undefined, disabled: boolean, sl
     return () => window.removeEventListener('keydown', shortcut)
   })
   const button = available && key && <TooltipHint label="Record screen · Ctrl+Alt+R"><button className="chat-record-button" aria-label="Record screen" aria-keyshortcuts="Control+Alt+R" type="button" disabled={blocked} onClick={start}><MonitorDot size={17} aria-hidden="true" /></button></TooltipHint>
-  const card = entry && <div className="chat-audio-notice" role="status">
-    {entry.result ? <details><summary>Screen recording · {entry.result.files.length} images · Local until sent</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}>{entry.result.text}</pre></details> : entry.error || 'Recording or reviewing locally…'}
-    {(entry.result || entry.error) && <button type="button" disabled={entry.sending} onClick={() => update(key)}>Remove</button>}
+  const card = entry && !entry.error && <div className="chat-audio-notice" role="status">
+    {entry.result ? <details><summary>Screen recording · {entry.result.files.length} images · Local until sent</summary><pre style={{ whiteSpace: 'pre-wrap', maxHeight: 160, overflow: 'auto' }}>{entry.result.text}</pre></details> : 'Recording or reviewing locally…'}
+    {entry.result && <button type="button" disabled={entry.sending} onClick={() => update(key)}>Remove</button>}
   </div>
-  return { button, card, busy: Boolean(entry && !entry.result && !entry.error || entry?.sending), ready: Boolean(entry?.result) }
+  return { button, card, error: entry?.error, dismiss: () => update(key), busy: Boolean(entry && !entry.result && !entry.error || entry?.sending), ready: Boolean(entry?.result) }
 }

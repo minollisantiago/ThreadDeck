@@ -1,10 +1,29 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AuroraRibbon } from './aurora-ribbon'
 import { PromptComposer } from './composer'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+it('summarizes recorder launch failures and allows immediate retry with the draft intact', async () => {
+  const record = vi.fn().mockRejectedValueOnce(new Error('Error invoking remote method: installation path')).mockResolvedValueOnce(null)
+  vi.stubGlobal('threaddeckDesktop', { screenPromptAvailable: async () => true, screenPrompt: record })
+  const props = { draftOwner: 'test:screen', draft: { text: 'Keep me', files: [], anchor: 0, head: 0, revision: 'fixture' }, change: vi.fn(), expanded: false, toggle: vi.fn(), enabled: true, busy: true, pending: false, catalog: { entries: [] }, submit: vi.fn(), stop: vi.fn() }
+  render(<PromptComposer {...props} />)
+  const launch = await screen.findByRole('button', { name: 'Record screen' })
+  fireEvent.click(launch)
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toBe('Something went wrong.')
+  expect(alert.querySelector('source')?.media).toBe('(prefers-reduced-motion: reduce)')
+  expect(screen.queryByRole('status', { name: 'Agent activity' })).toBeNull()
+  fireEvent.click(launch)
+  await waitFor(() => expect(record).toHaveBeenCalledTimes(2))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByRole('status', { name: 'Agent activity' })).toBeTruthy()
+  expect((screen.getByLabelText('Write a prompt') as HTMLTextAreaElement).value).toBe('Keep me')
+  expect(props.submit).not.toHaveBeenCalled()
+})
 
 it('mounts the voice-to-text status outside the clipped editor only while transcribing', () => {
   const props = { draft: { text: 'Keep this draft', files: [], anchor: 2, head: 2, revision: 'fixture' }, change: vi.fn(), expanded: false, toggle: vi.fn(), enabled: true, busy: false, pending: true, catalog: { entries: [] }, submit: vi.fn(), stop: vi.fn() }
