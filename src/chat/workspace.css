@@ -154,7 +154,7 @@
 .chat-message-actions .chat-copy-markdown { width: 30px; height: 30px; padding: 6px; border: 0; color: var(--subtle); background: transparent; }
 .chat-message-actions .chat-copy-markdown:hover { color: var(--text); background: var(--row); }
 .chat-copy-error { font-size: 11px; color: var(--muted); }
-.chat-outgoing { transition: opacity 180ms ease; }.chat-outgoing:not([data-state=submitted]) { opacity: .5; }.chat-restore-prompt { margin-top: 10px; font-size: 11px; color: var(--accent-ink) !important; }
+.chat-outgoing { transition: opacity 180ms ease; }.chat-outgoing:not([data-state=submitted],[data-media=true]) { opacity: .5; }.chat-restore-prompt { margin-top: 10px; font-size: 11px; color: var(--accent-ink) !important; }
 @media (prefers-reduced-motion: reduce) { .chat-outgoing { transition: none; } }
 .chat-message-meta { display: flex; align-items: center; gap: 10px; min-height: 32px; color: var(--text); font-size: 12px; margin-bottom: 14px; }
 .chat-message-meta strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }

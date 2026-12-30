@@ -21,6 +21,16 @@
 .chat-audio .chat-audio-forward { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 28px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .chat-audio .chat-audio-forward:hover { color: var(--text); }
 .chat-audio .chat-error a { color: var(--accent-ink); }
+.chat-sending-audio { padding-top: 18px }
+.chat-sending-audio .chat-audio-speed { text-align: center }
+.chat-sending-audio :is(.chat-audio-speed,.chat-audio-volume-button,.chat-audio-forward) { opacity: .42 }
+.chat-send-indicator { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent-ink) }
+.chat-send-indicator > * { grid-area: 1/1 }
+.chat-send-indicator::after { content: ''; grid-area: 1/1; width: 30px; height: 30px; border: 1.5px solid color-mix(in srgb, currentColor 20%, transparent); border-top-color: currentColor; border-right-color: currentColor; border-radius: 50% }
+@media (prefers-reduced-motion: no-preference) {
+  .chat-outgoing:not([data-state=failed],[data-state=unknown],[data-state=submitted]) .chat-send-indicator::after { animation: chat-audio-sending 1.4s linear infinite }
+}
+@keyframes chat-audio-sending { to { transform: rotate(360deg) } }
 .chat-capture { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px; border: 0; border-radius: 24px; background: var(--row); }
 .chat-capture > button { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .chat-capture > button:hover:not(:disabled) { color: var(--text); background: var(--hover); }

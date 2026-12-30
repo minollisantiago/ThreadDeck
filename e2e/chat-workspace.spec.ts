@@ -357,6 +357,11 @@ for (const keyboard of [false, true]) for (const paused of [false, true]) test(`
   release()
   await expect.poll(() => submissions.length).toBe(1)
   expect(submissions[0]).toMatchObject({ text: 'Audio caption', delivery: paused ? 'queue' : 'send', files: [{ audioPrompt: true }] })
+  const pending = page.locator('.chat-outgoing .chat-sending-audio')
+  await expect(pending.locator('.chat-audio-time')).toHaveText(/^\d+:\d\d$/)
+  await expect(pending.locator('.chat-audio-controls')).toHaveCSS('height', '44px')
+  await expect(pending.locator('audio,button,input')).toHaveCount(0)
+  await expect(page.locator('.chat-outgoing .chat-attachment-row')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Write a prompt' })).toHaveValue('')
 })
 test('plays a gallery MP4 on demand and keeps a download fallback for broken video', async ({ page }) => {

@@ -13,7 +13,8 @@ import { TooltipHint } from '../components/ui/tooltip'
 import { inlineAudioType } from '../../shared/audio'
 import { AudioRecorder } from './audio-recorder'
 import { useScreenPrompt } from './screen-prompt'
-import { AttachmentPills, rememberImage } from './attachment-pills'
+import { AttachmentPills } from './attachment-pills'
+import { rememberMedia } from './local-media'
 import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
 import { UploadStorage } from './upload-storage'
@@ -101,7 +102,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
         const uploaded = await chatRequest(`files?name=${encodeURIComponent(file.name)}${draftOwner ? `&owner=${encodeURIComponent(draftOwner)}` : ''}`, chatFileSchema, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
         const audioPrompt = audioEnabled && Boolean(inlineAudioType(file.name, file.type)) && !latest.current.draft.files.some(file => file.audioPrompt)
         const staged = { ...uploaded, size: file.size, ...(audioPrompt && { audioPrompt: true }), available: true }
-        rememberImage(staged, file)
+        rememberMedia(staged, file)
         latest.current.change({ files: [...latest.current.draft.files, staged] })
       }
     } catch (error) { setUploadError(error instanceof Error ? error.message : 'Upload failed'); if (recorded) throw error } finally { uploadLock.current = false; setUploading(false) }

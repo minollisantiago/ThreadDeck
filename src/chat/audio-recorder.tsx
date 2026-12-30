@@ -5,6 +5,7 @@ import { audioTime } from '../../shared/audio'
 import { TooltipHint } from '../components/ui/tooltip'
 import { AudioMessage } from './audio-message'
 import { AuroraRibbon } from './aurora-ribbon'
+import { rememberRecording } from './local-media'
 import { useRecordingShortcut } from './recording-shortcut'
 import './audio.css'
 
@@ -90,6 +91,7 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
       const mimeType = recordingTypes.find(type => MediaRecorder.isTypeSupported(type))
       const next = new MediaRecorder(input, { ...(mimeType && { mimeType }), audioBitsPerSecond: 32_000 })
       recorder.current = next
+      const levels: number[] = []
       const chunks: Blob[] = []; let size = 0, tooLarge = false
       next.ondataavailable = event => {
         size += event.data.size
@@ -99,13 +101,15 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
       next.onerror = () => { if (token === generation.current) { cancel(); setError('Recording failed. Check your microphone and try again.') } }
       next.onstop = () => {
         if (token !== generation.current) return
-        setSeconds(Math.floor(elapsed() / 1000))
+        const duration = elapsed() / 1000
+        setSeconds(Math.floor(duration))
         release(); recorder.current = null
         if (tooLarge || !size) { setState('idle'); setError(tooLarge ? 'Recording exceeds 10 MiB. Record a shorter prompt.' : 'The recording was empty. Try again.'); callbacks.current.onBusy(false); return }
         void (async () => {
           try {
             const type = next.mimeType || chunks[0]?.type || ''
             const file = new File(chunks, `voice-${Date.now()}.${recordingExtension(type)}`, { type })
+            rememberRecording(file, { duration, peaks: levels })
             clearPreview(); saved.current = file; url.current = URL.createObjectURL(file); setPreview(url.current)
             await attach(file, token)
           } catch (cause) { if (token === generation.current) { setError(cause instanceof Error ? cause.message : 'Recording upload failed'); setState('idle'); clearPreview() } }
@@ -122,7 +126,8 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
         if (meter) {
           meter.analyser.getFloatTimeDomainData(meter.samples)
           const energy = Math.sqrt(meter.samples.reduce((sum, sample) => sum + sample * sample, 0) / meter.samples.length)
-          setPeaks(previous => [...previous.slice(-63), Math.min(1, energy * 4)])
+          levels.push(Math.min(1, energy * 4))
+          setPeaks(levels.slice(-64))
         }
         if (currentSeconds >= maxSeconds && next.state === 'recording') next.stop()
       }, 100)
