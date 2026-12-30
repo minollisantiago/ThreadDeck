@@ -14,13 +14,25 @@
 .voice-controls { padding:18px 18px 0 20px }
 .voice-avatar { width:42px;height:42px;flex:none;border-radius:50%;outline:1.5px solid var(--signal);outline-offset:3px;margin-right:7px }
 .voice-avatar .profile-avatar { width:100%;height:100%;font-size:17px }
+.voice-beacon { position:relative;display:grid;place-items:center;outline:none;background:#281434;box-shadow:0 0 0 3px #ffffff09 }
+.voice-beacon i { position:absolute;inset:0;border:2px solid #ffc879;border-radius:50%;animation:voice-ripple 2.4s linear infinite }
+.voice-beacon i:nth-child(2) { border-color:#ff745e;animation-delay:-.8s }
+.voice-beacon i:nth-child(3) { border-color:#ff9ecb;animation-delay:-1.6s }
+.voice-beacon::after { content:'';width:8px;height:8px;border-radius:50%;background:#fff8d2;box-shadow:0 0 8px #ff745e;animation:voice-pulse 1.6s ease-in-out infinite alternate }
+@keyframes voice-ripple { from { transform:scale(.18);opacity:1 } to { transform:scale(1.12);opacity:0 } }
+@keyframes voice-pulse { from { transform:scale(.8);opacity:.75 } to { transform:scale(1.08);opacity:1 } }
+@media (prefers-reduced-motion:reduce) {
+  .voice-beacon i:first-child { transform:scale(.18) }
+  .voice-beacon i:nth-child(2) { transform:scale(.49);opacity:.67 }
+  .voice-beacon i:nth-child(3) { transform:scale(.81);opacity:.33 }
+}
 .voice-speaker { display:grid;gap:3px;margin-right:auto }
 .voice-speaker strong { font:650 17px/1.3 system-ui,sans-serif;letter-spacing:-.3px }
 .voice-speaker span { display:flex;align-items:center;gap:7px;color:var(--signal);font-size:11px }
 .voice-speaker span::before { content:'';width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:0 0 9px currentColor }
 .voice-error button { padding:7px 9px;margin-left:auto;border-radius:8px;color:inherit;background:var(--row);cursor:pointer }
 .voice-error svg,.voice-hub svg { width:17px;height:17px }
-.voice-hub time { margin-right:5px;color:#e1e0ee;font-size:20px;font-variant-numeric:tabular-nums }
+.voice-hub time { margin-right:5px;color:#e1e0ee;font-size:17px;font-variant-numeric:tabular-nums }
 .voice-controls button { display:grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid #ffffff18;color:#ededf3;border-radius:50%;background:#ffffff12;cursor:pointer }
 .voice-controls .voice-end { color:#ff8c99;background:#ff586522;border-color:#ff717c4f }
 .voice-end svg { transform:rotate(135deg) }
@@ -31,5 +43,5 @@ body[data-voice-call] .chat-record-button { visibility:hidden }
   .voice-hub { margin-inline:7px }
   .voice-controls { gap:6px;padding:14px 10px 0 14px }
   .voice-avatar { width:34px;height:34px }
-  .voice-hub time { font-size:17px;margin-right:0 }
+  .voice-hub time { font-size:15px;margin-right:0 }
 }

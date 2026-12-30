@@ -76,7 +76,8 @@ export function VoiceHub({ reveal, thread, open, toggleRef, calling, setCalling 
   const speaker = hush ? 'Hush' : 'You'
   return <section className="voice-hub" aria-label="Voice Hub" data-speaker={speaker}>
     <div className="voice-controls">
-      <div className="voice-avatar">{hush ? <ChatHush expression="ready" /> : <UserPromptAvatar />}</div>
+      {!view.ready ? <div className="voice-avatar voice-beacon" aria-hidden="true"><i /><i /><i /></div>
+        : <div className="voice-avatar">{hush ? <ChatHush expression="ready" /> : <UserPromptAvatar />}</div>}
       <div className="voice-speaker" role="status"><strong>{speaker}</strong><span>{status}</span></div>
       <time>{audioTime(elapsed).padStart(5, '0')}</time>
       <button disabled={!view.ready} aria-label={view.muted ? 'Unmute' : 'Mute'} onClick={() => call.current?.media?.mute(!view.muted)}>{view.muted ? <MicOff /> : <Mic />}</button>
