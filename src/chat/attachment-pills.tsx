@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CircleAlert, FileText, Mic, Undo2, X } from 'lucide-react'
+import { CircleAlert, FileText, Mic, RotateCcw, Trash2, X } from 'lucide-react'
 import { inlineAudioType } from '../../shared/audio'
 import { TooltipHint } from '../components/ui/tooltip'
 import { attachmentSize } from './attachment-row'
@@ -42,9 +42,10 @@ function FileLabel({ file, detailed, open, outgoing }: { file: Item; detailed: b
 // panes reserve the trailing controls before allocating whole pill slots.
 function capacity(width: number, count: number, editable: boolean) {
   if (count < 2) return count
-  const space = width - (editable ? 96 : 0)
+  const action = 48 + 8 // overflow and trash have the same width and gap
+  const space = width - (editable ? action : 0)
   if (count <= 4 && count * 164 <= space + 8) return count
-  return Math.max(1, Math.min(4, Math.floor((space + 8 - 56) / 164)))
+  return Math.max(1, Math.min(4, Math.floor((space + 8 - action) / 164)))
 }
 
 function useStrip(attached: boolean) {
@@ -106,8 +107,8 @@ export function AttachmentPills({ files, change, disabled, audioEnabled }: {
   }, [files, undo])
   if (!attached) {
     if (!undo || files !== undo.empty) return null
-    return <div className="chat-pill-bar"><span role="status">Removed {undo.removed.length} attachments</span>
-      <button disabled={disabled} onClick={() => { change(undo.removed); setUndo(undefined) }}><Undo2 size={14} />Undo</button>
+    return <div className="chat-pill-bar">
+      <button className="chat-pill-undo" disabled={disabled} onClick={() => { change(undo.removed); setUndo(undefined) }}><RotateCcw size={15} aria-hidden />Undo</button>
     </div>
   }
   const visible = capacity(width, files.length, true)
@@ -131,10 +132,12 @@ export function AttachmentPills({ files, change, disabled, audioEnabled }: {
     <div className="chat-pill-strip" ref={row}>
       {files.slice(0, visible).map(file => item(file, false))}
       {visible < files.length && <button className="chat-pill-more" aria-haspopup="dialog" aria-label={`Manage attachments, ${files.length - visible} more`} onClick={() => manager.current?.showModal()}>+{files.length - visible}</button>}
-      {files.length > 1 && <button className="chat-pill-clear" disabled={disabled} onClick={() => {
-        const empty: Files = []
-        setUndo({ removed: files, empty }); change(empty)
-      }}><X size={13} />Remove all</button>}
+      {files.length > 1 && <TooltipHint label={`Remove all ${files.length} attachments`}>
+        <button className="chat-pill-clear" aria-label="Remove all attachments" disabled={disabled} onClick={() => {
+          const empty: Files = []
+          setUndo({ removed: files, empty }); change(empty)
+        }}><Trash2 size={16} aria-hidden /></button>
+      </TooltipHint>}
     </div>
     <dialog ref={manager} className="chat-file-manager" aria-label="Manage attachments" onClick={event => { if (event.target === manager.current) manager.current.close() }}>
       <div>

@@ -77,7 +77,7 @@ for (const width of [320, 390, 430, 768, 1024, 1440, 1920]) for (const theme of 
   }
   await page.getByRole('button', { name: 'Remove draft-report.pdf', exact: true }).click()
   await expect(staged).toHaveCount(1)
-  await expect(page.getByText('Remove all', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Remove all attachments' })).toHaveCount(0)
 })
 
 test('ten files share one row and undo restores order without disturbing the prompt', async ({ page }) => {
@@ -99,14 +99,17 @@ test('ten files share one row and undo restores order without disturbing the pro
   await manager.getByRole('button', { name: 'Remove 9.png' }).click()
   await page.keyboard.press('Escape')
   await expect(strip.getByText('+5')).toBeVisible()
-  await strip.getByText('Remove all').click()
+  const clear = strip.getByRole('button', { name: 'Remove all attachments' })
+  await clear.click()
   await expect(strip).toHaveCount(0)
+  await expect(page.locator('.chat-pill-bar')).toHaveText('Undo')
   await page.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(strip.getByText('+5')).toBeVisible()
   await expect(draft).toHaveValue('Compare these images')
   await page.getByRole('button', { name: 'Expand composer' }).click()
   await page.setViewportSize({ width: 390, height: 760 })
   await expect(strip.getByText('+8')).toBeVisible()
+  await expect(clear.locator('svg')).toBeVisible()
   expect(await strip.evaluate(node => node.scrollWidth <= node.clientWidth && node.clientHeight <= 40)).toBe(true)
 })
 
