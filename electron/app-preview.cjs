@@ -39,11 +39,11 @@ function appPreview({ BrowserWindow, WebContentsView, ipcMain, owner, dashboardP
   const nextScene = hushRotation()
   const history = previewHistory({ file: historyFile, validateURL: value => previewURL(value, dashboardPort) })
   let generation = 0
-  const font = path.join(__dirname, 'JetBrainsMono-Regular.woff2')
+  const font = path.join(__dirname, 'Inter-Variable.woff2')
   let toolbarHeight = 110
   let window, view, state = { url: '', status: 'Enter the port of an already running app. Its dev server supplies hot reload.', phone: false, connected: false, loading: false,
     history: history.list(), historyWarning: null,
-    fontURL: pathToFileURL(existsSync(font) ? font : path.join(__dirname, '../public/fonts/JetBrainsMono-Regular.woff2')).href }
+    fontURL: pathToFileURL(existsSync(font) ? font : path.join(__dirname, '../public/fonts/Inter-Variable.woff2')).href }
   const toolbarURL = pathToFileURL(path.join(__dirname, 'app-preview.html')).href
   const trusted = event => window && !window.isDestroyed() && event.sender === window.webContents
     && event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === toolbarURL

@@ -98,7 +98,7 @@ function render(state) {
   }
   if (!fontLoaded && state.fontURL) {
     fontLoaded = true
-    void new FontFace('JetBrains Mono', `url("${state.fontURL}")`).load().then(font => document.fonts.add(font)).catch(() => {})
+    void new FontFace('Inter', `url("${state.fontURL}")`, { weight: '100 900' }).load().then(font => document.fonts.add(font)).catch(() => {})
   }
 }
 api.onState(render)

@@ -3,6 +3,7 @@
 @import "./dark-card-contrast.css";
 @import "../electron/app-chrome.css";
 
+@font-face { font-family: Inter; src: url('/fonts/Inter-Variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url('/fonts/JetBrainsMono-Regular.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
 
 @theme inline {
@@ -26,7 +27,8 @@
   --accent: #f77c9d; --working: #8fd9af; --warning: #f2be7e; --danger: #ff8e98;
   --accent-ink: var(--accent);
   --skeleton-base: var(--row); --skeleton-highlight: color-mix(in srgb, var(--subtle) 20%, var(--surface));
-  --font: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+  --font: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 }
 :root[data-appearance=light] {
   color-scheme: light;
@@ -83,7 +85,8 @@
 :root[data-appearance=light]:is([data-light-theme=porcelain], [data-light-theme=paper], [data-light-theme=slate]) .project-heading { background: color-mix(in srgb, var(--row) 45%, var(--surface)); }
 :root[data-appearance=light]:is([data-light-theme=porcelain], [data-light-theme=paper], [data-light-theme=slate]) .search-field input { border-color: var(--rule); }
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--row) transparent; }
-body { margin: 0; background: var(--ground); color: var(--text); font: 15px/1.55 var(--font); min-width: 320px; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 500 15px/1.55 var(--font); min-width: 320px; }
+code, pre, kbd, samp { font-family: var(--font-mono); }
 .desktop-titlebar + .app-shell { padding-top: 26px; }
 button, input { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }

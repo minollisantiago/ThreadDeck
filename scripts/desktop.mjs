@@ -34,7 +34,7 @@ export async function windowsRuntime() {
   await cp(path.join(root, 'electron/hush'), path.join(directory, 'hush'), { recursive: true })
   for (const file of ['app-chrome.css', 'app-preview.cjs', 'preview-history.cjs', 'app-preview-preload.cjs', 'app-preview.html', 'app-preview.css', 'app-preview-ui.js']) await copyFile(path.join(root, 'electron', file), path.join(directory, file))
   await copyFile(path.join(root, 'electron/review-summary.cjs'), path.join(directory, 'review-summary.cjs'))
-  await copyFile(path.join(root, 'public/fonts/JetBrainsMono-Regular.woff2'), path.join(directory, 'JetBrainsMono-Regular.woff2'))
+  for (const file of ['Inter-Variable.woff2', 'Inter-OFL.txt']) await copyFile(path.join(root, 'public/fonts', file), path.join(directory, file))
   return { executable: await brandedWindowsExecutable(directory), args: [`${windowsDir}\\main.cjs`] }
 }
 
