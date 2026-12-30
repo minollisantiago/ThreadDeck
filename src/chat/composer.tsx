@@ -22,7 +22,7 @@ import { HushError, HushStatus } from './hush-status'
 
 const recordingAttachmentWarning = 'Stop or cancel your recording before attaching another file.'
 
-export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, transcribing = false, promptError, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
+export function PromptComposer({ draft, draftOwner, change, expanded, toggle, enabled, busy, pending, catalog, submit, stop, model, selectModel, selectionMenu, audioEnabled = false, transcribing = false, promptError, operationNotice, onBusyChange, catalogLoading, catalogError, retryCatalog }: {
   draftOwner?: string
   draft: Draft; change: (patch: Partial<Draft>) => void; expanded: boolean; toggle: () => void
   enabled: boolean; busy: boolean; pending: boolean; catalog: ChatCatalog; submit: (delivery: 'send' | 'queue') => void; stop: () => void
@@ -32,6 +32,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   audioEnabled?: boolean
   transcribing?: boolean
   promptError?: string
+  operationNotice?: ReactNode
   onBusyChange?: (busy: boolean) => void
   catalogLoading?: boolean; catalogError?: string; retryCatalog?: () => void
 }) {
@@ -44,6 +45,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   }, [recording])
   const [submitRecording, setSubmitRecording] = useState(false)
   const [recordControls, setRecordControls] = useState<HTMLSpanElement | null>(null)
+  const [warningHost, setWarningHost] = useState<HTMLDivElement | null>(null)
   const screen = useScreenPrompt(draftOwner, !enabled || recording || uploading || pending || draft.files.some(f => !!f.audioPrompt), 10 - draft.files.length)
   useEffect(() => { onBusyChange?.(recording || uploading || screen.busy) }, [recording, uploading, screen.busy, onBusyChange])
   const input = useRef<HTMLTextAreaElement>(null), mount = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null), fileInput = useRef<HTMLInputElement>(null)
@@ -110,7 +112,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
         rememberMedia(staged, file)
         latest.current.change({ files: [...latest.current.draft.files, staged] })
       }
-    } catch (error) { setUploadError(error instanceof Error ? error.message : 'Upload failed'); if (recorded) throw error } finally { uploadLock.current = false; setUploading(false) }
+    } catch (error) { if (recorded) throw error; setUploadError(error instanceof Error ? error.message : 'Upload failed') } finally { uploadLock.current = false; setUploading(false) }
   }
   return <section className={`chat-composer ${expanded ? 'expanded' : ''} ${dragging ? 'dragging-files' : ''}`} aria-label={expanded ? 'Expanded prompt editor' : 'Prompt composer'} onKeyDownCapture={event => {
     const editing = event.target instanceof HTMLElement && event.target.closest('textarea,.cm-content')
@@ -135,7 +137,11 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     {expanded && <div className="chat-editor-heading"><button onClick={toggle}>Back to chat <kbd>Ctrl P · P</kbd></button></div>}
     {selectionMenu || picker.popup}
     {screen.card}
-    {uploadError && <p className="chat-attachment-warning" role="alert">{uploadError}</p>}
+    <div className="chat-composer-warnings" ref={setWarningHost}>
+      {operationNotice}
+      {uploadError && <div role="alert">{uploadError}</div>}
+      {draft.text.length > 50_000 && <div role="status">Over the 50,000 character prompt limit</div>}
+    </div>
     <div className="chat-composer-voice-shell">
       {screen.error ? <HushError message={screen.error} dismiss={screen.dismiss} />
         : promptError ? <HushError message={promptError} />
@@ -144,7 +150,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       {dragging && <div className="chat-drop-hint" aria-hidden="true"><Paperclip size={22} /><strong>Drop files to attach</strong><span>Up to 10 files · 10 MiB each</span></div>}
       {expanded ? <div ref={mount} className="chat-editor-mount" /> : <textarea ref={input} aria-label="Write a prompt" aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.activeDescendant} value={draft.text} placeholder="Ask anything, / for commands and skills, or attach files…" onChange={event => change({ text: event.target.value, anchor: event.target.selectionStart, head: event.target.selectionEnd })} onSelect={event => { const el = event.currentTarget, anchor = el.selectionDirection === 'backward' ? el.selectionEnd : el.selectionStart, head = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd; if (anchor !== latest.current.draft.anchor || head !== latest.current.draft.head) change({ anchor, head }) }} />}
       <AttachmentPills key={draftOwner} files={draft.files} change={files => change({ files })} disabled={uploading || recording || pending} audioEnabled={audioEnabled} />
-      {audioEnabled && <AudioRecorder controls={recordControls} enabled={enabled && !pending && !uploading && !screen.busy && !screen.ready} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
+      {audioEnabled && <AudioRecorder controls={recordControls} warningHost={warningHost} enabled={enabled && !pending && !uploading && !screen.busy && !screen.ready} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
       {draft.files.some(file => file.audioPrompt) && <p className="chat-audio-notice">Kimaki transcribes and runs your audio when you send. Recording and transcript are published to Discord.</p>}
       <div className="chat-composer-tools"><button aria-label="Attach files" disabled={!enabled || uploading || draft.files.length >= 10} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></button><input hidden ref={fileInput} type="file" multiple onChange={async event => {
         const files = [...(event.target.files || [])]; event.target.value = ''; await uploadFiles(files)
@@ -155,7 +161,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       <TooltipHint label={<>{expanded ? 'Restore compact composer' : 'Expand composer'} <kbd>Ctrl P · P</kbd></>}><button aria-label={expanded ? 'Restore compact composer' : 'Expand composer'} onClick={toggle}><Expand size={16} /></button></TooltipHint>
       {busy && <button onClick={stop}><Square size={12} />Stop</button>}{screen.button}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
     </div></div>
-    {(!expanded || busy || draft.text.length > 50_000) && <div className="chat-composer-foot">{!expanded && <span><kbd>Ctrl P · P</kbd> expand editor</span>}{busy && <button disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button>}{draft.text.length > 50_000 && <span className="chat-composer-feedback" role="status">Over the 50,000 character prompt limit</span>}</div>}
-    <UploadStorage />
+    {(!expanded || busy) && <div className="chat-composer-foot">{!expanded && <span><kbd>Ctrl P · P</kbd> expand editor</span>}{busy && <button disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button>}</div>}
+    <UploadStorage warningHost={warningHost} />
   </section>
 }

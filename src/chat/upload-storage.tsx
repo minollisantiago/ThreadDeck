@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { uploadStorageSchema } from '../../shared/storage'
 import { chatRequest, jsonRequest } from './api'
 import type { z } from 'zod'
 import './upload-storage.css'
 
 const size = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MiB`
-export function UploadStorage() {
+export function UploadStorage({ warningHost }: { warningHost?: HTMLElement | null }) {
   const [open, setOpen] = useState(false), [status, setStatus] = useState<z.infer<typeof uploadStorageSchema>>()
   const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   async function load(clean = false) {
@@ -21,7 +22,7 @@ export function UploadStorage() {
       {status && <p>{size(status.used)} / {size(status.budget)} · {status.count} files<br />{size(status.reclaimable)} unreferenced · {size(status.protected)} protected</p>}
       <p>Unused uploads expire after 10 days. Cleanup keeps a one-hour safety grace period. Drafts, submitted attachments, and legacy files are protected.</p>
       <button type="button" disabled={busy} onClick={() => void load(true)}>Clean unused files</button>
-      {error && <p role="alert">{error}</p>}
+      {error && (warningHost ? createPortal(<div role="alert">{error}</div>, warningHost) : <p role="alert">{error}</p>)}
     </div>}
   </details>
 }

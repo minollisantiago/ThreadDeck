@@ -17,7 +17,7 @@ export function recordingExtension(type: string) {
   if (type.startsWith('audio/mp4')) return 'm4a'
   throw new Error('This browser did not produce a supported audio format')
 }
-export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, submitLabel = 'Send recording', controls }: { enabled: boolean; attached: boolean; onRecord: (file: File) => Promise<void>; onBusy: (busy: boolean) => void; onSubmit?: () => void; submitLabel?: string; controls?: HTMLElement | null }) {
+export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, submitLabel = 'Send recording', controls, warningHost }: { enabled: boolean; attached: boolean; onRecord: (file: File) => Promise<void>; onBusy: (busy: boolean) => void; onSubmit?: () => void; submitLabel?: string; controls?: HTMLElement | null; warningHost?: HTMLElement | null }) {
   const [state, setState] = useState<'idle' | 'starting' | 'recording' | 'paused' | 'saving' | 'ready' | 'failed'>('idle'), [seconds, setSeconds] = useState(0), [error, setError] = useState(''), [preview, setPreview] = useState('')
   const [peaks, setPeaks] = useState<number[]>([])
   const clock = useRef({ elapsed: 0, started: 0, paused: false }), submitOnStop = useRef(false)
@@ -155,6 +155,6 @@ export function AudioRecorder({ enabled, attached, onRecord, onBusy, onSubmit, s
       </>}
     </div>}
     {preview && <div className="chat-recording-preview"><AudioMessage key={preview} src={preview} name="Recording preview" blob={saved.current || undefined} duration={seconds} preview /><div className="chat-recording-preview-status"><span role="status">{state === 'saving' ? 'Attaching recording…' : state === 'failed' ? 'Recording not attached' : 'Ready to send'}</span>{state === 'failed' && <><button type="button" disabled={!enabled} onClick={() => { if (saved.current) void attach(saved.current, generation.current) }}>Retry attachment</button><button type="button" onClick={cancel}>Discard recording</button></>}</div></div>}
-    {error && <p className="chat-error" role="alert">{error}</p>}
+    {error && (warningHost ? createPortal(<div role="alert">{error}</div>, warningHost) : <div role="alert">{error}</div>)}
   </div>{controls && createPortal(trigger, controls)}</>
 }
