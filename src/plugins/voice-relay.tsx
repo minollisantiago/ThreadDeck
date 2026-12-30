@@ -29,8 +29,8 @@ export function Relay({ view }: { view: MediaUpdate }) {
         ctx.save()
         if (agent) { ctx.translate(width, 0); ctx.scale(-1, 1) }
         const gradient = ctx.createLinearGradient(0, 0, width, 0)
-        const colors = agent ? ['#66edce','#80edff','#8a9bff'] : ['#89aaff','#c2a0ff','#fc9ee8']
-        colors.forEach((color, i) => gradient.addColorStop(i / 2, color))
+        const colors = agent ? ['#e04d9d','#ff805e','#ffd787','#ff73b6','#c669ff'] : ['#7971ff','#9283ff','#bff7ff','#43dcff','#668cff']
+        colors.forEach((color, i) => gradient.addColorStop(i / (colors.length - 1), color))
         ctx.strokeStyle = gradient; ctx.shadowColor = colors[1]
         for (let j = 0; j < 15; j++) {
           const s = j / 14, edge = j === 0 || j === 14

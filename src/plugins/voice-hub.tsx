@@ -1,5 +1,7 @@
 import { createContext, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
-import { Mic, MicOff, PhoneOff, X } from 'lucide-react'
+import { Mic, MicOff, Phone, X } from 'lucide-react'
+import { ChatHush } from '../chat/hush-avatar'
+import { UserPromptAvatar } from '../components/profile-avatar'
 import { connectMedia, type MediaUpdate } from '../../shared/voice/media.js'
 import worklet from '../../scripts/voice-proof/audio.js?url&no-inline'
 import { Relay } from './voice-relay'
@@ -67,11 +69,20 @@ export function VoiceHub({ reveal, thread, open, toggleRef, calling, setCalling 
   }, [view.ready])
   if (!plugin?.enabled) return null
   if (!calling) return view.error ? <div className="voice-error"><span role="alert">{view.error}</span><button aria-label="Dismiss" onClick={() => stop()}><X /></button></div> : null
-  const status = !view.ready ? 'Connecting…' : (view.output || 0) > .04 && (view.output || 0) >= (view.level || 0) ? 'Agent' : view.muted ? 'Muted' : (view.level || 0) > .04 ? 'You' : 'Listening'
-  return <section className="voice-hub" aria-label="Voice Hub"><div>
-    {view.action ? <button className="voice-target" title={view.action} disabled={!view.thread} onClick={() => view.thread && open(view.thread)}>{view.action}</button> : <strong>Voice Hub</strong>}<span data-speaker={status} role="status">{status}</span>
-    <time>{audioTime(elapsed)}</time>
-    <button disabled={!view.ready} aria-label={view.muted ? 'Unmute' : 'Mute'} onClick={() => call.current?.media?.mute(!view.muted)}>{view.muted ? <MicOff /> : <Mic />}</button>
-    <button className="voice-end" aria-label="End call" onClick={() => stop()}><PhoneOff /></button>
-  </div><Relay view={view} /></section>
+  const mic = view.muted ? 0 : view.level ?? 0
+  const output = view.output ?? 0
+  const hush = !view.ready || (output > .04 ? output >= mic : !view.muted && mic <= .04)
+  const status = !view.ready ? 'Connecting…' : Math.max(mic, output) > .04 ? 'Speaking' : view.muted ? 'Muted' : 'Listening'
+  const speaker = hush ? 'Hush' : 'You'
+  return <section className="voice-hub" aria-label="Voice Hub" data-speaker={speaker}>
+    <div className="voice-controls">
+      <div className="voice-avatar">{hush ? <ChatHush expression="ready" /> : <UserPromptAvatar />}</div>
+      <div className="voice-speaker" role="status"><strong>{speaker}</strong><span>{status}</span></div>
+      <time>{audioTime(elapsed).padStart(5, '0')}</time>
+      <button disabled={!view.ready} aria-label={view.muted ? 'Unmute' : 'Mute'} onClick={() => call.current?.media?.mute(!view.muted)}>{view.muted ? <MicOff /> : <Mic />}</button>
+      <button className="voice-end" aria-label="End call" onClick={() => stop()}><Phone /></button>
+    </div>
+    <Relay view={view} />
+    {view.action && <button className="voice-target" title={view.action} disabled={!view.thread} onClick={() => view.thread && open(view.thread)}>{view.action}</button>}
+  </section>
 }
