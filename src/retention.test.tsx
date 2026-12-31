@@ -40,7 +40,7 @@ it('submits only the reviewed token after explicit confirmation, never a service
   const now = Date.now()
   render(<Dashboard now={now} snapshot={{ health:'connected', lastSuccessAt:now, checkedAt:now, attentionAvailable:true, inventoryLimited:false, retentionAvailable:true, cleanupAvailable:true, message:null,
     projects:[{ id:'p', name:'Project', directory:'/p', sessions:[{id:'old', threadId:'thread', title:'Old', projectId:'p', status:'idle', guildId:null, agentCount:0, updatedAt:1}] }] }}/>)
-  fireEvent.click(screen.getByLabelText('Manage conversations and automatic cleanup'))
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Thread options' }), { key: 'Enter' }); fireEvent.click(screen.getByRole('menuitem', { name: 'Manage threads' }))
   fireEvent.click(await screen.findByLabelText('Select Old'))
   fireEvent.click(screen.getByText('Review deletion…'))
   const confirm = await screen.findByText('Delete permanently') as HTMLButtonElement

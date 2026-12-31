@@ -1,17 +1,18 @@
 import { test, expect } from '@playwright/test'
 import type { Snapshot } from '../shared/model'
 
-for (const width of [320, 430, 1440]) test(`sidebar summary actions and full-width search at ${width}px`, async ({ page }) => {
+for (const width of [320, 430, 1440]) test(`sidebar header actions and full-width search at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1080 })
   await page.route('**/api/snapshot', route => route.fulfill({ json: activitySnapshot(1) }))
   await page.route('**/api/events', route => route.abort())
   await page.goto('/')
   const sidebar = page.locator('.chat-manager')
-  const overview = sidebar.locator('.overview')
+  await expect(sidebar.locator('.overview, .section-caption, .project-channel-icon, .project-total')).toHaveCount(0)
+  const overview = sidebar.locator('.page-header')
   await expect(overview).toHaveCSS('border-bottom-width', '0px')
-  await expect(overview.locator('.sidebar-actions > button')).toHaveCount(3)
+  await expect(overview.locator('.sidebar-actions > button')).toHaveCount(4)
   const bounds = await overview.evaluate(node => {
-    const counts = node.querySelector('.overview-counts')!.getBoundingClientRect()
+    const counts = node.querySelector('h1')!.getBoundingClientRect()
     const actions = node.querySelector('.sidebar-actions')!.getBoundingClientRect()
     return { countsRight: counts.right, actionsLeft: actions.left, countsCenter: counts.y + counts.height / 2, actionsCenter: actions.y + actions.height / 2, right: node.getBoundingClientRect().right, actionsRight: actions.right }
   })
@@ -22,7 +23,7 @@ for (const width of [320, 430, 1440]) test(`sidebar summary actions and full-wid
   const toolbar = await sidebar.locator('.toolbar').boundingBox()
   expect(search!.width).toBeCloseTo(toolbar!.width, 0)
   expect(search!.x).toBeCloseTo(toolbar!.x, 0)
-  await expect(sidebar.locator('footer')).toHaveCSS('border-top-width', '0px')
+  await expect(sidebar.locator('.toolbar')).toHaveCSS('border-bottom-width', '0px')
   const card = await sidebar.locator('.project-panel').first().boundingBox()
   expect(card!.x).toBeCloseTo(search!.x, 0)
   expect(card!.x + card!.width).toBeCloseTo(search!.x + search!.width, 0)
@@ -48,11 +49,10 @@ for (const theme of ['dark', 'light']) for (const design of ['classic', 'islands
   const idle = page.locator('.session-row[data-session-id="idle"] .status-idle')
   await expect(badge).toBeVisible()
   await expect(counter).toBeVisible()
-  await expect(idle).toBeVisible()
+  await expect(idle).toHaveCount(0)
   const colors = async (selector: typeof badge) => selector.evaluate(node => ({ background: getComputedStyle(node).backgroundColor, color: getComputedStyle(node).color }))
   const unreadColors = await colors(badge)
   expect(unreadColors).toEqual(await colors(counter))
-  expect(unreadColors).not.toEqual(await colors(idle))
   await expect(badge).toHaveCSS('font-weight', '600')
 })
 
@@ -77,7 +77,7 @@ for (const width of [320, 430, 768, 1440]) for (const theme of ['dark', 'light']
   }, { theme, design, snapshot: activitySnapshot(1) })
   await page.goto('/')
   await page.getByRole('button', { name: 'All sessions', exact: true }).click()
-  const cards = page.locator(design === 'classic' ? '.project-panel' : '.visual-project')
+  const cards = page.locator('.project-panel')
   const card = cards.filter({ has: page.locator('.project-name', { hasText: /^ThreadDeck$/ }) })
   const slot = card.locator('.project-activity-slot')
   await expect(slot).toHaveAttribute('data-state', 'working')
@@ -86,9 +86,9 @@ for (const width of [320, 430, 768, 1440]) for (const theme of ['dark', 'light']
   await expect(slot.locator('i').first()).toHaveCSS('animation-name', 'project-activity-matrix')
   await page.evaluate(() => document.fonts.ready)
   const geometry = () => cards.evaluateAll(nodes => nodes.map(node => {
-    const header = node.querySelector('.project-heading,.island-header')!, h = header.getBoundingClientRect(), s = node.querySelector('.project-activity-slot')!.getBoundingClientRect(), title = node.querySelector('.project-name')!.getBoundingClientRect()
+    const header = node.querySelector('.project-heading,.island-header')!, h = header.getBoundingClientRect(), title = node.querySelector('.project-name')!.getBoundingClientRect()
     if (title.width <= 8) throw new Error('Project title has no readable space')
-    return { headerHeight: h.height, slotWidth: s.width, slotHeight: s.height }
+    return { headerHeight: h.height, nameX: title.x }
   }))
   const initial = await geometry()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

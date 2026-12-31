@@ -6,9 +6,12 @@ import type { Snapshot } from '../shared/model'
 import { SelectedSession } from './chat/navigation'
 
 afterEach(() => { cleanup(); localStorage.clear() })
+function option(name: string) {
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Thread options' }), { key: 'Enter' })
+  return screen.getByRole('menuitem', { name })
+}
 function groupThreads(value: 'project' | 'state') {
-  fireEvent.keyDown(screen.getByRole('button', { name: 'Group threads' }), { key: 'Enter' })
-  fireEvent.click(screen.getByRole('menuitemradio', { name: value === 'state' ? 'By state' : 'By project' }))
+  fireEvent.click(option(`Group by ${value}`))
 }
 const now = 100_000
 const snapshot: Snapshot = {
@@ -38,7 +41,7 @@ it('caps only All, keeps full unread counts/read scope, and never renders a pagi
   expect(screen.queryByRole('button', { name: /Show .*more/ })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: /Alpha 120 sessions/ }))
   expect(container.querySelectorAll('[data-session-id]')).toHaveLength(0)
-  fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
+  fireEvent.click(option('Mark all as read'))
   expect(screen.queryByText(/\d+ unread/)).toBeNull()
 }, 15_000)
 it('keeps existing search and applies the same per-project membership before state grouping', () => {
@@ -130,14 +133,12 @@ it('omits the active-project ordering caption while keeping filtered result coun
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'switchboard' } })
   expect(screen.queryByText('1 matching sessions')).toBeNull()
 })
-it('distinguishes positive, zero and unavailable summary pill counts', () => {
-  const { container, rerender } = render(<Dashboard snapshot={snapshot} now={now} />)
-  expect(container.querySelector('.overview-pill-working')?.getAttribute('data-count-state')).toBe('positive')
-  expect(container.querySelector('.overview-pill-attention')?.getAttribute('data-count-state')).toBe('zero')
-  expect(container.querySelector('.overview-pill-projects')?.getAttribute('data-count-state')).toBe('positive')
-  rerender(<Dashboard snapshot={snapshot} transportError now={now} />)
-  expect(container.querySelectorAll('.overview-pill[data-count-state=unknown]')).toHaveLength(3)
-  expect(container.querySelectorAll('.overview-pill[data-count-state=zero]')).toHaveLength(0)
+it('keeps the header compact and shows working status on the project and thread', () => {
+  const { container } = render(<Dashboard snapshot={snapshot} now={now} />)
+  expect(container.querySelector('.overview-pill, .section-caption, .project-total, .project-channel-icon')).toBeNull()
+  expect(container.querySelector('.page-header .sidebar-actions')).toBe(screen.getByRole('button', { name: 'Thread options' }).parentElement)
+  expect(container.querySelector('.project-activity-count')?.textContent).toBe('1')
+  expect(container.querySelector('.session-row .status-working')?.textContent).toBe('Working')
 })
 it('focuses search when slash is pressed outside an editable field', () => {
   render(<Dashboard snapshot={snapshot} now={now} />)
@@ -177,7 +178,9 @@ it('places the GitHub link inside interface settings rather than on the branding
 it('keeps titles non-external and provides an explicit Discord link', () => {
   render(<Dashboard snapshot={snapshot} now={now} />)
   expect(screen.getByText('Build a switchboard').closest('a')).toBeNull()
-  expect(screen.getByRole('link', { name: 'Open Build a switchboard in Discord' }).getAttribute('href')).toMatch(/^https:\/\/discord.com/)
+  expect(screen.queryByRole('link', { name: /Discord/ })).toBeNull()
+  fireEvent.contextMenu(screen.getByText('Build a switchboard'))
+  expect(screen.getByRole('menuitem', { name: 'Open in Discord' }).getAttribute('href')).toMatch(/^https:\/\/discord.com/)
 })
 it('preserves manual collapse and search while snapshots refresh', () => {
   const { rerender } = render(<Dashboard snapshot={snapshot} now={now} />)
@@ -201,13 +204,13 @@ it('collapses mixed project accordions, expands them together and persists acros
   const beta = () => screen.getByRole('button', { name: /Beta/ })
   expect(alpha().getAttribute('aria-expanded')).toBe('true')
   expect(beta().getAttribute('aria-expanded')).toBe('false')
-  const collapse = screen.getByRole('button', { name: 'Collapse all projects' })
-  expect(collapse.nextElementSibling?.getAttribute('aria-label')).toBe('Mark all as read')
+  const collapse = option('Collapse all')
+  expect(collapse.nextElementSibling?.textContent).toBe('Mark all as read')
   expect(collapse.getAttribute('aria-controls')).toBe('thread-projects')
   fireEvent.click(collapse)
   expect(alpha().getAttribute('aria-expanded')).toBe('false')
   expect(beta().getAttribute('aria-expanded')).toBe('false')
-  fireEvent.click(screen.getByRole('button', { name: 'Expand all projects' }))
+  fireEvent.click(option('Expand all'))
   expect(alpha().getAttribute('aria-expanded')).toBe('true')
   expect(beta().getAttribute('aria-expanded')).toBe('true')
   view.rerender(<Dashboard snapshot={{ ...snapshot, checkedAt: now + 1 }} now={now} />)
@@ -223,17 +226,18 @@ it('only toggles visible projects and hides the bulk action in state grouping', 
   fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
   fireEvent.click(screen.getByRole('button', { name: /Beta/ }))
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alpha' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Collapse all projects' }))
+  fireEvent.click(option('Collapse all'))
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
   expect(screen.getByRole('button', { name: /Alpha/ }).getAttribute('aria-expanded')).toBe('false')
   expect(screen.getByRole('button', { name: /Beta/ }).getAttribute('aria-expanded')).toBe('true')
   groupThreads('state')
-  expect(screen.queryByRole('button', { name: /(?:Expand|Collapse) all projects/ })).toBeNull()
+  option('Group by project')
+  expect(screen.queryByRole('menuitem', { name: /(?:Expand|Collapse) all/ })).toBeNull()
 })
 it('disables the bulk project toggle when no projects match', () => {
   render(<Dashboard snapshot={snapshot} now={now} />)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no matching project' } })
-  expect(screen.getByRole('button', { name: 'Collapse all projects' }).hasAttribute('disabled')).toBe(true)
+  expect(option('Collapse all').hasAttribute('data-disabled')).toBe(true)
 })
 it('keeps working sessions at the top of their project as live statuses change', () => {
   const working = snapshot.projects[0].sessions[0]
@@ -362,7 +366,8 @@ it('marks a response read when opening its thread and flags the next completed r
   const response = { ...snapshot.projects[1].sessions[0], responseAt: now - 10 }
   const unread: Snapshot = { ...snapshot, projects: [{ ...snapshot.projects[1], sessions: [response] }] }
   const { rerender, container } = render(<Dashboard snapshot={unread} now={now} />)
-  const link = screen.getByRole('link', { name: 'Open Old conversation in Discord' })
+  fireEvent.contextMenu(screen.getByText('Old conversation'))
+  const link = screen.getByRole('menuitem', { name: 'Open in Discord' })
   link.addEventListener('click', event => event.preventDefault())
   fireEvent.click(link)
   expect(container.querySelector('.session-unread')).toBeNull()
@@ -382,19 +387,19 @@ it('marks all unread responses read across projects and filters without acknowle
   const { container, unmount } = render(<Dashboard snapshot={unread} now={now} />)
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'switchboard' } })
   expect(screen.queryByRole('button', { name: /Beta/ })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
+  fireEvent.click(option('Mark all as read'))
   expect(container.querySelector('.session-unread')).toBeNull()
-  expect(screen.getByRole('button', { name: 'Mark all as read' }).hasAttribute('disabled')).toBe(true)
+  expect(option('Mark all as read').hasAttribute('data-disabled')).toBe(true)
   unmount()
   const view = render(<Dashboard snapshot={unread} now={now} />)
   expect(screen.getByText('No active sessions')).toBeTruthy()
   view.rerender(<Dashboard snapshot={{ ...unread, projects: [{ ...unread.projects[1], sessions: [{ ...unread.projects[1].sessions[0], responseAt: now }] }] }} now={now} />)
   expect(screen.getByRole('button', { name: 'Mark Old conversation as read' })).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Mark all as read' }).hasAttribute('disabled')).toBe(false)
+  expect(option('Mark all as read').hasAttribute('data-disabled')).toBe(false)
 })
 it('disables mark all as read when no responses are unread', () => {
   render(<Dashboard snapshot={snapshot} now={now} />)
-  expect(screen.getByRole('button', { name: 'Mark all as read' }).hasAttribute('disabled')).toBe(true)
+  expect(option('Mark all as read').hasAttribute('data-disabled')).toBe(true)
 })
 it.each(['list', 'state'] as const)('marks only the right-clicked thread read in the %s view', view => {
   const unread: Snapshot = { ...snapshot, projects: snapshot.projects.map(project => ({ ...project, sessions: project.sessions.map(session => ({ ...session, status: 'idle', agentCount: 0, responseAt: now })) })) }
@@ -471,8 +476,7 @@ it('persists grouping independently of appearance and supports state rows and pr
   expect(container.querySelector('.state-panel .session-row')).not.toBeNull()
   unmount()
   render(<Dashboard snapshot={snapshot} now={now} />)
-  fireEvent.focus(screen.getByRole('button', { name: 'Group threads' }))
-  expect((await screen.findByRole('tooltip', { name: 'Group threads by state' })).textContent).toBe('Group threads by state')
+  expect(screen.getByText('Build a switchboard').closest('.state-panel')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Alpha' } })
   expect(screen.getByText('Build a switchboard')).toBeTruthy()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Beta' } })

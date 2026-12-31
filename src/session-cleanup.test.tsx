@@ -8,11 +8,11 @@ import { dayMs } from './lib/session-cleanup'
 const now = 100 * dayMs
 const session = (id: string, patch: Partial<Session> = {}): Session => ({ id, projectId: 'p', threadId: `thread-${id}`, guildId: null, title: `Conversation ${id}`, status: 'idle', agentCount: 0, updatedAt: dayMs, activityAt: dayMs, cleanupCheckedAt: now, cleanupProtected: false, ...patch })
 const snapshot = (rows = [session('old'), session('recent', { activityAt: now })]): Snapshot => ({ health: 'connected', checkedAt: now, lastSuccessAt: now, attentionAvailable: true, inventoryLimited: false, message: null, projects: [{ id: 'p', name: 'Project', directory: '/p', sessions: rows }] })
-const manage = () => { fireEvent.click(screen.getByRole('button', { name: 'Manage conversations and automatic cleanup' })); return screen.getByRole('main', { name: 'Manage conversations' }) }
+const manage = () => { fireEvent.keyDown(screen.getByRole('button', { name: 'Thread options' }), { key: 'Enter' }); fireEvent.click(screen.getByRole('menuitem', { name: 'Manage threads' })); return screen.getByRole('main', { name: 'Manage conversations' }) }
 const showAll = () => {
   fireEvent.click(screen.getByRole('button', { name: 'All sessions' }))
-  const expand = screen.queryByRole('button', { name: 'Expand all projects' })
-  if (expand && !expand.hasAttribute('disabled')) fireEvent.click(expand)
+  const project = screen.queryByRole('button', { name: /^Project /, expanded: false })
+  if (project) fireEvent.click(project)
 }
 beforeEach(() => {
   vi.spyOn(Date, 'now').mockReturnValue(now)

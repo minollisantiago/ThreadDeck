@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AppWindow, Bookmark, BookmarkMinus, CheckCheck, Mail, Pencil, Pin, PinOff } from 'lucide-react'
+import { AppWindow, Bookmark, BookmarkMinus, CheckCheck, ExternalLink, Mail, Pencil, Pin, PinOff } from 'lucide-react'
 
-export function SessionContextMenu({ sessionId, x, y, unread, markRead, markUnread, close, pinned = false, togglePin, rename, later = false, toggleLater }: {
-  sessionId: string; x: number; y: number; unread: boolean; markRead: () => void; markUnread?: () => void; close: (restoreFocus?: boolean) => void; pinned?: boolean; togglePin?: () => void; rename?: () => void
+export function SessionContextMenu({ sessionId, discordUrl, x, y, unread, markRead, markUnread, close, pinned = false, togglePin, rename, later = false, toggleLater }: {
+  sessionId: string; discordUrl?: string; x: number; y: number; unread: boolean; markRead: () => void; markUnread?: () => void; close: (restoreFocus?: boolean) => void; pinned?: boolean; togglePin?: () => void; rename?: () => void
   later?: boolean; toggleLater?: () => void
 }) {
   const openWindow = window.threaddeckDesktop?.openThreadWindow
@@ -22,6 +22,7 @@ export function SessionContextMenu({ sessionId, x, y, unread, markRead, markUnre
     {markUnread && <button role="menuitem" aria-disabled={unread} onClick={() => { close(true); if (!unread) markUnread() }}><Mail aria-hidden="true" />Mark as unread</button>}
     {toggleLater && <button role="menuitem" onClick={() => { close(true); toggleLater() }}>{later ? <BookmarkMinus aria-hidden="true" /> : <Bookmark aria-hidden="true" />}{later ? 'Remove from Later' : 'Save for later'}</button>}
     {togglePin && <button role="menuitem" onClick={() => { close(true); togglePin() }}>{pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />}{pinned ? 'Unpin from Active' : 'Pin to Active'}</button>}
+    {discordUrl && <a role="menuitem" href={discordUrl} target="_blank" rel="noopener noreferrer" onClick={() => { markRead(); close(true) }} onAuxClick={event => { if (event.button === 1) { markRead(); close(true) } }}><ExternalLink aria-hidden="true" />Open in Discord</a>}
     {openWindow && <button role="menuitem" aria-disabled={opening} aria-busy={opening} onClick={() => void detach()}><AppWindow aria-hidden="true" />New window</button>}
     {error && <p role="alert">{error}</p>}
     {rename && <button role="menuitem" onClick={() => { close(); rename() }}><Pencil aria-hidden="true" />Rename…</button>}
@@ -46,7 +47,7 @@ export function SidebarContextMenu({ x, y, close, label, children }: {
       if (event.key === 'Tab') close()
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
         event.preventDefault()
-        const items = [...panel.querySelectorAll<HTMLButtonElement>('button')], index = items.indexOf(document.activeElement as HTMLButtonElement)
+        const items = [...panel.querySelectorAll<HTMLElement>('[role="menuitem"]')], index = items.indexOf(document.activeElement as HTMLElement)
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
         items[next]?.focus()
       }

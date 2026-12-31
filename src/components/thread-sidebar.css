@@ -1,0 +1,48 @@
+.thread-options-menu [role=menuitem] {
+  display: flex; align-items: center; gap: 11px; padding: 9px 10px; border-radius: 6px;
+  font: 480 13px/20px var(--font); cursor: pointer; outline: none;
+}
+.thread-options-menu [role=menuitem]:last-child { margin-top: 4px; }
+.thread-options-menu svg { width: 16px; height: 16px; color: var(--muted); }
+.thread-options-menu [data-highlighted] { background: var(--hover); }
+.thread-options-menu [data-disabled] { color: var(--subtle); cursor: default; }
+
+.chat-manager .app-shell:has(.thread-browser) { padding-inline: 20px; }
+.app-shell .thread-browser .toolbar { margin: 16px 0 9px; padding: 0; gap: 8px; border-bottom: 0; }
+.thread-browser .toolbar .search-field input {
+  height: 42px; border: none; background: var(--row); font: 450 14px var(--font); border-radius: 9px;
+}
+.thread-browser .search-field input:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.thread-browser .search-field input::placeholder { color: var(--muted); }
+.thread-browser .session-filters { margin: 0; gap: clamp(10px,4cqw,23px); }
+.thread-browser .toolbar .filter-group button { font: 520 14px var(--font); padding: 0; height: 43px; border: 0; }
+.thread-browser .filter-group .filter-indicator { display: none; }
+.thread-browser .filter-selected { box-shadow: inset 0 -2px var(--accent); }
+.thread-browser .project-list { gap: 4px; }
+
+/* Put the branch under the chevron and align each title with its project name. */
+.thread-browser .project-panel:not(.state-panel) {
+  --project-pad-x: 2px; --project-pad-y: 12px; --project-heading-gap: 14px;
+  --project-rail-x: calc(var(--project-pad-x) + 7px); --project-branch-width: 13px;
+  border-radius: 8px;
+}
+.thread-browser .project-panel .project-heading {
+  grid-template-columns: 14px minmax(0,1fr) auto; align-items: center; gap: 0 var(--project-heading-gap);
+  padding: var(--project-pad-y) var(--project-pad-x); border-radius: 8px;
+}
+.thread-browser .project-heading .project-name { grid-column: 2; align-self: center; font: 635 15px/24px var(--font); }
+.thread-browser .project-heading .project-pills { grid-column: 3; align-self: center; font-size: 11px; }
+.thread-browser .project-activity-slot[data-state=idle] { display: none; }
+.thread-browser .project-panel .project-sessions { padding-bottom: 9px; }
+.thread-browser .project-sessions .session-row { padding: 5px 0 5px 8px; gap: 6px; }
+.app-shell .thread-browser .session-row:not(.session-tile) > .session-copy { margin: 0; padding: 0; }
+.thread-browser .session-row .session-title { font: 460 14px/22px var(--font); color: var(--muted); }
+.thread-browser .session-row.session-attention .session-title { font-weight: 560; color: var(--text); }
+.thread-browser .session-row:hover { background: color-mix(in srgb, var(--hover) 55%, transparent); }
+.thread-browser .session-pin { width: 26px; height: 28px; opacity: 1; }
+@container threaddeck-manager (max-width:410px) {
+  .chat-manager .app-shell:has(.thread-browser) { padding-inline: 14px; }
+  .thread-browser .session-filters { gap: 12px; }
+  .thread-browser .toolbar .filter-group button { font-size: 13px; }
+  .thread-browser .project-heading .project-pills { gap: 3px; }
+}

@@ -1,27 +1,31 @@
-import { CheckCheck, ChevronsDownUp, ChevronsUpDown, Group } from 'lucide-react'
+import { Archive, CheckCheck, ChevronsDownUp, ChevronsUpDown, EllipsisVertical, Group } from 'lucide-react'
+import { Item } from '@radix-ui/react-dropdown-menu'
 import { useRef } from 'react'
 import { Button } from './ui/button'
-import { TooltipHint } from './ui/tooltip'
 import type { Grouping } from '../lib/view'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './ui/dropdown-menu'
 
-export function ThreadOptions({ grouping, setGrouping, unreadCount, markAllRead, allProjectsCollapsed, toggleProjects, projectControls }: {
+export function ThreadOptions({ grouping, setGrouping, unreadCount, markAllRead, allProjectsCollapsed, toggleProjects, projectControls, manage }: {
   grouping: Grouping; setGrouping: (value: Grouping) => void; unreadCount: number; markAllRead: () => void
-  allProjectsCollapsed: boolean; toggleProjects: () => void; projectControls: string
+  allProjectsCollapsed: boolean; toggleProjects: () => void; projectControls: string; manage: () => void
 }) {
-  const restoringFocus = useRef(false)
-  const toggleLabel = allProjectsCollapsed ? 'Expand all projects' : 'Collapse all projects'
-  return <div className="thread-list-actions">
-    {grouping === 'project' && <TooltipHint label={toggleLabel}><Button variant="ghost" size="icon" aria-label={toggleLabel} aria-expanded={!allProjectsCollapsed && Boolean(projectControls)} aria-controls={projectControls || undefined} disabled={!projectControls} onClick={toggleProjects}>{allProjectsCollapsed ? <ChevronsUpDown aria-hidden="true" /> : <ChevronsDownUp aria-hidden="true" />}</Button></TooltipHint>}
-    <TooltipHint label={`Mark all ${unreadCount} unread responses as read`}><Button variant="ghost" size="icon" aria-label="Mark all as read" disabled={unreadCount === 0} onClick={markAllRead}><CheckCheck aria-hidden="true" /></Button></TooltipHint>
-    <DropdownMenu><TooltipHint label={`Group threads by ${grouping}`} onTriggerFocus={event => { if (restoringFocus.current) event.preventDefault() }}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Group threads"><Group aria-hidden="true" /></Button></DropdownMenuTrigger></TooltipHint>
-      <DropdownMenuContent align="end" aria-label="Group threads" onCloseAutoFocus={() => {
-        // Keep Radix's accessible focus restoration, but don't reopen its tooltip.
-        restoringFocus.current = true
-        queueMicrotask(() => { restoringFocus.current = false })
-      }}><DropdownMenuRadioGroup value={grouping} onValueChange={value => { if (value === 'project' || value === 'state') setGrouping(value) }}>
-        <DropdownMenuRadioItem value="project">By project</DropdownMenuRadioItem><DropdownMenuRadioItem value="state">By state</DropdownMenuRadioItem>
-      </DropdownMenuRadioGroup></DropdownMenuContent>
-    </DropdownMenu>
-  </div>
+  const nextGrouping = grouping === 'project' ? 'state' : 'project'
+  const openingManagement = useRef(false)
+  return <DropdownMenu modal={false}>
+    <DropdownMenuTrigger asChild>
+      <Button variant="outline" size="icon" aria-label="Thread options" title="Thread options"><EllipsisVertical aria-hidden="true" /></Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end" className="thread-options-menu" aria-label="Thread options" onCloseAutoFocus={event => {
+      // Let the management search field take focus instead of the menu trigger.
+      if (openingManagement.current) event.preventDefault()
+      openingManagement.current = false
+    }}>
+      {grouping === 'project' && <Item disabled={!projectControls} aria-controls={projectControls || undefined} onSelect={toggleProjects}>
+        {allProjectsCollapsed ? <ChevronsUpDown /> : <ChevronsDownUp />}{allProjectsCollapsed ? 'Expand all' : 'Collapse all'}
+      </Item>}
+      <Item disabled={!unreadCount} onSelect={markAllRead}><CheckCheck />Mark all as read</Item>
+      <Item onSelect={() => setGrouping(nextGrouping)}><Group />Group by {nextGrouping}</Item>
+      <Item onSelect={() => { openingManagement.current = true; manage() }}><Archive />Manage threads</Item>
+    </DropdownMenuContent>
+  </DropdownMenu>
 }

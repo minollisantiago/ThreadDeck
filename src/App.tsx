@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Archive, ChevronDown, CircleAlert, FolderPlus, Hash, Newspaper, Plus, SearchCode } from 'lucide-react'
+import { ChevronDown, CircleAlert, FolderPlus, Newspaper, Plus, SearchCode } from 'lucide-react'
 import { BrandLogo } from './components/brand-logo'
 import { TooltipHint } from './components/ui/tooltip'
 import { Kbd, KbdGroup } from './components/ui/kbd'
@@ -11,6 +11,7 @@ import { ConnectionIndicator } from './components/connection-indicator'
 import { ProfileControls } from './components/profile-controls'
 import { ProfileProvider } from './components/profile-provider'
 import { ConnectionNotice } from './components/connection-notice'
+import './components/thread-sidebar.css'
 import { ThreadOptions } from './components/thread-options'
 import { FilterTabs } from './components/filter-tabs'
 import { ProjectUnreadPill } from './components/project-unread-pill'
@@ -65,11 +66,9 @@ function ProjectPanel({ project, rows, collapsed, toggle, verified, now, unread,
         <span className="sr-only">{project.name} {project.sessions.length} {project.sessions.length === 1 ? 'session' : 'sessions'}{verified && attention > 0 ? ` ${attention} ${attention === 1 ? 'needs' : 'need'} attention` : ''}{unreadCount > 0 ? ` ${unreadCount} unread` : ''}{verified && working > 0 ? ` ${working} working` : ''}{!verified ? ' Status unavailable' : !active ? ' No working threads' : ''}</span>
       </button></TooltipHint>
       <ChevronDown className={`chevron ${collapsed ? 'is-closed' : ''}`} aria-hidden="true" />
-      <Hash className="project-channel-icon" aria-hidden="true" />
       <TooltipHint label={project.name}><span className="project-name" id={`heading-${project.id}`} aria-hidden="true">{project.name}</span></TooltipHint>
       <span className="project-pills">
         <ProjectActivity count={working} verified={verified} projectName={project.name} />
-        <span className="project-total" aria-hidden="true">{project.sessions.length} {project.sessions.length === 1 ? 'session' : 'sessions'}</span>
         {verified && attention > 0 && <span className="project-attention" aria-hidden="true"><CircleAlert aria-hidden="true" />{attention}<span className="project-attention-label">{attention === 1 ? 'needs' : 'need'} attention</span></span>}
         <ProjectUnreadPill count={unreadCount} projectName={project.name} describedBy={`heading-${project.id}`} className="project-unread" markRead={() => markProjectRead(project.id)} />
         <ProjectCreateButton project={project} />
@@ -156,10 +155,6 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
       return changed ? next : previous
     })
   }, [snapshot])
-  const sessions = useMemo(() => projects.flatMap(p => p.sessions), [projects])
-  const working = useMemo(() => verified ? workingCount(sessions) : 0, [verified, sessions])
-  const attention = useMemo(() => verified ? sessions.filter(s => isAttention(s.status) || unread.has(s.id)).length : 0, [verified, sessions, unread])
-  const activeProjects = useMemo(() => verified ? visibleProjects(projects, '', 'active', 0, verified, unread, pins.pinned, selectedSession, later.later).length : 0, [verified, projects, unread, pins.pinned, selectedSession, later.later])
   // Only Recent depends on the clock; other tabs should not re-sort on each tick.
   const recentNow = filter === 'recent' ? now : 0
   const shown = useMemo(() => projectOrder(visibleProjects(listedProjects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later), verified, unread), [listedProjects, query, filter, recentNow, verified, unread, pins.pinned, selectedSession, later.later])
@@ -189,35 +184,24 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   return <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{rail}{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
     <header className="page-header">
       <div className="identity">{!workspace && <div className="brand-icon"><BrandLogo aria-hidden="true" /></div>}<h1>{workspace ? sections?.section === 'schedules' ? 'Schedules' : sections?.section === 'proposals' ? 'Proposals' : 'Threads' : 'ThreadDeck'}</h1></div>
+      {sections?.section !== 'proposals' && sections?.section !== 'schedules' && <div className="sidebar-actions">
+        {searchAction}
+        {workspace?.create && <TooltipHint label={<>Start a new thread / OpenCode session <KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>N</Kbd></KbdGroup> / <KbdGroup><Kbd>⌘</Kbd><Kbd>N</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-create-thread" aria-label="New thread / OpenCode session" aria-keyshortcuts="Control+N Meta+N" onClick={() => workspace.create?.()}><Plus aria-hidden="true" /></Button></TooltipHint>}
+        {workspace?.discover && <TooltipHint label={<>New channel / discover projects <KbdGroup><Kbd>Ctrl / ⌘</Kbd>+<Kbd>J</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-discover-project" aria-label="New channel / discover projects" aria-keyshortcuts="Control+J Meta+J" onClick={workspace?.discover}><FolderPlus aria-hidden="true" /></Button></TooltipHint>}
+        <ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} allProjectsCollapsed={allProjectsCollapsed} toggleProjects={toggleProjects} projectControls={shown.length ? 'thread-projects' : ''} manage={() => setManagementOpen(!managementOpen)} />
+      </div>}
     </header>
 
     {sections && !workspace && <WorkspaceTabs />}
-    {sections?.section === 'proposals' ? <ProposalSidebar projects={projects} /> : sections?.section === 'schedules' ? <ScheduleSidebar projects={projects} /> : <><div className="overview">
-      <div className="overview-counts">{[
-        { kind: 'working', count: working, label: 'working', shortLabel: 'working' },
-        { kind: 'attention', count: attention, label: 'need attention', shortLabel: 'attention' },
-        { kind: 'projects', count: activeProjects, label: 'active projects', shortLabel: 'active' },
-      ].map(({ kind, count, label, shortLabel }) => <span key={kind} className={`overview-pill overview-pill-${kind}`} data-count-state={!verified ? 'unknown' : count > 0 ? 'positive' : 'zero'}><strong>{verified ? count : '—'}</strong><span className="overview-label-full">{label}</span><span className="overview-label-short">{shortLabel}</span></span>)}</div>
-      <div className="sidebar-actions">
-        <TooltipHint label="Manage conversations and automatic cleanup"><Button variant="outline" size="icon" aria-label="Manage conversations and automatic cleanup" aria-pressed={managementOpen} onClick={() => setManagementOpen(!managementOpen)}><Archive aria-hidden="true" /></Button></TooltipHint>
-        {workspace && <>{searchAction}
-        {workspace.create && <TooltipHint label={<>Start a new thread / OpenCode session <KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>N</Kbd></KbdGroup> / <KbdGroup><Kbd>⌘</Kbd><Kbd>N</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-create-thread" aria-label="New thread / OpenCode session" aria-keyshortcuts="Control+N Meta+N" onClick={() => workspace.create?.()}><Plus aria-hidden="true" /></Button></TooltipHint>}
-        {workspace.discover && <TooltipHint label={<>New channel / discover projects <KbdGroup><Kbd>Ctrl / ⌘</Kbd>+<Kbd>J</Kbd></KbdGroup></>}><Button variant="outline" size="icon" className="chat-discover-project" aria-label="New channel / discover projects" aria-keyshortcuts="Control+J Meta+J" onClick={workspace.discover}><FolderPlus aria-hidden="true" /></Button></TooltipHint>}
-        </>}
-      </div>
-    </div>
-
-    <main>
+    {sections?.section === 'proposals' ? <ProposalSidebar projects={projects} /> : sections?.section === 'schedules' ? <ScheduleSidebar projects={projects} /> : <main className="thread-browser">
       <div className="toolbar">
         <SidebarSearch inputRef={search} query={query} setQuery={setQuery} placeholder="Search projects or sessions…" label="Search projects or sessions" hint="Filter projects or sessions" />
-        {!workspace && searchAction}
         <div className="filter-toolbar">
         <FilterTabs filter={filter} setFilter={setFilter} />
         </div>
       </div>
 
       <ConnectionNotice visible={!verified && !loading} hasSnapshot={Boolean(snapshot?.lastSuccessAt)} />
-      <div className="section-caption"><span>{grouping === 'project' ? 'PROJECTS' : 'STATES'} <span className="caption-count">{(grouping === 'project' ? shown.length : groups.length).toString().padStart(2, '0')}</span></span><ThreadOptions grouping={grouping} setGrouping={setGrouping} unreadCount={unread.size} markAllRead={markAllRead} allProjectsCollapsed={allProjectsCollapsed} toggleProjects={toggleProjects} projectControls={shown.length ? 'thread-projects' : ''} /></div>
       <div className="project-list" id="thread-projects" ref={results}>
         {grouping === 'state' && <StatePanels groups={groups} verified={verified} now={now} unread={unread} markRead={markRead} markUnread={markUnread} graphical={false} />}
         {grouping === 'project' && shown.map(project => {
@@ -226,7 +210,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
         })}
         {shown.length === 0 && <div className="empty-state"><BrandLogo /><h2>{loading ? 'Finding your conversations…' : narrowed ? 'No matching sessions' : filter === 'active' && projects.length > 0 ? 'No active sessions' : 'No projects to show yet'}</h2><p>{loading ? 'Connecting to Kimaki and OpenCode on this machine.' : narrowed ? 'Try another search or switch back to all sessions.' : filter === 'active' && projects.length > 0 ? 'Idle sessions are hidden. Choose All sessions to see them.' : 'Your registered Kimaki projects will appear here.'}</p>{(narrowed || filter === 'active' && projects.length > 0) && <Button className="empty-state-action" onClick={() => { setQuery(''); setFilter('all') }}>{narrowed ? 'Clear filters' : 'Show all sessions'}</Button>}</div>}
       </div>
-    </main></>}
+    </main>}
     {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
   </div>{managementHost ? createPortal(management, managementHost) : !sections && management}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
 }

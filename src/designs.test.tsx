@@ -21,13 +21,15 @@ it.each(['islands', 'future-design', 'cockpit', 'board'])('always renders the cu
   expect(container.querySelector('.app-shell')?.getAttribute('data-design')).toBe('classic')
   expect(container.querySelector('.projects-islands')).toBeNull()
   expect(screen.queryByRole('button', { name: /Switch to (islands|list) view/ })).toBeNull()
-  expect(screen.getByRole('button', { name: 'Group threads' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Thread options' })).toBeTruthy()
 })
 
 it('preserves filtering, unread actions, links and unknown states in the fixed view', () => {
   const { container, rerender } = render(<Dashboard snapshot={snapshot} now={now} />)
   expect(container.querySelectorAll('.session-row')).toHaveLength(3)
-  expect(screen.getByRole('link', { name: 'Open Review the design in Discord' }).getAttribute('href')).toMatch(/^https:/)
+  fireEvent.contextMenu(screen.getByText('Review the design'))
+  expect(screen.getByRole('menuitem', { name: 'Open in Discord' }).getAttribute('href')).toMatch(/^https:/)
+  fireEvent.keyDown(document, { key: 'Escape' })
   fireEvent.click(screen.getByRole('button', { name: 'Mark Read the response as read' }))
   expect(screen.queryByText('Read the response')).toBeNull()
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Review' } })
