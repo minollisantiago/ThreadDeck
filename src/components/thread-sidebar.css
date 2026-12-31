@@ -19,6 +19,7 @@
 .thread-browser .filter-group .filter-indicator { display: none; }
 .thread-browser .filter-selected { box-shadow: inset 0 -2px var(--accent); }
 .thread-browser .project-list { gap: 4px; }
+.thread-browser #thread-projects > .project-panel { border: 0; }
 
 /* Put the branch under the chevron and align each title with its project name. */
 .thread-browser .project-panel:not(.state-panel) {
