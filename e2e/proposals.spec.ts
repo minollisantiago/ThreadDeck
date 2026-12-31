@@ -6,15 +6,16 @@ import type { Schedule } from '../shared/schedules'
 
 const projectId = '100000000000000010', secondProject = '100000000000000020', threadId = '100000000000000001'
 const existingDraftKey = `threaddeck:chat-draft:v1:new:${projectId}`
-test('proposal refresh actions expose thread-style tooltips on hover and keyboard focus', async ({ page }) => {
+test('the sidebar proposal refresh button shows its tooltip on hover and keyboard focus', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1100 })
   await fixture(page)
-  await page.locator('.chat-manager').getByRole('button', { name: 'Refresh proposals', exact: true }).hover()
+  const refresh = page.locator('.chat-manager').getByRole('button', { name: 'Refresh proposals', exact: true })
+  await refresh.hover()
   await expect(page.getByRole('tooltip')).toHaveText('Refresh proposals')
   await page.keyboard.press('Escape')
   await page.mouse.move(0, 0)
   await expect(page.getByRole('tooltip')).toHaveCount(0)
-  await page.locator('.proposal-pane').getByRole('button', { name: 'Refresh proposals', exact: true }).focus()
+  await refresh.focus()
   await expect(page.getByRole('tooltip')).toHaveText('Refresh proposals')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('tooltip')).toHaveCount(0)
@@ -145,7 +146,7 @@ test('failed refresh retains the last snapshot but disables launches until a suc
   const { mutations } = await fixture(page)
   await expect(page.getByRole('button', { name: 'Start session', exact: true })).toBeEnabled()
   await page.route('**/api/proposals', route => route.fulfill({ status: 503, json: { error: 'Storage temporarily unavailable' } }))
-  await page.locator('.proposal-pane').getByRole('button', { name: 'Refresh proposals' }).click()
+  await page.locator('.chat-manager').getByRole('button', { name: 'Refresh proposals' }).click()
   await expect(page.getByRole('button', { name: 'Start session', exact: true })).toBeDisabled()
   await expect(page.getByRole('heading', { name: 'Keep drafts through reconnects', exact: true })).toBeVisible()
   await expect(page.locator('.chat-manager .proposals-error[role=alert]')).toContainText('last successful snapshot')
