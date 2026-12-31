@@ -175,6 +175,32 @@ pub(crate) fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, header
         .hover_motion(sidebar_motion(), sidebar_motion())
         .child(icon(s, name, 16.0, if header { t.text } else { t.muted })).on_press(callback)
 }
+pub(crate) fn document_status(label: &str, ink: rune::Color) -> El {
+    row().role("status").label(label).gap(8.0).center_y()
+        .child(el().size(6.0, 6.0).radius(3.0).fill(ink).a11y_hidden())
+        .child(text(label).font(TextStyle::new(12.0, 500.0)).color(ink))
+}
+
+pub(crate) fn document_header(s: &State, project: Option<&str>, symbol: &str, label: &str, status: Option<El>) -> El {
+    let t = s.preferences.theme();
+    let small = crate::responsive::small(s);
+    let mut bar = row().w_full().h(57.0).px(if small { 12.0 } else { 24.0 }).gap(if small { 6.0 } else { 9.0 })
+        .center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.rule);
+    if let Some(project) = project {
+        if !small {
+            bar = bar.child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center()
+                .child(text("#").font(TextStyle::new(14.0, 500.0)).color(t.ink)).a11y_hidden());
+        }
+        bar = bar.child(text(project).help(project).font(TextStyle::new(13.0, 500.0)).color(t.subtle).min_w(0.0).max_w(if small { 90.0 } else { 300.0 }).truncate())
+            .child(icon(s, "ChevronRight", 13.0, t.subtle));
+    }
+    bar = bar.child(icon(s, symbol, 15.0, t.ink))
+        .child(text(label).help(label).font(TextStyle::new(13.0, 600.0)).color(t.text).min_w(0.0).truncate())
+        .child(el().grow(1.0));
+    if let Some(status) = status { bar = bar.child(status); }
+    bar
+}
+
 fn toggle_groups(s: &mut State) {
     let selection=crate::thread_limits::Selection::new(s);
     let names: Vec<_> = s.projects.iter().filter(|p| p.sessions.iter().any(|session| selection.visible(s, session))).map(|p| p.name.clone()).collect();

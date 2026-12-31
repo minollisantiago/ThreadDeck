@@ -22,12 +22,10 @@ fn notice(s: &State, key: &str, message: impl Into<String>) -> El {
     let t = s.preferences.theme();
     copy(s, message, 11.0).key(key).role("alert").font(TextStyle::new(11.0, 400.0).lh(20.9)).color(t.warning).padding(15.0).my(16.0).radius(8.0).border(1.0, t.rule)
 }
-fn badge(s: &State, p: &Proposal) -> El {
-    let (ink, fill) = proposals::badge_colors(s, &p.status);
+fn status(s: &State, p: &Proposal) -> El {
+    let ink = proposals::badge_colors(s, &p.status).0;
     let label = proposals::STATUSES.iter().find(|(key, _)| *key == p.status).map_or(p.status.as_str(), |(_, label)| *label);
-    row().key("proposal-document-status").role("status").label(label).gap(4.0).px(7.0).py(4.0).center_y().radius(9.0).fill(fill)
-        .child(el().size(4.0, 4.0).radius(2.0).fill(ink).a11y_hidden())
-        .child(text(label).font(TextStyle::new(9.0, 500.0).lh(12.6)).color(ink))
+    shell::document_status(label, ink).key("proposal-document-status")
 }
 fn evidence(s: &State, index: usize, e: &Evidence) -> El {
     let t = s.preferences.theme();
@@ -61,15 +59,12 @@ fn selected(s: &State, p: &Proposal) -> El {
     let disabled = !proposal_actions::writable(s) || w.actions.locked() || p.pending() || project.is_none();
     let can_open = !w.linking && s.chat_header.connected() && project.is_some();
     let mut body = col().w_full()
-        .child(row().key("proposal-kicker").w_full().gap(9.0).center_y()
-            .child(shell::icon(s, "Lightbulb", 14.0, t.ink)).child(text("PROPOSAL").font(font(9.0).tracking(1.5)).color(t.ink))
-            .child(text(format!("Reviewed {}", date(p.reviewed_at, false))).font(font(9.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap()).child(badge(s, p)))
-        .child(el().h(17.0)).child(copy(s, &p.title, 27.0).key("proposal-title").font(TextStyle::new(27.0, 500.0).lh(40.5).tracking(-0.9)))
+        .child(copy(s, &p.title, 27.0).key("proposal-title").font(TextStyle::new(27.0, 700.0).lh(40.5).tracking(-0.9)).wrap_anywhere())
         .child(el().h(10.0)).child(copy(s, &p.summary, 12.0).key("proposal-summary").font(TextStyle::new(12.0, 400.0).lh(22.8)).color(t.muted)).child(el().h(25.0));
     if project.is_none() { body = body.child(notice(s, "proposal-unregistered", "This project is not in the connected inventory. Session launch is disabled.")); }
     let effort = match p.effort.as_str() { "explore" => "Explore first", "medium" => "Medium", "large" => "Large", _ => "Small" };
     body = body.child(row().key("proposal-facts").w_full().py(22.0).gap(15.0).border_sides([1.0, 0.0, 1.0, 0.0], t.rule)
-        .child(fact(s, "KIND", if p.kind == "observed" { "Observed opportunity" } else { "New idea" }.into(), 1.3))
+        .child(fact(s, "REVIEWED", date(p.reviewed_at, false), 1.3))
         .child(fact(s, "EFFORT", effort.into(), 0.8))
         .child(fact(s, "PROJECT / CHANNEL", format!("# {}", project.map_or(p.project_id.as_str(), |p| p.name.as_str())), 1.0)))
         .child(el().h(28.0));
@@ -176,7 +171,8 @@ fn selected(s: &State, p: &Proposal) -> El {
 pub fn view(s: &State) -> El {
     let t = s.preferences.theme(); let w = &s.proposals;
     let p = w.data.as_ref().and_then(|d| d.proposals.iter().find(|p| Some(&p.id) == w.selected.as_ref()));
-    let project = p.and_then(|p| s.projects.iter().find(|project| project.id == p.project_id)).map_or("Proposals", |p| p.name.as_str());
+    let project = p.map(|p| s.projects.iter().find(|project| project.id == p.project_id).map_or(p.project_id.as_str(), |project| project.name.as_str()));
+    let label = p.map_or("Proposals", |p| if p.kind == "observed" { "Observed opportunity" } else { "New idea" });
     let mut body = col().key("proposal-page").w_full().max_w(780.0);
     if w.resolution.visible() { body = body.child(crate::proposal_resolution::view(s).mb(24.0)); }
     if w.actions.record.is_some() || w.actions.error.is_some() { body = body.child(proposal_actions::status(s).mb(24.0)); }
@@ -192,11 +188,7 @@ pub fn view(s: &State) -> El {
         if crate::responsive::small(s) { (20.0, 24.0) } else { (24.0, 32.0) }
     };
     col().key("proposals-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
-        .child(row().key("proposal-header").w_full().h(90.0).px(24.0).py(18.0).gap(16.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
-            .child(col().grow(1.0).min_w(0.0).gap(6.0)
-                .child(row().w_full().gap(7.0).center_y().child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center().child(text("#").font(font(14.0)).color(t.ink)).a11y_hidden())
-                    .child(text(project).font(font(11.0)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
-                .child(text(p.map_or("Proposals", |p| p.title.as_str())).key("proposal-header-title").font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()))
+        .child(shell::document_header(s, project, "Lightbulb", label, p.map(|p| status(s, p))).key("proposal-header")
             .child(shell::sidebar_tool(s, "proposals-close", "Return to conversation", "X", false, |s, tx| { s.proposals.visible = false; crate::reading::restore(s, tx); }).size(36.0, 36.0)))
         .child(col().key("proposals-document").w_full().grow(1.0).min_h(0.0).px(px).py(py).items_center().scroll(ScrollSpec::default()).child(body))
 }
@@ -217,9 +209,9 @@ mod tests {
     fn document_matches_reference_header_width_type_and_facts() {
         for light in [false, true] {
             let mut rt = rune::Runtime::new(state(light), |s, _| view(s), (896.0, 878.0), rune::Env::new(!light, 1.0)); rt.frame(0.0);
-            assert_eq!(rt.presented("proposal-header").unwrap().0[3], 90.0);
+            assert_eq!(rt.presented("proposal-header").unwrap().0[3], 57.0);
             assert_eq!(rt.presented("proposal-page").unwrap().0[2], 780.0);
-            assert_eq!(rt.presented("proposal-kicker").unwrap().0[1], 123.0);
+            assert_eq!(rt.presented("proposal-title").unwrap().0[1], 90.0);
             assert_eq!(rt.presented("proposal-title").unwrap().0[3], 40.5);
             assert!((rt.presented("proposal-facts").unwrap().0[3] - 88.65).abs() < 0.05);
             let elements = rt.elements();

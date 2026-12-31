@@ -215,7 +215,6 @@ fn selected(s: &State, task: &Schedule) -> El {
     let t = s.preferences.theme(); let w = &s.schedules;
     let project = s.projects.iter().find(|p| p.id == task.project_id).map_or(task.project_id.as_str(), |p| p.name.as_str());
     let disabled = !schedules::writable(s) || w.ops.locked();
-    let status = match task.status.as_str() { "running" => "Dispatching", "failed" => "Failed", _ => "Planned" };
     let mut next = col().grow(1.0).min_w(0.0).gap(9.0)
         .child(text(match task.status.as_str() { "running" => "OCCURRENCE BEING DISPATCHED", "failed" => "NO FUTURE RUN PLANNED", _ => "NEXT PLANNED RUN" }).font(font(9.0).tracking(1.3)).color(t.subtle).w_full().wrap())
         .child(text(stored_when(task)).key("schedule-next-run").font(font(17.0).tracking(-0.5)).color(t.text).w_full().wrap())
@@ -224,10 +223,7 @@ fn selected(s: &State, task: &Schedule) -> El {
         next = next.child(text(format!("Your local time: {}", crate::regional::date_time(date.with_timezone(&chrono::Local).naive_local()))).key("schedule-local-time").font(font(10.0)).color(t.muted).w_full().wrap());
     }
     let mut page = col().w_full()
-        .child(row().key("schedule-kicker").w_full().gap(9.0).center_y().child(shell::icon(s, "Clock3", 14.0, t.ink))
-            .child(text("SCHEDULE").font(font(9.0).tracking(1.5)).color(t.ink)).child(text(format!("#{}", task.id)).font(font(9.0)).color(t.subtle)).child(el().grow(1.0))
-            .child(text(status).key("schedule-status").role("status").font(font(10.0)).color(match task.status.as_str() { "failed" => t.danger, "running" => t.warning, _ => t.working })))
-        .child(el().h(16.0)).child(text(task.title()).key("schedule-title").selectable(true).font(TextStyle::new(26.0, 500.0).lh(40.3).tracking(-1.0)).color(t.text).w_full().wrap())
+        .child(text(task.title()).key("schedule-title").selectable(true).font(TextStyle::new(26.0, 700.0).lh(40.3).tracking(-1.0)).color(t.text).w_full().wrap_anywhere())
         .child(el().h(30.0)).child(row().key("schedule-next-card").help(schedules::next_run(task)).w_full().px(25.0).py(24.0).gap(20.0).center_y().radius(10.0).fill(t.surface).border(1.0, t.rule)
             .child(next).child(shell::icon(s, "Clock3", 30.0, t.accent)))
         .child(el().h(34.0)).child(row().w_full().gap(15.0).center_y().child(heading(s, "Instruction").grow(1.0)).child(text("Full saved prompt").font(font(9.0)).color(t.subtle)))
@@ -266,7 +262,14 @@ fn selected(s: &State, task: &Schedule) -> El {
 pub fn view(s: &State) -> El {
     let t = s.preferences.theme(); let w = &s.schedules;
     let task = w.data.as_ref().and_then(|d| d.schedules.iter().find(|task| Some(task.id) == w.selected));
-    let project = task.and_then(|task| s.projects.iter().find(|p| p.id == task.project_id)).map_or("Schedules", |p| p.name.as_str());
+    let project = task.map(|task| s.projects.iter().find(|p| p.id == task.project_id).map_or(task.project_id.as_str(), |p| p.name.as_str()));
+    let label = task.map_or_else(|| "Schedules".into(), |task| format!("Schedule #{}", task.id));
+    let status = task.map(|task| {
+        let (name, ink) = match task.status.as_str() {
+            "running" => ("Dispatching", t.warning), "failed" => ("Failed", t.danger), _ => ("Planned", t.working),
+        };
+        shell::document_status(name, ink).key("schedule-status")
+    });
     let mut page = col().key("schedule-page").w_full().max_w(800.0);
     if !s.controls.supports("schedules-v1") { page = page.child(error(s, "schedules-unsupported", "Schedules unavailable", "Schedules require a connected bridge with schedules-v1 support. No requests or changes are made on unsupported bridges.").mb(24.0)); }
     if let Some(message) = &w.error {
@@ -289,11 +292,7 @@ pub fn view(s: &State) -> El {
     });
     if w.ops.record.is_some() || w.ops.error.is_some() || w.ops.link_error.is_some() { page = page.child(schedules::operation_notice(s).mt(24.0)); }
     col().key("schedules-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
-        .child(row().key("schedule-header").w_full().h(90.0).px(24.0).py(18.0).gap(12.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
-            .child(col().grow(1.0).min_w(0.0).gap(6.0)
-                .child(row().w_full().gap(7.0).center_y().child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center().child(text("#").font(font(14.0)).color(t.ink)).a11y_hidden())
-                    .child(text(project).font(font(11.0)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
-                .child(text(task.map_or("Project schedules".into(), Schedule::title)).key("schedule-header-title").font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()))
+        .child(shell::document_header(s, project, "Clock3", &label, status).key("schedule-header")
             .child(shell::sidebar_tool(s, "schedules-close", "Return to conversation", "X", false, |s, tx| { s.schedules.visible = false; crate::reading::restore(s, tx); }).size(36.0, 36.0)))
         .child(col().key("schedules-document").w_full().grow(1.0).min_h(0.0).px(48.0).py(32.0).items_center().scroll(ScrollSpec::default()).child(page))
 }
@@ -351,7 +350,7 @@ mod tests {
     #[test]
     fn document_preserves_saved_text_and_never_duplicates_hidden_sidebar() {
         let mut rt = rune::Runtime::new(state(false), |s, _| view(s), (896.0, 878.0), rune::Env::new(true, 1.0)); rt.frame(0.0);
-        assert_eq!(rt.presented("schedule-header").unwrap().0[3], 90.0);
+        assert_eq!(rt.presented("schedule-header").unwrap().0[3], 57.0);
         let elements = rt.elements();
         assert_eq!(elements.iter().find(|e| e.key.as_deref() == Some("schedule-instruction")).unwrap().text.as_deref(), Some("Full instruction\nCafé"));
         assert!(elements.iter().any(|e| e.key.as_deref() == Some("schedule-prerun-command")));

@@ -302,7 +302,7 @@ exit $p.ExitCode`
         v.present(
           Array.from(nodes).some(
             (n) =>
-              v.get(n, 'key') === 'proposal-kicker' && 140 <= v.get(n, 'rect', [0, -1])[1] && v.get(n, 'rect', [0, -1])[1] < 200,
+              v.get(n, 'key') === 'proposal-title' && 107 <= v.get(n, 'rect', [0, -1])[1] && v.get(n, 'rect', [0, -1])[1] < 167,
           ),
         ),
       )
