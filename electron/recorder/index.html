@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; media-src blob:; font-src 'self'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Record screen · ThreadDeck</title>
+  <link rel="stylesheet" href="recorder.css" />
+  <body>
+    <section id="setup">
+      <header>
+        <h1 data-icon="screen">Record screen</h1>
+        <button id="cancelTop" aria-label="Close" data-icon="close"></button>
+      </header>
+      <nav aria-label="Recording source">
+        <button data-type="window" data-icon="window" aria-pressed="true">Window</button>
+        <button data-type="screen" data-icon="screen" aria-pressed="false">Entire screen</button>
+      </nav>
+      <div id="targets" role="radiogroup" aria-label="Recording source"></div>
+      <label class="mic" data-icon="mic"><select id="mic" aria-label="Microphone"></select></label>
+      <div role="alert" id="error"></div>
+      <footer>
+        <button id="cancel">Cancel</button><button id="start" class="primary" disabled>Start in 3s</button>
+      </footer>
+    </section>
+    <section id="wait" hidden>
+      <h1 role="status" id="progress"></h1>
+      <button id="abort">Cancel</button>
+    </section>
+    <section id="strip" hidden>
+      <span class="grip" data-icon="grip" title="Drag to move"></span>
+      <span class="status"><span class="dot" aria-label="Recording"></span><time>00:00</time></span>
+      <div
+        data-icon="mic"
+        id="meter"
+        role="meter"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow="0"
+        aria-label="Microphone level"
+      >
+        <canvas width="60" height="36"></canvas>
+      </div>
+      <span class="divider"></span>
+      <button id="pause" aria-label="Pause" title="Pause" data-icon="pause"></button>
+      <button id="stop" class="primary" data-icon="stop">Stop</button>
+      <span class="divider"></span>
+      <button id="discard" title="Discard recording" aria-label="Discard recording" data-icon="trash"></button>
+    </section>
+    <section id="confirm" hidden>
+      <strong>Discard?</strong><button id="back">Keep</button><button id="erase" class="danger">Discard</button>
+    </section>
+    <section id="review" hidden>
+      <header>
+        <h1 data-icon="screen">Screen recording</h1>
+        <button id="playback" data-icon="play" aria-label="Play recording"></button>
+        <button id="delete" data-icon="trash">Discard</button>
+      </header>
+      <div id="rows"></div>
+      <div id="notice" role="status"></div>
+      <footer>
+        <small id="count"></small><button id="preview">Preview</button
+        ><button id="attach" class="primary">Add to prompt</button>
+      </footer>
+    </section>
+    <dialog id="player" aria-label="Review recording">
+      <video
+        controls
+        playsinline
+        preload="auto"
+        disablepictureinpicture
+        controlslist="nodownload noremoteplayback"
+      ></video>
+      <footer>
+        <button id="return">Back</button><button id="replace" class="primary">Use current frame</button>
+      </footer>
+    </dialog>
+    <dialog id="summary" aria-label="Prompt preview">
+      <pre></pre>
+      <button id="done">Close</button>
+    </dialog>
+    <script type="module" src="renderer.js"></script>
+  </body>
+</html>

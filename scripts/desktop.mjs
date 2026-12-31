@@ -1,5 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdir, copyFile, access, readFile, writeFile, unlink, utimes } from 'node:fs/promises'
+import { mkdir, copyFile, cp, access, readFile, writeFile, unlink, utimes } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +30,9 @@ export async function windowsRuntime() {
   for (const file of ['main.cjs', 'preload.cjs', 'thread-windows.cjs', 'live-transport.cjs', 'policy.cjs', 'discord.cjs', 'audio-permissions.cjs', 'downloads.cjs', 'taskbar.cjs', 'app-icon.cjs', 'shortcut-ownership.cjs', 'notification-identity.cjs', 'tray.cjs', 'agent-status.cjs', 'install-shortcuts.cjs', 'appearance.cjs', 'window-state.cjs', 'startup-theme.js', 'startup.cjs', 'startup.html', 'startup.css', 'startup-ui.js', 'ThreadDeck.ico']) await copyFile(path.join(root, 'electron', file), path.join(directory, file))
   await copyFile(path.join(root, 'electron/startup-loom.js'), path.join(directory, 'startup-loom.js'))
   await copyFile(path.join(root, 'electron/screen-prompt.cjs'), path.join(directory, 'screen-prompt.cjs'))
+  await cp(path.join(root, 'electron/recorder'), path.join(directory, 'recorder'), { recursive: true })
+  await copyFile(path.join(root, 'public/fonts/JetBrainsMono-Regular.woff2'), path.join(directory, 'recorder/font.woff2'))
+  await writeFile(path.join(directory, '../recorder-runtime.txt'), path.basename(directory))
   for (const file of ['app-chrome.css', 'app-preview.cjs', 'preview-history.cjs', 'app-preview-preload.cjs', 'app-preview.html', 'app-preview.css', 'app-preview-ui.js']) await copyFile(path.join(root, 'electron', file), path.join(directory, file))
   await copyFile(path.join(root, 'electron/review-summary.cjs'), path.join(directory, 'review-summary.cjs'))
   await copyFile(path.join(root, 'public/fonts/JetBrainsMono-Regular.woff2'), path.join(directory, 'JetBrainsMono-Regular.woff2'))
