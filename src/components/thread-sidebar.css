@@ -36,6 +36,12 @@
 .thread-browser .project-activity-slot[data-state=idle] { display: none; }
 .thread-browser .project-panel .project-sessions { padding-bottom: 9px; }
 .thread-browser .project-sessions .session-row { padding: 5px 0 5px 8px; gap: 6px; }
+/* Reserve the same title cutoff on quiet rows; let wider pill combinations expand. */
+.thread-browser .session-row[data-session-id]:not(.session-tile) {
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, clamp(74px, 22cqw, 105px)) 26px;
+  column-gap: 10px;
+}
+.thread-browser .session-row[data-session-id] .session-flags { justify-content: flex-end; }
 .app-shell .thread-browser .session-row:not(.session-tile) > .session-copy { margin: 0; padding: 0; }
 .thread-browser .session-row .session-title { font: 460 14px/22px var(--font); color: var(--muted); }
 .thread-browser .session-row.session-attention .session-title { font-weight: 560; color: var(--text); }
