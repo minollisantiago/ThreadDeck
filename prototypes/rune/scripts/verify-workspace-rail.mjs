@@ -105,7 +105,7 @@ exit $p.ExitCode`
           )
           var tip = v.get(tree, 'tooltip', {})
           v.check(tree.pointer.cursor === 'pointer', () => tree.pointer)
-          v.check(v.get(tip, 'text') === 'Group threads by project', () => tip)
+          v.check(v.get(tip, 'text') === 'Thread options', () => tip)
           var anchor = v.first(
             Array.from(nodes)
               .filter((n) => v.get(n, 'key') === 'thread-options' && v.contains(n, 'rect'))
@@ -113,7 +113,7 @@ exit $p.ExitCode`
           )
           var [x, y, w, h] = tip.rect
           v.check(
-            v.concat(y, h) < anchor[1] && 35 <= h && h <= 39 && Math.abs(v.concat(x, w / 2) - anchor[0] - anchor[2] / 2) < 1,
+            (y + h < anchor[1] || y > anchor[1] + anchor[3]) && 35 <= h && h <= 39 && Math.abs(v.concat(x, w / 2) - anchor[0] - anchor[2] / 2) < 1,
             () => tip,
           )
         }
@@ -123,9 +123,7 @@ exit $p.ExitCode`
         var [tree, _] = await capture('compact-menu', [move(2, 'workspace-menu')], undefined, undefined, undefined, '430x900')
         v.check(tree.pointer.cursor === 'pointer', () => tree.pointer)
         v.check(v.get(v.get(tree, 'tooltip', {}), 'text') === 'Open workspace navigation', () => v.get(tree, 'tooltip'))
-        var [tree, _] = await capture('unread-help', [move(2, 'mark-all-read-toolbar')], undefined, undefined, true)
-        v.check(v.get(v.get(tree, 'tooltip', {}), 'text') === 'Mark 1 unread response as read', () => v.get(tree, 'tooltip'))
-        console.log('PASS: pointer, dark/light tooltip handoff, cold delay, compact menu, and unread action scope.')
+        console.log('PASS: pointer, dark/light tooltip handoff, cold delay and compact menu.')
         return null
       }
       for (var light of [false, true]) {

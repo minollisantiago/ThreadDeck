@@ -5946,6 +5946,7 @@ exit $p.ExitCode`
         { ...tap(0.6, 'collapse-Fixture'), button: 'secondary' },
         { t: 0.9, type: 'menu-pick', id: 'project-unread' },
         tap(1.2, 'filter-Working'),
+        tap(1.5, 'thread-options'),
         tap(1.8, 'mark-all-read-toolbar'),
       ]
       var [nodes, marks_root] = await capture('manual-all-read-hidden', events, 2.5)

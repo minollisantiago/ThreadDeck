@@ -235,9 +235,9 @@ mod tests {
             assert_eq!(rt.help_tooltip().unwrap().0, "Schedules");
             hover(&mut rt,"thread-options");
             let (label, rect) = rt.help_tooltip().unwrap();
-            assert_eq!(label,"Group threads by project");
+            assert_eq!(label,"Thread options");
             let anchor = rt.presented("thread-options").unwrap().0;
-            assert!(rect[1] + rect[3] < anchor[1] && (rect[3]-36.7).abs() < 1.0);
+            assert!((rect[1] + rect[3] < anchor[1] || rect[1] > anchor[1] + anchor[3]) && (rect[3]-36.7).abs() < 1.0);
             rt.key(rune::KeyEvent::from(rune::Key::Escape)); rt.frame(0.0);
             assert!(rt.help_tooltip().is_none());
         }

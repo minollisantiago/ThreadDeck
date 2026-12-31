@@ -292,7 +292,7 @@ mod sidebar_motion_tests {
     fn workspace_pointer_and_hover_help() {
         let mut rt = runtime(false, true);
         for (key, label) in [("rail-schedules", "Schedules"), ("sidebar-search", "Search threads · Ctrl+K"),
-            ("thread-options", "Group threads by project"), ("profile-trigger", "Profile and preferences")] {
+            ("thread-options", "Thread options"), ("profile-trigger", "Profile and preferences")] {
             let (x,y) = rt.find(key).unwrap();
             rt.pointer_move(x,y);
             advance(&mut rt, 30);

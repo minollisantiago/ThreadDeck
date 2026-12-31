@@ -176,10 +176,12 @@ exit $p.ExitCode`
               .filter((n) => v.present(v.get(n, 'key')) && v.contains(n, 'rect'))
               .map((n) => [n.key, n.rect]),
           )
-          v.check(v.equal(rects['dock-popup'], [339, 310, 160, 84]), () => rects['dock-popup'])
-          v.check(v.equal(rects['group-project'], [345, 316, 148, 36]))
-          v.check(v.equal(rects['group-state'], [345, 352, 148, 36]))
-          console.log('PASS: grouping menu matches Chromium geometry:', mode)
+          const [x, y, w] = rects['dock-popup']
+          v.check(w === 160 && y > rects['thread-options'][1] && x + w === rects['thread-options'][0] + 30)
+          for (const [i, key] of ['toggle-projects', 'mark-all-read-toolbar', 'group-state', 'manage-conversations'].entries()) {
+            v.check(v.equal(rects[key], [x + 6, y + 6 + 38 * i, 148, 38]), () => rects[key])
+          }
+          console.log('PASS: compact thread options menu:', mode)
         }
         for (var height of [940, 680]) {
           var nodes = await capture(
@@ -238,17 +240,17 @@ exit $p.ExitCode`
         var keys = [...new Set(Array.from(nodes).map((n) => v.get(n, 'key')))]
         v.check(v.contains(keys, 'thread-0') && v.contains(keys, 'thread-2'))
         if (!v.present(baseline)) {
-          v.check(['toggle-projects', 'mark-all-read-toolbar', 'project-create-ThreadDeck', 'discover-projects'] <= keys)
+          v.check(['thread-options', 'search-titles', 'new-conversation', 'project-create-ThreadDeck', 'discover-projects'].every(key => keys.includes(key)))
         }
         console.log(`PASS: ${name}: real hardware sidebar, all three thread states, temporary preferences.`)
       }
       if (v.present(baseline)) {
         return null
       }
-      var nodes = await capture('collapsed', [tap(0.7, 'toggle-projects')])
+      var nodes = await capture('collapsed', [tap(0.5, 'thread-options'), tap(0.8, 'toggle-projects'), tap(1.2, 'thread-options')])
       v.check(!v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'thread-0')))
-      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'name') === 'Expand all projects')))
-      var nodes = await capture('reopened', [tap(0.7, 'toggle-projects'), tap(1.2, 'toggle-projects')])
+      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'name') === 'Expand all')))
+      var nodes = await capture('reopened', [tap(0.5, 'thread-options'), tap(0.8, 'toggle-projects'), tap(1.1, 'thread-options'), tap(1.4, 'toggle-projects')])
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'thread-2')))
       var nodes = await capture('group-menu', [tap(0.7, 'thread-options')])
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'group-state')))
@@ -271,7 +273,7 @@ exit $p.ExitCode`
       var nodes = await capture('mark-project-read', [tap(0.7, 'project-unread-ThreadDeck')])
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'thread-2')))
       v.check(!v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-unread-ThreadDeck')))
-      var nodes = await capture('mark-all-read', [tap(0.7, 'filter-Working'), tap(1.2, 'mark-all-read-toolbar')])
+      var nodes = await capture('mark-all-read', [tap(0.7, 'filter-Working'), tap(1.0, 'thread-options'), tap(1.3, 'mark-all-read-toolbar')])
       Handler.unread = false
       v.check(!v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'badge-unread')))
       await capture('scale-125', undefined, undefined, undefined, 1.25)
