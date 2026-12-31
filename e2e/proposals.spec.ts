@@ -22,6 +22,10 @@ test('proposal refresh actions expose thread-style tooltips on hover and keyboar
 function proposal(key: string, project = projectId): Proposal {
   return { id: randomUUID(), revision: randomUUID(), projectId: project, key, title: key === 'drafts' ? 'Keep drafts through reconnects' : 'Explain empty charts', summary: 'Make everyday work more reliable.', rationale: 'Inspect the current behavior before proposing a small improvement.', prompt: 'Investigate this opportunity and verify the evidence first.', kind: 'observed', effort: 'small', evidence: [{ label: 'Starting point', reference: 'src/chat/drafts.ts' }], status: 'inbox', createdAt: Date.now(), updatedAt: Date.now(), reviewedAt: Date.now(), snoozedUntil: null, decisionReason: '', session: null, launch: null }
 }
+async function openProposals(page: Page) {
+  if ((page.viewportSize()?.width ?? 1600) <= 430) await page.getByRole('button', { name: 'Open workspace navigation' }).click()
+  await page.getByRole('button', { name: 'Proposals', exact: true }).click()
+}
 async function fixture(page: Page, unknown = false, empty = false) {
   let proposals = empty ? [] : [proposal('drafts'), proposal('charts', secondProject)]
   const mutations: Record<string, unknown>[] = []
@@ -51,9 +55,32 @@ async function fixture(page: Page, unknown = false, empty = false) {
   })
   await page.addInitScript(() => localStorage.setItem('threaddeck:appearance', JSON.stringify('dark')))
   await page.goto('/')
-  await page.getByRole('button', { name: 'Proposals', exact: true }).click()
+  await openProposals(page)
   return { mutations, get: () => proposals }
 }
+test('proposal summaries and grouping preserve the selected proposal without changing decisions', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1100 })
+  const { mutations } = await fixture(page)
+  const manager = page.locator('.chat-manager')
+  const options = manager.getByRole('button', { name: 'Proposal options' })
+  const charts = manager.getByRole('button', { name: 'Explain empty charts' })
+  await expect(charts).toHaveAccessibleDescription('Make everyday work more reliable.')
+  await expect(manager.locator('.proposal-row-status')).toHaveCount(0)
+  await manager.getByRole('button', { name: 'All', exact: true }).click()
+  await expect(manager.locator('.proposal-row-status')).toHaveText(['Inbox', 'Inbox'])
+  await charts.click()
+  await options.press('ArrowDown')
+  await page.getByRole('menuitem', { name: 'Collapse all' }).click()
+  await expect(charts).toHaveCount(0)
+  await options.click()
+  await page.getByRole('menuitem', { name: 'Group by status' }).click()
+  await expect(charts).toHaveAccessibleDescription('BeautifulData')
+  await expect(charts).toHaveAttribute('aria-current', 'true')
+  await options.click()
+  await page.getByRole('menuitem', { name: 'Group by project' }).click()
+  await expect(charts).toHaveAccessibleDescription('Make everyday work more reliable.')
+  expect(mutations).toHaveLength(0)
+})
 for (const width of [430, 1600]) test(`proposal tab reuses project tree, search and persistent status filters at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1100 })
   const { mutations } = await fixture(page)
@@ -69,7 +96,7 @@ for (const width of [430, 1600]) test(`proposal tab reuses project tree, search 
   await expect(page.locator('.proposal-state-note')).toContainText('Snoozed until')
   expect(mutations[0]).toMatchObject({ action: 'decide', status: 'snoozed', reason: 'After the release' })
   await page.reload()
-  await page.getByRole('button', { name: 'Proposals', exact: true }).click()
+  await openProposals(page)
   await page.getByRole('button', { name: 'Snoozed', exact: true }).click()
   await page.locator('.chat-manager').getByRole('button', { name: 'Keep drafts through reconnects', exact: true }).click()
   await page.getByRole('button', { name: 'Return to inbox', exact: true }).click()
@@ -159,7 +186,7 @@ test('empty inbox uses static artwork for reduced motion and fits mobile screens
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await fixture(page, false, true)
-  await page.locator('.chat-manager').getByRole('button', { name: 'Toggle session sidebar', exact: true }).click()
+  await page.getByRole('button', { name: 'Close sidebar', exact: true }).press('Enter')
   await expect(page.getByRole('heading', { name: 'No proposals yet', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Pause character animation' })).toHaveCount(0)
   expect(await page.locator('.proposal-character').evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
