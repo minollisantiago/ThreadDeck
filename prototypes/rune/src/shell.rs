@@ -167,13 +167,13 @@ fn sidebar_motion() -> rune::Anim {
     rune::Curve::tween(0.12, rune::Easing::cubic(0.25, 0.1, 0.25, 1.0)).into()
 }
 // Sidebar tools use the same 30px boxes / 16px Lucide strokes as Electron.
-pub(crate) fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, outlined: bool,
+pub(crate) fn sidebar_tool(s: &State, key: &str, label: &str, name: &str, header: bool,
     callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
-    el().key(key).role("button").label(label).help(label).focusable(true).size(30.0, 30.0).center().radius(if outlined { 8.0 } else { 7.0 })
-        .border(if outlined { 1.0 } else { 0.0 }, t.rule).hover_fill(t.row).focus_ring(2.0, 2.0, t.ink)
+    el().key(key).role("button").label(label).help(label).focusable(true).size(30.0, 30.0).center().radius(if header { 8.0 } else { 7.0 })
+        .hover_fill(if header { t.hover } else { t.row }).focus_ring(2.0, 2.0, t.ink)
         .hover_motion(sidebar_motion(), sidebar_motion())
-        .child(icon(s, name, 16.0, if outlined { t.text } else { t.muted })).on_press(callback)
+        .child(icon(s, name, 16.0, if header { t.text } else { t.muted })).on_press(callback)
 }
 fn toggle_groups(s: &mut State) {
     let selection=crate::thread_limits::Selection::new(s);
