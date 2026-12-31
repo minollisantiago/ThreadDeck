@@ -176,20 +176,33 @@ pub(super) fn badge_colors(s: &State, status: &str) -> (rune::Color, rune::Color
     (ink, crate::appearance::mix(base, t.surface, 0.12))
 }
 fn light_cards(s: &State) -> crate::appearance::LightCards { s.preferences.light_cards() }
+fn summary_preview(summary: &str) -> String {
+    let mut preview = String::new();
+    for (index, word) in summary.split_whitespace().enumerate() {
+        if index == 8 || (index > 0 && preview.chars().count() + 1 + word.chars().count() > 48) {
+            return format!("{}…", preview.trim_end_matches([',', ';', ':']));
+        }
+        if index > 0 { preview.push(' '); }
+        preview.push_str(word);
+        if word.ends_with(['.', '!', '?']) { break; }
+    }
+    preview
+}
 fn proposal_row(s: &State, p: &Proposal, last: bool, continues: bool) -> El {
+    const HEIGHT: f32 = 72.0;
     let t = s.preferences.theme(); let selected = s.proposals.selected.as_ref() == Some(&p.id);
     let light = s.preferences.mode == crate::appearance::Mode::Light; let cards = light_cards(s);
     let id = p.id.clone(); let label = STATUSES.iter().find(|(key, _)| *key == p.status).map_or(p.status.as_str(), |(_, label)| *label);
     let subtitle = if s.proposals.by_status {
         s.projects.iter().find(|project| project.id == p.project_id).map_or(&p.project_id, |project| &project.name).clone()
-    } else { p.summary.split_whitespace().collect::<Vec<_>>().join(" ") };
+    } else { summary_preview(&p.summary) };
     let mut body = row().key(format!("proposal-{id}")).role("button").label(format!("{} · {subtitle} · {label}", p.title)).help(&p.title).checked(selected)
-        .focusable(true).focus_ring(2.0, 2.0, t.ink).hover_group().grow(1.0).min_w(0.0).h(61.0).px(8.0).gap(6.0).center_y().radius(7.0)
+        .focusable(true).focus_ring(2.0, 2.0, t.ink).hover_group().grow(1.0).min_w(0.0).h(HEIGHT).px(12.0).gap(6.0).center_y().radius(7.0)
         .fill(if selected { if light { cards.selection } else { t.row } } else { t.surface })
         .border(if selected && light { 1.0 } else { 0.0 }, cards.neutral_edge)
-        .child(col().grow(1.0).min_w(0.0).gap(1.0)
-            .child(text(&p.title).key(format!("proposal-row-title-{id}")).font(TextStyle::new(14.0, 460.0).lh(22.0))
-                .color(if selected { t.text } else { t.muted }).group_color(t.text).w_full().truncate())
+        .child(col().grow(1.0).min_w(0.0).gap(5.0)
+            .child(text(&p.title).key(format!("proposal-row-title-{id}")).font(TextStyle::new(14.0, 700.0).lh(22.0))
+                .color(t.text).w_full().truncate())
             .child(text(subtitle).key(format!("proposal-row-summary-{id}")).font(TextStyle::new(12.0, 440.0).lh(18.0)).color(t.subtle).w_full().truncate()));
     if !s.proposals.by_status && s.proposals.filter == "all" {
         let ink = badge_colors(s, &p.status).0;
@@ -201,7 +214,7 @@ fn proposal_row(s: &State, p: &Proposal, last: bool, continues: bool) -> El {
         body = body.child(crate::accent_card::frame(format!("proposal-selection-{id}"), 7.0, t.surface.alpha(0.0), shell::thread_line(s, true).1)
             .absolute(0.0, 0.0).h_full().inert().a11y_hidden());
     }
-    row().key(format!("proposal-row-{id}")).w_full().h(61.0).child(shell::tree_branch(s, "proposal", &id, 61.0, selected, last, continues))
+    row().key(format!("proposal-row-{id}")).w_full().h(HEIGHT).child(shell::tree_branch(s, "proposal", &id, HEIGHT, selected, last, continues))
         .child(body.on_press(move |s: &mut State, tx: &mut Tx| select(s, &id, tx)))
 }
 fn visible_groups(s: &State) -> Vec<(String, String, Vec<&Proposal>)> {
@@ -347,7 +360,7 @@ pub fn view(s: &State) -> El {
             assert!(bounds[0] >= 21.0 && bounds[0] + bounds[2] <= 409.0, "{key}: {bounds:?}");
         }
         let group = rect("proposal-group-100000000000000010"); assert_eq!(group[1], 171.0); assert_eq!(group[3], 50.0);
-        assert_eq!(rect("proposal-00000002-2222-4222-8222-222222222222")[3], 61.0);
+        assert_eq!(rect("proposal-00000002-2222-4222-8222-222222222222")[3], 72.0);
     }
     #[test] fn proposal_status_labels_only_appear_for_mixed_statuses_in_both_modes() {
         for light in [false, true] {
