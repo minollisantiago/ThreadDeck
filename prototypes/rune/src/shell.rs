@@ -227,6 +227,7 @@ pub(crate) fn tree_branch(s: &State, prefix: &str, id: impl std::fmt::Display, h
     branch
 }
 fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, continues: bool) -> El {
+    const HEIGHT: f32 = 42.0;
     let session = &s.projects[project].sessions[index]; let t = s.preferences.theme();
     let selected = s.thread.is_some() && s.thread == session.thread_id; let is_unread = unread(s, session);
     let selection = (selected && s.preferences.mode == Mode::Light).then(|| s.preferences.light_cards());
@@ -241,12 +242,14 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
         .on_press(move |s: &mut State,tx:&mut Tx| { if let Some(id) = &pin_id { crate::pins::toggle_for(s, id,tx); } }));
     let menu_session = session.clone(); let menu_anchor = format!("thread-{flat}");
     let attention = is_unread || ["input", "permission", "error"].contains(&session.status.as_str());
-    let mut flags = row().gap(5.0).center_y();
+    // Match Electron's reserved status column, including rows without a pill.
+    let sidebar = crate::sidebar_resize::width(s.preferences.sidebar_width, s.responsive.width).min(s.responsive.width);
+    let mut flags = row().min_w((sidebar * 0.22).clamp(74.0, 105.0)).justify_end().gap(5.0).center_y();
     if is_unread { flags = flags.child(status(s, "Unread", "unread")); }
     if session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)) { flags = flags.child(status(s, "Later", "idle")); }
     if session.status != "idle" { flags = flags.child(status(s, label, &session.status)); }
     let body = row().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
-        .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(42.0).gap(6.0).center_y()
+        .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(HEIGHT).gap(10.0).center_y()
         .child(col().grow(1.0).min_w(0.0)
             .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(14.0, if attention { 560.0 } else { 460.0 }).lh(22.0))
                 .color(if selected || attention { t.text } else { t.muted })
@@ -254,8 +257,8 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
         .child(flags)
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
-    let branch = tree_branch(s, "thread", flat, 42.0, selected, last, continues);
-    let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(42.0).gap(6.0).pl(8.0).center_y().radius(7.0);
+    let branch = tree_branch(s, "thread", flat, HEIGHT, selected, last, continues);
+    let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(HEIGHT).gap(10.0).pl(8.0).center_y().radius(7.0);
     let content = match selection {
         Some(card) => content.fill(card.selection).border(1.0, card.neutral_edge),
         None => content.fill(if selected { t.row } else { t.surface }),
@@ -265,7 +268,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
         content = content.child(crate::accent_card::frame(format!("thread-selection-{flat}"), 7.0, t.surface.alpha(0.0), thread_line(s, true).1)
             .absolute(0.0, 0.0).h_full().inert().a11y_hidden());
     }
-    row().key(format!("thread-row-{flat}")).w_full().min_h(42.0).child(branch).child(content)
+    row().key(format!("thread-row-{flat}")).w_full().min_h(HEIGHT).child(branch).child(content)
 }
 pub fn browser(s: &State) -> El {
     let t = s.preferences.theme();
