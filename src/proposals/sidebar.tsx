@@ -18,6 +18,18 @@ const icons = { inbox: Inbox, progress: CircleDashed, snoozed: Clock3, done: Cir
 const statuses = Object.keys(proposalStatuses) as ProposalStatus[]
 export function ProposalBadge({ proposal }: { proposal: Proposal }) { return <Badge className={`proposal-status proposal-status-${proposal.status}`}><span className="status-dot" />{proposalStatuses[proposal.status]}</Badge> }
 
+// Stop at a sentence or a whole word, even for long technical summaries.
+function summaryPreview(summary: string) {
+  let preview = ''
+  for (const [index, word] of summary.trim().split(/\s+/, 9).entries()) {
+    const next = preview ? `${preview} ${word}` : word
+    if (index === 8 || (preview && [...next].length > 48)) return `${preview.replace(/[,;:]$/, '')}…`
+    preview = next
+    if (/[.!?]$/.test(word)) break
+  }
+  return preview
+}
+
 function ProposalRow({ proposal, project }: { proposal: Proposal; project?: string }) {
   const workspace = useProposalsContext()
   const selected = workspace.selectedId === proposal.id
@@ -26,7 +38,7 @@ function ProposalRow({ proposal, project }: { proposal: Proposal; project?: stri
   return <div className="session-row proposal-tree-row" data-selected={selected}>
     <div className="session-copy">
       <TooltipHint label={proposal.title}><button type="button" className="session-title" aria-current={selected} aria-describedby={description} onClick={() => workspace.selectProposal(proposal.id)}>{proposal.title}</button></TooltipHint>
-      <span id={description} className="proposal-row-summary">{project ?? proposal.summary}</span>
+      <span id={description} className="proposal-row-summary">{project ?? summaryPreview(proposal.summary)}</span>
     </div>
     {project === undefined && workspace.filter === 'all' && <span className="proposal-row-status" data-status={proposal.status}><Icon size={13} aria-hidden="true" />{proposalStatuses[proposal.status]}</span>}
   </div>

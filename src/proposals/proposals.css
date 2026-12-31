@@ -1,7 +1,8 @@
 .proposal-browser.thread-browser .session-filters { gap: clamp(10px, 3.3cqw, 17px); }
-.proposal-browser #thread-projects .proposal-tree-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 61px; padding-right: 8px; }
+.proposal-browser #thread-projects .proposal-tree-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 72px; padding-inline: 12px; }
+.proposal-browser #thread-projects .proposal-tree-row .session-title { font-weight: 700; color: var(--text); }
 .proposal-tree-row .session-title::after { content: ''; position: absolute; inset: 0; }
-.proposal-row-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); font: 440 12px/18px var(--font); margin-top: 1px; }
+.proposal-row-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--subtle); font: 440 12px/18px var(--font); margin-top: 5px; }
 .proposal-row-status, .proposal-review-stamp { display: flex; align-items: center; gap: 6px; font: 460 12px/18px var(--font); color: var(--subtle); }
 .proposal-row-status { white-space: nowrap; }
 .proposal-row-status[data-status=inbox] { color: var(--accent-ink); }
