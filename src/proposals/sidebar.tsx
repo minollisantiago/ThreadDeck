@@ -8,7 +8,6 @@ import { SidebarSearch } from '../components/sidebar-search'
 import { ProjectCollapse } from '../components/project-collapse'
 import { TooltipHint } from '../components/ui/tooltip'
 import { Button } from '../components/ui/button'
-import { Badge } from '../components/ui/badge'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '../components/ui/dropdown-menu'
 import { useProposalsContext, type ProposalFilter } from './use-proposals'
 import './proposals.css'
@@ -16,7 +15,6 @@ import './proposals.css'
 const filters: readonly FilterTabOption<ProposalFilter>[] = [{ value: 'inbox', label: 'Inbox' }, { value: 'all', label: 'All' }, { value: 'progress', label: 'In progress' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'done', label: 'Done' }, { value: 'dismissed', label: 'Dismissed' }]
 const icons = { inbox: Inbox, progress: CircleDashed, snoozed: Clock3, done: CircleCheck, dismissed: CircleX }
 const statuses = Object.keys(proposalStatuses) as ProposalStatus[]
-export function ProposalBadge({ proposal }: { proposal: Proposal }) { return <Badge className={`proposal-status proposal-status-${proposal.status}`}><span className="status-dot" />{proposalStatuses[proposal.status]}</Badge> }
 
 // Stop at a sentence or a whole word, even for long technical summaries.
 function summaryPreview(summary: string) {

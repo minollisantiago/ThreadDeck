@@ -5,6 +5,7 @@ import { scheduleTitle } from '../../shared/schedules'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { SidebarToggle } from '../chat/sidebar-toggle'
+import { DocumentHeader } from '../chat/document-header'
 import { useSessionNavigation } from '../chat/navigation'
 import { scheduleRunSession } from './run-session'
 import { useSchedulesContext, type ScheduleEditorTarget } from './use-schedules'
@@ -63,9 +64,12 @@ export function SchedulePane({ projects, sidebar, sidebarOpen }: { projects: Pro
     catch (error) { setError(error instanceof Error ? error.message : 'Operation could not be confirmed') }
     finally { setSubmitting(false) }
   }
-  return <main className="chat-pane schedule-pane"><header className="chat-pane-header">{!sidebarOpen && <SidebarToggle open={false} toggle={sidebar} className="schedule-mobile-navigation" />}<div><span className="chat-channel-name"><span className="channel-hash">#</span>{project?.name || 'Schedules'}</span><strong>{task ? scheduleTitle(task) : 'Project schedules'}</strong></div></header>
+  return <main className="chat-pane schedule-pane">
+  <DocumentHeader navigation={!sidebarOpen && <SidebarToggle open={false} toggle={sidebar} className="schedule-mobile-navigation" />}
+    project={project?.name || task?.projectId} icon={Clock3} label={task ? `Schedule #${task.id}` : 'Schedules'}
+    status={task && { value: task.status, label: task.status === 'running' ? 'Dispatching' : task.status === 'failed' ? 'Failed' : 'Planned' }} />
   <div ref={transcript} className="chat-transcript schedule-document"><div className="schedule-page">{workspace.error && <div className="schedule-alert" role="alert"><AlertCircle size={17} /><div><strong>Schedules unavailable</strong><p>{workspace.error}</p>{workspace.checkedAt !== null && <p>Last successful refresh: {new Date(workspace.checkedAt).toLocaleTimeString()}. Displayed data may be stale; changes are disabled.</p>}</div></div>}
-  {task ? <><div className="schedule-kicker"><Clock3 size={14} />SCHEDULE <span>#{task.id}</span><span className={`schedule-status schedule-status-${task.status}`}>{task.status === 'running' ? 'Dispatching' : task.status === 'failed' ? 'Failed' : 'Planned'}</span></div><h2>{scheduleTitle(task)}</h2>
+  {task ? <><h2>{scheduleTitle(task)}</h2>
     <section className="schedule-next"><div><span className="schedule-label">{task.status === 'planned' ? 'NEXT PLANNED RUN' : task.status === 'running' ? 'OCCURRENCE BEING DISPATCHED' : 'NO FUTURE RUN PLANNED'}</span><strong>{task.status === 'failed' ? 'Failed one-time schedule' : date(task.nextRunAt, task.timezone)}</strong><small>{task.kind === 'at' ? 'One-time' : `Recurring · ${task.expression}`} · {task.timezone}</small>{task.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone && task.status === 'planned' && <small>Your local time: {new Date(task.nextRunAt).toLocaleString()}</small>}</div><Clock3 size={30} strokeWidth={1} /></section>
     <div className="schedule-section-heading"><h3>Instruction</h3><span>Full saved prompt</span></div><div className="schedule-instruction">{task.prompt ?? 'The stored payload could not be decoded. The preview is not safe to edit.'}</div>
     <section className="schedule-settings"><h3>Configuration</h3><dl><dt>Project / channel</dt><dd><Hash size={12} />{project?.name || task.projectId}</dd><dt>Destination</dt><dd>{task.threadId ? `Continue thread ${task.threadId}` : task.notifyOnly ? 'Channel notification only' : 'New conversation each run'}</dd><dt>Schedule</dt><dd><code>{task.expression}</code><span className="schedule-zone">{task.timezone}</span></dd><dt>Agent / model</dt><dd>{task.agent || 'Default'} / {task.model || 'project default'}</dd><dt>Overlap policy</dt><dd>{task.allowConcurrency ? 'Allow concurrent sessions' : task.kind === 'at' ? 'Wait while the previous session is busy' : 'Skip if the previous session is busy'}</dd></dl></section>

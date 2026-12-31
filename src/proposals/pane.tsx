@@ -5,7 +5,7 @@ import { pendingLaunch, proposalApproaches, proposalStatuses, type ProposalAppro
 import { Button } from '../components/ui/button'
 import { SidebarToggle } from '../chat/sidebar-toggle'
 import { useProposalsContext } from './use-proposals'
-import { ProposalBadge } from './sidebar'
+import { DocumentHeader } from '../chat/document-header'
 import { ProposalEmptyState } from './empty-state'
 
 function Evidence({ reference }: { reference: string }) {
@@ -56,10 +56,13 @@ export function ProposalPane({ projects, open, sidebar, sidebarOpen, narrow }: {
     try { await workspace.mutate({ action: 'reconcile', id: p.id, requestId: p.launch.id }); setActionError('') }
     catch (error) { setActionError(error instanceof Error ? error.message : 'Cannot check delivery.') }
   }
-  return <main className="chat-pane proposal-pane"><header className="chat-pane-header">{narrow && !sidebarOpen && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><span className="chat-channel-name"><span className="channel-hash">#</span>{project?.name || 'Proposals'}</span><strong className="chat-thread-title">{p?.title || 'Proposals'}</strong></div></header>
-    <div className="chat-transcript proposal-document" data-empty={!p}>{p ? <article className="proposal-page" key={p.id}><div className="proposal-kicker"><Lightbulb size={14} />PROPOSAL <span>Reviewed {new Date(p.reviewedAt).toLocaleDateString()}</span><ProposalBadge proposal={p} /></div><h2>{p.title}</h2><p className="proposal-lede">{p.summary}</p>
+  return <main className="chat-pane proposal-pane">
+    <DocumentHeader navigation={narrow && !sidebarOpen && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}
+      project={project?.name || p?.projectId} icon={Lightbulb} label={!p ? 'Proposals' : p.kind === 'observed' ? 'Observed opportunity' : 'New idea'}
+      status={p && { value: p.status, label: proposalStatuses[p.status] }} />
+    <div className="chat-transcript proposal-document" data-empty={!p}>{p ? <article className="proposal-page" key={p.id}><h2>{p.title}</h2><p className="proposal-lede">{p.summary}</p>
       {!project && <div className="proposals-error" role="alert">This project is not in the connected inventory. Session launch is disabled.</div>}
-      <div className="proposal-facts"><div><span>KIND</span><strong>{p.kind === 'observed' ? 'Observed opportunity' : 'New idea'}</strong></div><div><span>EFFORT</span><strong>{p.effort === 'explore' ? 'Explore first' : p.effort[0].toUpperCase() + p.effort.slice(1)}</strong></div><div><span>PROJECT / CHANNEL</span><strong># {project?.name || p.projectId}</strong></div></div>
+      <div className="proposal-facts"><div><span>REVIEWED</span><strong>{new Date(p.reviewedAt).toLocaleDateString()}</strong></div><div><span>EFFORT</span><strong>{p.effort === 'explore' ? 'Explore first' : p.effort[0].toUpperCase() + p.effort.slice(1)}</strong></div><div><span>PROJECT / CHANNEL</span><strong># {project?.name || p.projectId}</strong></div></div>
       {p.status === 'snoozed' && <div className="proposal-state-note"><Clock3 size={15} />Snoozed until {new Date(p.snoozedUntil!).toLocaleString()}. It returns to the inbox automatically.</div>}
       {p.status === 'dismissed' && <div className="proposal-state-note"><X size={15} />Dismissed. Discovery will retain this decision.{p.decisionReason && <span>{p.decisionReason}</span>}</div>}
       {p.status === 'done' && <div className="proposal-state-note"><Check size={15} />Marked done by you, not inferred from agent activity.</div>}

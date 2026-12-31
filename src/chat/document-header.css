@@ -1,0 +1,38 @@
+.chat-pane .chat-pane-header.document-header {
+  flex-wrap: nowrap;
+  min-height: 57px;
+  padding: 10px 24px;
+  gap: 9px;
+  color: var(--subtle);
+}
+.document-header > svg { flex-shrink: 0; }
+.document-header .document-icon { color: var(--accent-ink); }
+.document-header .document-project, .chat-pane-header.document-header strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 500 13px/24px var(--font);
+  margin: 0;
+}
+.document-header .document-project { max-width: 40%; }
+.document-header .document-project .channel-hash { margin-right: 9px; vertical-align: middle; }
+.chat-pane-header.document-header strong { font-weight: 600; color: var(--text); }
+.document-header .document-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 0 auto;
+  font: 500 12px/1.5 var(--font);
+  color: var(--working);
+}
+.document-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.document-status[data-status=failed] { color: var(--danger); }
+.document-status:is([data-status=running], [data-status=snoozed]) { color: var(--warning); }
+.document-status[data-status=inbox] { color: var(--accent-ink); }
+.document-status[data-status=dismissed] { color: var(--subtle); }
+.document-header + .chat-transcript :is(.schedule-page, .proposal-page) > h2 { margin-top: 0; }
+@media (max-width: 600px) {
+  .chat-pane .chat-pane-header.document-header { padding-inline: 12px; gap: 6px; }
+  .document-header .document-project .channel-hash { display: none; }
+}
