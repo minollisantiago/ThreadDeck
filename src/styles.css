@@ -169,6 +169,8 @@ h1 { font-size: 29px; letter-spacing: -1.3px; line-height: 1.25; margin: 0; font
 .chat-manager .overview-label-full { display: none; }
 .chat-manager .overview-label-short { display: inline; }
 .sidebar-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.sidebar-actions > button { color: var(--text); }
+.sidebar-actions > button:hover:not(:disabled) { background: var(--hover); }
 .chat-manager .sidebar-actions > button { width: 30px; height: 30px; }
 .chat-manager .app-shell .toolbar { display: grid; grid-template-columns: minmax(0, 1fr); }
 .chat-manager .toolbar .search-field { grid-column: 1 / -1; width: 100%; }

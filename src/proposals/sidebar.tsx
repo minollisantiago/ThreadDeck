@@ -83,9 +83,9 @@ export function ProposalSidebar({ projects }: { projects: Project[] }) {
     <header className="page-header">
       <div className="identity"><h1>Proposals</h1></div>
       <div className="sidebar-actions">
-        <TooltipHint label="Refresh proposals"><Button variant="outline" size="icon" aria-label="Refresh proposals" disabled={workspace.loading || workspace.busy} onClick={() => void workspace.refresh()}><RefreshCw aria-hidden="true" /></Button></TooltipHint>
+        <TooltipHint label="Refresh proposals"><Button variant="ghost" size="icon" aria-label="Refresh proposals" disabled={workspace.loading || workspace.busy} onClick={() => void workspace.refresh()}><RefreshCw aria-hidden="true" /></Button></TooltipHint>
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Proposal options" title="Proposal options"><EllipsisVertical aria-hidden="true" /></Button></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Proposal options" title="Proposal options"><EllipsisVertical aria-hidden="true" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="thread-options-menu">
             <Item disabled={!groups.length} onSelect={() => setCollapsed(new Set(anyOpen ? groups.map(g => g.id) : []))}>
               {anyOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}{anyOpen ? 'Collapse all' : 'Expand all'}

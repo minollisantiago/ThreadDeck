@@ -13,7 +13,7 @@ export function ThreadOptions({ grouping, setGrouping, unreadCount, markAllRead,
   const openingManagement = useRef(false)
   return <DropdownMenu modal={false}>
     <DropdownMenuTrigger asChild>
-      <Button variant="outline" size="icon" aria-label="Thread options" title="Thread options"><EllipsisVertical aria-hidden="true" /></Button>
+      <Button variant="ghost" size="icon" aria-label="Thread options" title="Thread options"><EllipsisVertical aria-hidden="true" /></Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" className="thread-options-menu" aria-label="Thread options" onCloseAutoFocus={event => {
       // Let the management search field take focus instead of the menu trigger.

@@ -53,10 +53,10 @@ export function ScheduleSidebar({ projects }: { projects: Project[] }) {
   <header className="page-header">
     <div className="identity"><h1>Schedules</h1></div>
     <div className="sidebar-actions">
-      <TooltipHint label="Refresh schedules"><Button variant="outline" size="icon" aria-label="Refresh schedules" disabled={workspace.loading} onClick={() => void workspace.refresh()}><RefreshCw aria-hidden="true" /></Button></TooltipHint>
-      <TooltipHint label="New schedule"><Button variant="outline" size="icon" aria-label="New schedule" disabled={disabled || !defaultProject} onClick={() => workspace.setEditor({ projectId: defaultProject })}><Plus aria-hidden="true" /></Button></TooltipHint>
+      <TooltipHint label="Refresh schedules"><Button variant="ghost" size="icon" aria-label="Refresh schedules" disabled={workspace.loading} onClick={() => void workspace.refresh()}><RefreshCw aria-hidden="true" /></Button></TooltipHint>
+      <TooltipHint label="New schedule"><Button variant="ghost" size="icon" aria-label="New schedule" disabled={disabled || !defaultProject} onClick={() => workspace.setEditor({ projectId: defaultProject })}><Plus aria-hidden="true" /></Button></TooltipHint>
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Schedule options" title="Schedule options"><EllipsisVertical aria-hidden="true" /></Button></DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Schedule options" title="Schedule options"><EllipsisVertical aria-hidden="true" /></Button></DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="thread-options-menu" onCloseAutoFocus={event => {
           if (jumpTarget.current === null) return
           const target = document.getElementById(`schedule-${jumpTarget.current}`)
