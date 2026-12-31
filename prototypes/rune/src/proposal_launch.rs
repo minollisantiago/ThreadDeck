@@ -80,7 +80,7 @@ pub fn modal(s: &State,viewport:(f32,f32)) -> El {
     if e.operation_id.is_some() { body = body.child(proposals::copy(s, "Submitted once. Close to inspect the durable reviewed payload and delivery status. This editor cannot submit again.").role("status")); }
     if e.discard { body = body.child(proposals::copy(s, "Discard unsaved launch prompt and approach? Already dispatched work is not undone or cancelled.").role("alert"))
         .child(button(s, "proposal-launch-keep", "Keep reviewing", |s, _| s.proposals.actions.launch_editor.as_mut().unwrap().discard = false)); }
-    crate::dialogs::overlay("proposal-launch-dialog","Review real proposal session launch","proposals-refresh",|s,_|close(s))
+    crate::dialogs::overlay("proposal-launch-dialog","Review real proposal session launch","proposals-close",|s,_|close(s))
         .child(crate::dialogs::scroll_body(crate::dialogs::frame(s,"proposal-launch-panel",700.0).padding(24.0).child(body),(viewport.1-32.0).min(800.0)))
 }
 #[cfg(test)] mod tests {

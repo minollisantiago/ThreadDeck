@@ -105,7 +105,7 @@ pub fn open(s: &mut State, tx: &mut Tx) {
     crate::retention::close(s, tx);
     crate::reading::leave(s, tx); s.schedules.visible = false; s.proposals.visible = true;
     s.plugins.visible = false;
-    refresh(s); tx.focus(if s.preferences.sidebar_hidden { "proposals-refresh" } else { "proposal-search" }, true);
+    refresh(s); tx.focus(if s.preferences.sidebar_hidden { "proposals-close" } else { "proposal-search" }, true);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::proposal_actions::poll(s, now);

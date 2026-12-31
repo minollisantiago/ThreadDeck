@@ -206,7 +206,7 @@ pub(crate) fn view(s: &State) -> El {
             s.proposals.query.clear();
             super::select_filter(s, "inbox", tx);
             tx.focus(
-                if responsive::narrow(s) || s.preferences.sidebar_hidden { "proposals-refresh" } else { "proposal-search" },
+                if responsive::narrow(s) || s.preferences.sidebar_hidden { "proposals-close" } else { "proposal-search" },
                 true,
             );
         })),

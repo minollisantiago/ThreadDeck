@@ -197,7 +197,6 @@ pub fn view(s: &State) -> El {
                 .child(row().w_full().gap(7.0).center_y().child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center().child(text("#").font(font(14.0)).color(t.ink)).a11y_hidden())
                     .child(text(project).font(font(11.0)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
                 .child(text(p.map_or("Proposals", |p| p.title.as_str())).key("proposal-header-title").font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()))
-            .child(shell::sidebar_tool(s, "proposals-refresh", "Refresh proposals", "RefreshCw", false, |s, _| proposals::refresh(s)).size(36.0, 36.0).disabled(w.busy || !s.chat_header.connected()))
             .child(shell::sidebar_tool(s, "proposals-close", "Return to conversation", "X", false, |s, tx| { s.proposals.visible = false; crate::reading::restore(s, tx); }).size(36.0, 36.0)))
         .child(col().key("proposals-document").w_full().grow(1.0).min_h(0.0).px(px).py(py).items_center().scroll(ScrollSpec::default()).child(body))
 }

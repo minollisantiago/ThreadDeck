@@ -222,7 +222,7 @@ pub fn modal(s: &State,viewport:(f32,f32)) -> El {
     if e.submitted { body = body.child(proposals::copy(s, "Submitted once. Close to inspect its retained result; this form cannot submit again.").role("status")); }
     if e.discard { body = body.child(proposals::copy(s, "Discard unsaved decision fields? Already dispatched actions are not cancelled.").role("alert"))
         .child(button(s, "proposal-editor-keep", "Keep editing", |s, _| s.proposals.actions.editor.as_mut().unwrap().discard = false)); }
-    crate::dialogs::overlay("proposal-decision-dialog","Review proposal decision","proposals-refresh",|s,_|close(s))
+    crate::dialogs::overlay("proposal-decision-dialog","Review proposal decision","proposals-close",|s,_|close(s))
         .child(crate::dialogs::scroll_body(crate::dialogs::frame(s,"proposal-decision-panel",700.0).padding(24.0).child(body),(viewport.1-32.0).min(800.0)))
 }
 

@@ -354,7 +354,7 @@ exit $p.ExitCode`
       has(nodes, 'proposal-unregistered')
       var nodes = await capture('error', undefined, undefined, 'error')
       has(nodes, 'proposals-error')
-      var nodes = await capture('cached-error', [tap(1.7, 'proposals-refresh')], undefined, 'cached-error')
+      var nodes = await capture('cached-error', [tap(1.7, 'proposal-sidebar-refresh')], undefined, 'cached-error')
       has(nodes, 'proposals-error')
       has(nodes, 'proposal-title')
       var nodes = await capture('empty', undefined, undefined, 'empty')
