@@ -9,7 +9,9 @@ import { fuzzyScore } from '../../shared/search'
 import { DesktopTitlebar } from '../components/desktop-titlebar'
 import { ConversationSearch } from '../components/conversation-search'
 import { useUnread } from '../hooks/use-unread'
+import { LaterSessions, useLater } from '../hooks/use-later'
 import { PinnedSessions, usePinned } from '../hooks/use-pinned'
+import { PinLimitDialog } from '../components/pin-limit-dialog'
 import { ReferencedSessions, SelectedSession, SessionNavigation, WorkspaceControls } from './navigation'
 import type { ChatTarget } from './pane'
 import { mobileManagerStyle } from './mobile-style'
@@ -73,8 +75,12 @@ function ProjectDiscovery({ close, create }: { close: () => void; create: (proje
 }
 export function ChatWorkspace({ snapshot, children, detachedSession, transportError = false }: { snapshot: Snapshot | null; children?: ReactNode; detachedSession?: string; transportError?: boolean }) {
   const pins = usePinned(snapshot?.projects || [])
+  const later = useLater(snapshot?.projects || [])
   const referenced = useMemo(() => snapshot?.projects.flatMap(project => project.sessions) || [], [snapshot?.projects])
-  return <PluginsProvider><PinnedSessions.Provider value={pins}><ReferencedSessions.Provider value={referenced}><Workspace snapshot={snapshot} detachedSession={detachedSession} transportError={transportError}>{children}</Workspace></ReferencedSessions.Provider></PinnedSessions.Provider></PluginsProvider>
+  return <PluginsProvider><PinnedSessions.Provider value={pins}><LaterSessions.Provider value={later}><ReferencedSessions.Provider value={referenced}>
+    <Workspace snapshot={snapshot} detachedSession={detachedSession} transportError={transportError}>{children}</Workspace>
+    {pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}
+  </ReferencedSessions.Provider></LaterSessions.Provider></PinnedSessions.Provider></PluginsProvider>
 }
 
 function Workspace({ snapshot, children, detachedSession, transportError }: { snapshot: Snapshot | null; children?: ReactNode; detachedSession?: string; transportError: boolean }) {
@@ -100,7 +106,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const narrow = viewportWidth < Math.ceil(sidebarMinWidth / sidebarMaxRatio)
   const [width, setWidth] = useState(() => Number(localStorage.getItem('threaddeck:chat-sidebar-width')) || 430)
   const projects = snapshot?.projects || [], sessions = projects.flatMap(project => project.sessions), manager = useRef<HTMLElement>(null)
-  const { markRead, unread } = useUnread(projects)
+  const { markRead, markUnread, unread } = useUnread(projects)
   const catchUp = useCatchUp(projects, unread)
   const [summaryCache] = useState(() => new ReviewSummaryCache())
   const [summaryPreparing, setSummaryPreparing] = useState(false)
@@ -309,7 +315,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {catchUp.tabOpen && <nav className="catch-up-tabs" aria-label="Workspace tabs"><div className="catch-up-tab" data-active={summaryVisible}><button onClick={showCatchUp} aria-pressed={summaryVisible}><Newspaper size={13} />Review summary</button><button onClick={closeCatchUp} aria-label="Close review summary tab"><X size={12} /></button></div>{target && <button className="catch-up-session-tab" onClick={() => catchUp.leave()} aria-pressed={!summaryVisible}>{target.session?.title || 'New thread'}</button>}</nav>}
     {summaryPreparing && <main className="chat-pane review-preparing"><SidebarToggle open={sidebarOpen} toggle={toggleSidebar} /><p role="status">Preparing review summary…</p></main>}
     {summaryVisible && <CatchUpPane entries={catchUp.entries} open={open} connected={snapshot?.health === 'connected'} cache={summaryCache} />}
-    {!documentSection && selected && <Suspense fallback={<main className="chat-pane"><div className="chat-transcript"><ConversationSkeleton /></div></main>}><ConversationPane key={selected.session?.id || `new:${selected.project.id}`} target={selected} focusRequest={focusRequest} mobileSidebar={!detached && narrow} sidebarOpen={sidebarOpen} sidebar={toggleSidebar} created={(session, project) => { if (!detached) rememberSession(session); setTarget({ session, project }); setFocusRequest(value => value + 1) }} markRead={markRead} /></Suspense>}
+    {!documentSection && selected && <Suspense fallback={<main className="chat-pane"><div className="chat-transcript"><ConversationSkeleton /></div></main>}><ConversationPane key={selected.session?.id || `new:${selected.project.id}`} target={selected} focusRequest={focusRequest} mobileSidebar={!detached && narrow} sidebarOpen={sidebarOpen} sidebar={toggleSidebar} created={(session, project) => { if (!detached) rememberSession(session); setTarget({ session, project }); setFocusRequest(value => value + 1) }} unread={Boolean(selected.session && unread.has(selected.session.id))} markRead={markRead} markUnread={markUnread} /></Suspense>}
     </div>}
     {!hasPane && detached && <main className="chat-pane chat-empty-workspace detached-thread-empty"><div>
       {missingSession ? <RecoveryHush scene="lost-thread" /> : <BrandLogo size={36} aria-hidden="true" />}

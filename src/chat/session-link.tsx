@@ -26,7 +26,7 @@ export function SessionReference({ href, children }: { href: string; children: R
   }}>{typeof children === 'string' && children === href ? `# ${session.title}` : children}</a>
 }
 
-export function CopySessionLink({ session }: { session: Session }) {
+export function CopySessionLink({ session, closeMenu }: { session: Session; closeMenu?: (restoreFocus: boolean) => void }) {
   const [status, setStatus] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle')
   const href = discordLinks(session)?.browser
   useEffect(() => {
@@ -34,11 +34,18 @@ export function CopySessionLink({ session }: { session: Session }) {
     const timer = setTimeout(() => setStatus('idle'), 1800)
     return () => clearTimeout(timer)
   }, [status])
-  if (!href) return null
-  return <div className="chat-session-link-copy"><TooltipHint label="Copy session link to reference in another conversation"><Button variant="ghost" size="icon" aria-label={status === 'copied' ? 'Session link copied' : 'Copy session link'} disabled={status === 'copying'} onClick={async () => {
+  async function copy() {
+    if (!href || status === 'copying') return
     setStatus('copying')
-    try { await navigator.clipboard.writeText(href); setStatus('copied') } catch { setStatus('error') }
-  }}>{status === 'copied' ? <Check size={15} /> : <Link size={15} />}</Button></TooltipHint>
-    {status === 'error' ? <CopyWarning>Couldn’t copy session link. Try again.</CopyWarning> : <span className="sr-only" role="status">{status === 'copied' ? 'Session link copied' : ''}</span>}
+    try { await navigator.clipboard.writeText(href); setStatus('copied'); closeMenu?.(true) } catch { setStatus('error') }
+  }
+  if (!href) return null
+  const warning = status === 'error' && <CopyWarning>Couldn’t copy session link. Try again.</CopyWarning>
+  if (closeMenu) return <>
+    <button role="menuitem" aria-disabled={status === 'copying'} aria-busy={status === 'copying'} onClick={copy}><Link aria-hidden="true" />Copy session link</button>
+    {warning}
+  </>
+  return <div className="chat-session-link-copy"><TooltipHint label="Copy session link to reference in another conversation"><Button variant="ghost" size="icon" aria-label={status === 'copied' ? 'Session link copied' : 'Copy session link'} disabled={status === 'copying'} onClick={copy}>{status === 'copied' ? <Check size={15} /> : <Link size={15} />}</Button></TooltipHint>
+    {warning || <span className="sr-only" role="status">{status === 'copied' ? 'Session link copied' : ''}</span>}
   </div>
 }

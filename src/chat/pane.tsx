@@ -35,7 +35,10 @@ const replyContent = (message: PublishedMessage) => JSON.stringify([message.cont
 function scrollCheckpoint(top: number, messages: PublishedMessage[]): ScrollCheckpoint {
   return { top, lastId: messages.at(-1)?.id, replies: new Map(messages.filter(message => message.author.bot && !localOperatorPrompt(message)).map(message => [message.id, replyContent(message)])) }
 }
-export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarOpen, sidebar, created, markRead }: { target: ChatTarget; focusRequest: number; mobileSidebar: boolean; sidebarOpen: boolean; sidebar: () => void; created: (session: Session, project: Project) => void; markRead: (session: Session) => void }) {
+export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarOpen, sidebar, created, unread, markRead, markUnread }: {
+  target: ChatTarget; focusRequest: number; mobileSidebar: boolean; sidebarOpen: boolean; sidebar: () => void; created: (session: Session, project: Project) => void
+  unread?: boolean; markRead: (session: Session) => void; markUnread?: (session: Session) => void
+}) {
   const workspace = useContext(WorkspaceControls)
   const { session, project } = target, key = session?.id || `new:${project.id}`, pendingKey = `threaddeck:chat-operation:${key}`
   const [retry, setRetry] = useState(0)
@@ -44,7 +47,7 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   const [catalog, setCatalog] = useState<ChatCatalog>({ entries: [] }), [preview, setPreview] = useState<{ name: string; url: string } | null>(null)
   const [catalogLoading, setCatalogLoading] = useState(true), [catalogError, setCatalogError] = useState(''), [catalogRetry, setCatalogRetry] = useState(0)
   const [modelPicker, setModelPicker] = useState<{ name: string; arguments: string; draft?: string } | null>(null)
-  const [renamePicker, setRenamePicker] = useState<{ title: string; draft: string } | null>(null)
+  const [renamePicker, setRenamePicker] = useState<{ title: string; draft?: string } | null>(null)
   const [selectedModel, setSelectedModel] = useState<Session['model']>()
   const startingModels = !session && info?.capabilities.includes('initial-model')
   const initialModel = draft.draft.initialModel === undefined ? info?.defaultModel ?? null : draft.draft.initialModel
@@ -330,7 +333,18 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
       setOperationError(''); setModelPicker(null)
     }} />)
   return <main className="chat-pane" data-chat-ready>
-    <header className="chat-pane-header">{mobileSidebar && !workspace?.railHost && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}<div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>{session && <><SessionStatus session={session} verified={Boolean(workspace?.sessionStatusVerified)} className="chat-thread-status" /><SessionActions session={session} /></>}</header>
+    <header className="chat-pane-header">
+      {mobileSidebar && !workspace?.railHost && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}
+      <div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>
+      {session && <>
+        {(!workspace?.sessionStatusVerified || session.status !== 'idle') && <SessionStatus session={session} verified={Boolean(workspace?.sessionStatusVerified)} className="chat-thread-status" />}
+        <SessionActions session={session} unread={unread} markRead={markRead} markUnread={markUnread} rename={() => setRenamePicker({ title: session.title })} />
+      </>}
+    </header>
+    {renamePicker && session && <RenameSessionDialog session={session} initialTitle={renamePicker.title} close={() => {
+      setRenamePicker(null)
+      if (renamePicker.draft !== undefined) requestAnimationFrame(() => window.dispatchEvent(new Event('threaddeck:composer-focus')))
+    }} saved={() => { if (draft.current.current.text === renamePicker.draft) draft.save({ text: '', head: 0, anchor: 0 }) }} />}
     {preview ? <HtmlPreview name={preview.name} url={preview.url} close={() => setPreview(null)} /> : <>
       {(!expanded || block || loading) && <div ref={transcript} className={`chat-transcript ${block || loading ? 'chat-transcript-state' : empty ? 'chat-transcript-empty' : ''}`} tabIndex={0} aria-label="Conversation messages" aria-busy={loading} onScroll={remember}>
         {block ? <ChatState title="Can’t connect to this conversation" detail={block}><button onClick={() => setRetry(value => value + 1)}>Reconnect</button>{links && <a href={links.browser} target="_blank" rel="noreferrer">Continue in Discord ↗</a>}</ChatState> : loading ? session ? <ConversationSkeleton /> : <ChatState loading title="Preparing your workspace" detail="Connecting to Kimaki before your next thread." /> : <>
@@ -357,7 +371,6 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
         promptError={!block && conversation.stale ? 'Connection lost.' : draft.storageError ? 'Draft not saved.' : draft.conflict ? 'Draft conflict.' : undefined}
         selectModel={startingModels || session && info?.capabilities.includes('model-controls') ? mode => setModelPicker({ name: mode === 'model' ? 'models' : 'effort', arguments: '' }) : undefined}
         audioEnabled={Boolean(info?.capabilities.includes('audio-prompt'))} onBusyChange={value => { inputBusy.current = value }} draft={draft.draft} change={draft.save} expanded={expanded && !block && !loading} toggle={() => { remember(); setExpanded(value => !value) }} enabled={!loading && !block && !forwarding && !conversation.stale && !draft.conflict} busy={busy && !loading && !block && !conversation.stale} pending={Boolean(pending)} catalog={catalog} catalogLoading={catalogLoading} catalogError={catalogError} retryCatalog={() => setCatalogRetry(value => value + 1)} submit={submit} stop={() => { if (session && confirm('Stop the current turn and clear its queued prompts?')) void chatRequest(`threads/${session.threadId}/abort`, z.object({ stopped: z.boolean() }), jsonRequest({})).catch(error => setOperationError(error.message)) }} />
-      {renamePicker && session && <RenameSessionDialog session={session} initialTitle={renamePicker.title} close={() => { setRenamePicker(null); requestAnimationFrame(() => window.dispatchEvent(new Event('threaddeck:composer-focus'))) }} saved={() => { if (draft.current.current.text === renamePicker.draft) draft.save({ text: '', head: 0, anchor: 0 }) }} />}
     </>}
   </main>
 }
