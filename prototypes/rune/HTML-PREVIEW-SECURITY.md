@@ -80,7 +80,7 @@ slot. Only native controller Escape/Tab events travel back over bounded stdout;
 page scripts have no message bridge. The input pipe carries only HTML, focus
 commands and its shutdown lifeline.
 
-`scripts/verify-embedded-html.py` launches a disposable **live Win32 window** and
+`scripts/verify-embedded-html.mjs` launches a disposable **live Win32 window** and
 uses its same-user inspection pipe plus a test-only CDP endpoint. Offscreen
-`verify-chat.py --html-only` verifies consent/layout/state only: its `--snap`
+`verify-chat.mjs --html-only` verifies consent/layout/state only: its `--snap`
 runner has no native HWND and must not claim embedded renderer readiness.

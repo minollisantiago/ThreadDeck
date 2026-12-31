@@ -223,7 +223,7 @@ use first-launch defaults. Scripted captures/demo mode ignore placement files.
 Verified on Windows 10: normal bounds across process restart, detached close/reopen
 without changing main geometry, maximized restart, minimize safety, restoring the
 normal frame after maximizing, off-screen recovery and corrupt-file fallback.
-`scripts/verify-window-state.py` exercised two 1920×1080 displays at 96 DPI,
+`scripts/verify-window-state.mjs` exercised two 1920×1080 displays at 96 DPI,
 430×1040 first launch, 960/640/480-pixel resize zones with reachable navigation
 and Send actions, and a simulated DPI change using a disposable saved frame.
 Physical mixed-DPI movement, hot-unplug and actual Snap gestures remain manual.

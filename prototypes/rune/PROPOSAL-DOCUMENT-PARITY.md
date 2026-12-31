@@ -60,7 +60,7 @@ appears below the prompt with reconciliation and explicit resolution review.
 - Workspace tests: document geometry, light/dark rendering, exact pending prompt,
   visibly disabled guarded launch, editable local draft, refresh retention and
   safe evidence URL rules inherited from the existing proposal tests.
-- `scripts/verify-proposal-document.py`: 24 isolated native Windows D3D12 hardware
+- `scripts/verify-proposal-document.mjs`: 24 isolated native Windows D3D12 hardware
   scenarios, covering light/dark, scrolled actions, Unicode decision-note review,
   launch/dismiss/snooze/done/return reviews, all selected statuses, details,
   scroll reset, fresh linked-session rejection, unknown-delivery blocked launch,

@@ -40,7 +40,7 @@ flag that also includes colour tracks.
 
 `bash prototypes/rune/build-windows.sh` builds the native Windows artifacts.
 
-`python3 prototypes/rune/scripts/verify-thread-sidebar.py` runs a separate hardware
+`node prototypes/rune/scripts/verify-thread-sidebar.mjs` runs a separate hardware
 executable against a synthetic loopback backend and temporary Windows state. It
 captures Original/Charcoal/light, grouping, collapse/reopen, pinning, discovery,
 mark-all-read under a Working filter and 125% scaling. Every backend mutation is

@@ -31,7 +31,7 @@ search checks, as well as the existing sidebar motion/navigation tests.
 
 `bash prototypes/rune/build-windows.sh`
 
-`python3 prototypes/rune/scripts/verify-search-workspace.py` uses synthetic
+`node prototypes/rune/scripts/verify-search-workspace.mjs` uses synthetic
 loopback data, temporary Windows state and a separate hardware verification
 executable. It covers dark/light title search, message excerpts and opening,
 Back/Forward, exact persisted draft/focus recovery, blocked Ctrl+Enter, hidden

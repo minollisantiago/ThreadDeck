@@ -10,7 +10,7 @@ implementations. Unfinished Vim/research edits are excluded from the preview.
 Reference: `src/chat/composer.tsx`, `pane.tsx`, `workspace.css`, `slash-picker.tsx`,
 `slash.css`, `audio-recorder.tsx` and `audio.css`, plus the supplied screenshot.
 `scripts/capture-composer-reference.mjs` records production renderer values using
-the same isolated fixture exported by `scripts/verify-composer-ui.py`.
+the same isolated fixture exported by `scripts/verify-composer-ui.mjs`.
 
 ## Presentation changes
 

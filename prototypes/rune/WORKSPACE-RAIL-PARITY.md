@@ -47,7 +47,7 @@ excluded from the scoped preview source and executable.
 
 - Scoped workspace: **195 tests passed** (188 application tests plus 7 companion
   tests), using committed Vim source rather than unrelated unfinished edits.
-- `scripts/verify-workspace-rail.py`: **33 Windows/DX12 hardware scenarios**:
+- `scripts/verify-workspace-rail.mjs`: **33 Windows/DX12 hardware scenarios**:
   source geometry in both themes, all twelve hover targets, tooltip width,
   delay, warm traversal/re-entry/expiry, dismissal, keyboard access, optional
   Calendar, collapsed sidebar, preview disclosure and keyboard guards, short

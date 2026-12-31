@@ -41,7 +41,7 @@ evidence document; the permanent rail restores it normally.
 - Rust workspace tests, including geometry, all status colours, light selection
   tokens, filter-independent counts and connector remounts.
 - Native Windows build.
-- `python3 prototypes/rune/scripts/verify-proposal-sidebar.py`: 18 isolated
+- `node prototypes/rune/scripts/verify-proposal-sidebar.mjs`: 18 isolated
   hardware scenarios for dark/light, all six filters, project search/clear,
   selection, empty recovery, collapse/reopen, initial/cached errors, hidden
   sidebar and 125% scale. Every backend mutation is refused and recorded;

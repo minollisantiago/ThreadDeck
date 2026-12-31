@@ -26,7 +26,7 @@ The per-runtime source/width cache avoids reparsing and reshaping on caret moves
 
 ## Verification and limits
 
-`scripts/verify-chat.py --editor-only` exercises native Windows dark/light and
+`scripts/verify-chat.mjs --editor-only` exercises native Windows dark/light and
 125% scale, Markdown wrapping, empty-line geometry, select-all, long-draft caret
 reveal/scrolling, Ctrl+Home, compact restoration and no prompt/upload dispatch.
 Unit coverage checks bounded UTF-8 ranges, literal code and styled wrap geometry.
@@ -52,7 +52,7 @@ all examples are ASCII. These observations record gaps, not passing tests.
    The field now keeps its parent, and single native selections show Visual mode
    immediately. The next modal key imports both endpoints, converting the upper
    boundary to an inclusive Unicode cursor. Insert/Replace retain native editing.
-   `python3 prototypes/rune/scripts/verify-chat.py --vim-selection` checks both
+   `node prototypes/rune/scripts/verify-chat.mjs --vim-selection` checks both
    4→7 and 7→4 on Windows DX12, persisted ranges, block position, `x`, `d`, undo,
    `yp` and Escape. Physical mouse acceptance is separate.
 2. **Wrapped-line navigation — fixed after audit.** Repeat `alpha beta gamma ` 18 times, then append
@@ -63,14 +63,14 @@ all examples are ASCII. These observations record gaps, not passing tests.
    now use Rune's shaped rows at the live editor width, including Markdown styles.
    `gj`, `gk`, `g0`, `g^` and `g$` follow displayed rows; `j` follows logical
    lines. Native tests cover resize, Unicode, blank rows, Visual and operator
-   ranges. `python3 prototypes/rune/scripts/verify-chat.py --vim-wrap` checks
+   ranges. `node prototypes/rune/scripts/verify-chat.mjs --vim-wrap` checks
    cursor geometry, persisted offsets, counts, deletion and undo at two widths.
 3. **Paired insertion — fixed after audit.** Typing `(` in plain mode or `i(`
    from Vim Normal now produces `()` with the caret inside. Single-caret plain
    and Vim Insert editing pair parentheses, brackets, braces and single/double
    quotes, wrap selections and skip generated closers. Backspace removes empty
    pairs. Compact, multi-caret and Replace editing retain native behavior.
-   `python3 prototypes/rune/scripts/verify-chat.py --editor-pairs` verifies both
+   `node prototypes/rune/scripts/verify-chat.mjs --editor-pairs` verifies both
    editors on Windows; native checks also cover reverse Unicode selections,
    literal clipboard and IME input, and undo.
 4. **Macro playback — fixed for local editing.** On two lines `ab` and `cd`,
@@ -83,7 +83,7 @@ all examples are ASCII. These observations record gaps, not passing tests.
 5. **Dot-repeat caret — fixed after audit.** `ciwX<Esc>j0.` on `one two` and
    `three four` produces `X two` and `X four`, with the final caret at 6 in
    both clients. The following `x` removes `X` instead of the adjacent space.
-   `python3 prototypes/rune/scripts/verify-chat.py --vim-replay` checks both
+   `node prototypes/rune/scripts/verify-chat.mjs --vim-replay` checks both
    replay paths, the recording indicator, paired insertion, undo and refusals.
 
 Controls: keyboard Visual deletion (`vllld` on `one two three`) and committed

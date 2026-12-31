@@ -51,7 +51,7 @@ those existing tokens to `appearance.rs` does not change proposal paint.
 
 - Workspace tests include source geometry, light row selection, full saved text,
   no embedded duplicate sidebar, timezone/invalid-time/failure formatting.
-- `scripts/verify-schedule-ui.py`: 21 isolated Windows D3D12 hardware scenarios:
+- `scripts/verify-schedule-ui.mjs`: 21 isolated Windows D3D12 hardware scenarios:
   dark/light, kind filters, search/clear, collapse, three alternate selections,
   pre-run review, project creation, scrolled actions, delete review, edit,
   technical disclosure, initial/cached errors, empty state, hidden sidebar, 125%.

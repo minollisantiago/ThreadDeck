@@ -72,7 +72,7 @@ click and uses the fixed first-party repository URL.
 
 - Scoped workspace: **202 tests passed** (195 application plus 7 companion
   tests), excluding unrelated unfinished Vim/research changes.
-- `scripts/verify-interface-popup.py`: **32 Windows/DX12 hardware scenarios**:
+- `scripts/verify-interface-popup.mjs`: **32 Windows/DX12 hardware scenarios**:
   exact bounds in both modes, every accent and background, native switch writes,
   pause guards, unavailable tray, preference persistence across processes, load
   errors, focus, keyboard guards, tooltips, close/Escape/outside dismissal,

@@ -1,7 +1,7 @@
 // Capture the real Electron renderer with the same read-only native transcript fixture.
 import { build } from 'vite'
 import { chromium } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
+import { component_messages, transcript_messages } from './verify-chat.mjs'
 import { createServer } from 'node:http'
 import { readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url))
 const rich = process.argv.includes('--rich')
 const output = `/tmp/opencode/rune-chat${rich ? '-rich' : ''}-reference`
 await mkdir(output, { recursive: true })
-const fixture = JSON.parse(execFileSync('python3', ['-B', '-c', `import importlib.util,json; s=importlib.util.spec_from_file_location('fixture',${JSON.stringify(path.join(root, 'prototypes/rune/scripts/verify-chat.py'))}); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); print(json.dumps(m.${rich ? 'component_messages' : 'transcript_messages'}()))`], { encoding: 'utf8' }))
+const fixture = rich ? component_messages() : transcript_messages()
 await build({ root, build: { outDir: path.join(output, 'build'), emptyOutDir: true } })
 const server = createServer(async (req, res) => {
   try {

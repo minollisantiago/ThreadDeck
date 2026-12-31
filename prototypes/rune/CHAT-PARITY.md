@@ -127,12 +127,12 @@ The allowlist matches `shared/audio.ts`, including explicit MIME precedence.
 Byte-range/Content-Length responses are necessary: the actual Windows test caught
 duration decoding working while seeking silently reset to zero without them.
 
-`scripts/verify-playback.py` exercises real Windows WebView2 WAV and WebM/Opus
+`scripts/verify-playback.mjs` exercises real Windows WebView2 WAV and WebM/Opus
 decoding with silent generated audio, real keyboard play/seek, pause/speed/volume,
 waveform, light/dark rendering, malformed/hostile input, speculative network denial,
 Escape and input-EOF shutdown. It never opens a microphone. Other allowlisted
 codecs are runtime-dependent and are not claimed independently decoded by this test.
-`scripts/verify-chat.py --playback-only` verifies the real Rune fetch/acknowledgement,
+`scripts/verify-chat.mjs --playback-only` verifies the real Rune fetch/acknowledgement,
 missing-companion and bounded/MIME/error/late-close paths using temporary state and
 synthetic loopback attachment bytes. Neither suite transcribes, uploads or submits.
 Separate-window player placement intentionally differs from Electron's inline UI;
@@ -171,7 +171,7 @@ Separate Attach transfers one bounded recording using strict sequenced IPC into
 the helper and length-prefixed metadata/bytes on stdout, then exits. It has no
 submission/upload capability of its own. Rune integration below owns uploads.
 
-`scripts/verify-recorder.py` uses only a temporary `ThreadDeck-Rune-Verify.exe`
+`scripts/verify-recorder.mjs` uses only a temporary `ThreadDeck-Rune-Verify.exe`
 and generated WebAudio streams substituted before any Start click. Actual native
 WebView2 tests verify WebM/Opus output, signal, keyboard start/pause/resume/finish,
 paused clock, released tracks, dark/light previews, explicit bounded Attach,
@@ -201,7 +201,7 @@ uploading. Completed recording bytes are not persisted to disk: a process crash
 loses unattached bytes, but restart never recaptures/reuploads/resends. A saved
 acknowledged file restores with the existing reattachment requirement.
 
-`verify-chat.py --recording-only` drives the real Rune helper with generated silent
+`verify-chat.mjs --recording-only` drives the real Rune helper with generated silent
 WebM bytes (no hardware/OS permission request), then verifies protected upload,
 strict durable-before-POST Send/Queue, failed-byte preview/retry controls, identical
 retry bytes/new owner, no send before upload ACK, original-target completion after

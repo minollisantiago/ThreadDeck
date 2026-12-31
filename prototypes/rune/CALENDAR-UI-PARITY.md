@@ -71,7 +71,7 @@ Hidden sidebars are not duplicated below the timeline.
 - Workspace regression tests include measured toolbar/day/hour geometry,
   summary placement, unavailable-vs-zero heatmap evidence, hidden sidebar,
   exact report identity, DST, range-scoped scroll and guarded collection.
-- `scripts/verify-calendar-ui.py`: isolated Windows D3D12 hardware scenarios:
+- `scripts/verify-calendar-ui.mjs`: isolated Windows D3D12 hardware scenarios:
   light/dark, project filtering/clearing, linked/unlinked details, source details,
   close/focus recovery, unavailable/available repository details, token/coverage
   disclosures, settings/invalid range/saved snapshot, week navigation, status

@@ -502,7 +502,7 @@ This uses Rune's frame/offset motion, not a per-frame application timer or CSS.
 Offline native capture (from the repo root, after the Windows build):
 
 ```sh
-python3 prototypes/rune/scripts/verify-sidebar-motion.py
+node prototypes/rune/scripts/verify-sidebar-motion.mjs
 ```
 
 The script captures 150 D3D12 frames on the synthetic 1,000-message workload,
@@ -516,7 +516,7 @@ display-present latency measurements.
 
 ```sh
 node prototypes/rune/scripts/capture-reference.mjs
-python3 prototypes/rune/scripts/verify-chat.py
+node prototypes/rune/scripts/verify-chat.mjs
 ```
 
 The first command builds the **actual Electron renderer source** in a temporary
@@ -538,7 +538,7 @@ An
 optional real-avatar check covers the path that HTTP-only fixtures cannot:
 
 ```sh
-python3 prototypes/rune/scripts/verify-avatar.py "$DISCORD_USER_ID"
+node prototypes/rune/scripts/verify-avatar.mjs "$DISCORD_USER_ID"
 ```
 
 It requests the selected public profile through the existing bridge, then uses
@@ -619,10 +619,10 @@ From `prototypes/rune`, `cargo test --locked` covers matching, journal exclusivi
 terminal-state locks and non-destructive restoration. After the Windows build:
 
 ```sh
-python3 prototypes/rune/scripts/verify-chat.py
+node prototypes/rune/scripts/verify-chat.mjs
 ```
 
-Run that Python command from the repo root in WSL. It copies a **separate test
+Run that Node command from the repo root in WSL. It copies a **separate test
 executable**, uses temporary app state and an isolated loopback HTTP fixture,
 then removes its test state/executable. It never submits to the real backend.
 The Windows RTX/D3D12 suite verifies draft isolation; multiline/keyboard actions;

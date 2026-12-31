@@ -24,10 +24,12 @@ cargo="${CARGO_HOME:-$HOME/.cargo}/bin/cargo"
 "$cargo" build --locked --target x86_64-pc-windows-gnu --profile preview
 # GNU WebView2 uses Microsoft's loader DLL. Bundle it beside the standalone
 # companion; the Rune app does not import it and still starts without WebView2.
-"$cargo" metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-gnu | python3 -c '
-import json, pathlib, shutil, sys
-packages = [p for p in json.load(sys.stdin)["packages"] if p["name"] == "webview2-com-sys"]
-assert len(packages) == 1, "Expected one locked WebView2 loader"
-loader = pathlib.Path(packages[0]["manifest_path"]).parent / "x64/WebView2Loader.dll"
-shutil.copy2(loader, "target/x86_64-pc-windows-gnu/preview/WebView2Loader.dll")
+"$cargo" metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-gnu | node --input-type=module -e '
+import { readFileSync, copyFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+const metadata = JSON.parse(readFileSync(0, "utf8"))
+const packages = metadata.packages.filter(p => p.name === "webview2-com-sys")
+if (packages.length !== 1) throw Error("Expected one locked WebView2 loader")
+const loader = join(dirname(packages[0].manifest_path), "x64/WebView2Loader.dll")
+copyFileSync(loader, join(metadata.target_directory, "x86_64-pc-windows-gnu/preview/WebView2Loader.dll"))
 '
