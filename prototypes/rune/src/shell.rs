@@ -297,7 +297,6 @@ pub fn browser(s: &State) -> El {
             let attention = project.sessions.iter().filter(|session| ["input", "permission", "error"].contains(&session.status.as_str())).count();
             let unread_count = project.sessions.iter().filter(|session| unread(s, session)).count();
             let mut pills = row().gap(6.0).center_y();
-            let light = (s.preferences.mode == Mode::Light).then(|| s.preferences.light_cards());
             if s.preferences.state_groups {
                 let count = rows.len();
                 pills = pills.child(status(s, &format!("{count} {}", if count == 1 { "thread" } else { "threads" }), "idle"));
@@ -316,7 +315,7 @@ pub fn browser(s: &State) -> El {
                     .child(pills)
                     .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| { if !s.preferences.state_groups { crate::read_actions::project_menu(s, project_index, project_anchor.clone(), tx); } }))
                     .on_press(move |s: &mut State| { if !s.preferences.collapsed.remove(&key) { s.preferences.collapsed.insert(key.clone()); } s.save_preferences(); });
-            let heading = heading.hover_fill(if light.is_some() { t.row } else { appearance::mix(t.row, t.surface, 0.35) })
+            let heading = heading.hover_fill(if s.preferences.mode == Mode::Light { t.row } else { appearance::mix(t.row, t.surface, 0.35) })
                 .hover_motion(sidebar_motion(), sidebar_motion());
             let mut header = row().key(format!("project-heading-{name}")).w_full().px(2.0).gap(6.0).center_y().child(heading);
             if !s.preferences.state_groups && unread_count > 0 {
@@ -337,9 +336,7 @@ pub fn browser(s: &State) -> El {
                 let (width, ink) = thread_line(s, active.is_some());
                 header = header.child(el().key(format!("project-stem-{name}")).absolute(8.0, 37.0).size(width, 13.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(ink));
             }
-            let mut group = col().key(format!("group-{name}")).w_full().radius(15.0);
-            if let Some(card) = light { group = group.padding(1.0).fill(t.surface).border(1.0, card.edge); }
-            group = group.child(header);
+            let mut group = col().key(format!("group-{name}")).w_full().child(header);
             if !collapsed {
                 let mut children = col().key(format!("rows-{name}")).w_full().pl(9.0).pr(2.0).pb(9.0);
                 let count = rows.len();
