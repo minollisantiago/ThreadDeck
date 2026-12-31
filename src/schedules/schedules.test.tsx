@@ -43,7 +43,7 @@ it('reuses project tree rows, full saved prompts and the main pane', async () =>
   const header = within(document.querySelector('.schedule-pane .chat-pane-header') as HTMLElement)
   expect(header.queryByRole('button', { name: 'Edit schedule' })).toBeNull()
   expect(header.queryByRole('button', { name: 'Toggle session sidebar' })).toBeNull()
-  expect(header.getByRole('button', { name: 'Refresh schedules' })).toBeTruthy()
+  expect(header.queryByRole('button', { name: 'Refresh schedules' })).toBeNull()
   expect(document.querySelector('.schedule-lede')).toBeNull()
   expect(within(screen.getByRole('region', { name: 'Actions' })).getAllByRole('button')).toHaveLength(3)
   expect(screen.getAllByText('Full saved prompt')).toHaveLength(1)
@@ -192,7 +192,7 @@ it('hides empty projects and filtered-out groups while keeping all projects avai
   fireEvent.click(screen.getByRole('button', { name: 'All' }))
   expect(screen.getByRole('button', { name: 'Toggle schedules for NaturalGas' })).toBeTruthy()
   tasks = []
-  fireEvent.click(screen.getAllByRole('button', { name: 'Refresh schedules' })[0])
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh schedules' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: /Toggle schedules for/ })).toBeNull())
   expect(screen.getByText('No schedules yet. Use New schedule to add one.')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'New schedule' }))

@@ -54,7 +54,7 @@ test('schedule icon actions expose thread-style tooltips on hover and keyboard f
     await page.mouse.move(0, 0)
     await expect(page.getByRole('tooltip')).toHaveCount(0)
   }
-  const refresh = page.locator('.schedule-pane').getByRole('button', { name: 'Refresh schedules', exact: true })
+  const refresh = manager.getByRole('button', { name: 'Refresh schedules', exact: true })
   await refresh.focus()
   await expect(page.getByRole('tooltip')).toHaveText('Refresh schedules')
   await page.keyboard.press('Escape')
@@ -113,7 +113,7 @@ for (const width of [430, 1600]) test(`project sidebar opens tasks and edits in 
   const header = page.locator('.schedule-pane .chat-pane-header')
   await expect(header.getByRole('button', { name: 'Edit schedule', exact: true })).toHaveCount(0)
   await expect(header.locator('.chat-sidebar-toggle[aria-expanded=true]')).toHaveCount(0)
-  await expect(header.getByRole('button', { name: 'Refresh schedules', exact: true })).toBeVisible()
+  await expect(header.getByRole('button', { name: 'Refresh schedules', exact: true })).toHaveCount(0)
   if (width > 1433) await expect(header.getByRole('button', { name: 'Toggle session sidebar' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Edit schedule', exact: true }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Edit schedule' })
