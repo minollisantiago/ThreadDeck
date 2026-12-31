@@ -53,26 +53,9 @@ pub fn latest(s:&State)->El {
 pub fn footer(s:&State,feedback:&str,interrupt:bool,disabled:bool)->El {
     let t=s.preferences.theme();
     let mut foot=row().key("composer-foot").w_full().pt(10.0).gap(8.0).center_y().flex_wrap();
-    if !s.composer.expanded {
-        foot=foot.child(row().gap(6.0).center_y()
-            .child(el().key("composer-shortcut-hint").px(4.0).py(2.0).border(1.0,t.rule).radius(4.0)
-                .child(text("Ctrl P · P").font(TextStyle::new(9.0,400.0).lh(9.5)).color(t.subtle)))
-            .child(text("expand editor").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle)));
-    }
     foot=foot.child(el().grow(1.0));
     if interrupt {foot=foot.child(el().key("send-now").role("button").label("Send now / interrupt").focusable(true).disabled(disabled).focus_ring(2.0,3.0,t.accent)
         .child(text("Send now / interrupt").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.ink)).on_press(|s:&mut State,tx:&mut Tx|crate::composer::send(s,tx,"send")));}
     if !feedback.is_empty(){foot=foot.child(text(feedback).key("composer-feedback").role("status").font(TextStyle::new(10.0,400.0).lh(15.5)).color(t.subtle).min_w(0.0).shrink().wrap());}
     foot
-}
-pub fn storage(s:&State)->El {
-    let t=s.preferences.theme();
-    let expanded=crate::upload_storage::inline_open(s);
-    let summary=row().key("composer-upload-storage").role("button").label("Upload storage").expanded(expanded)
-        .controls(if expanded{"upload-storage-panel"}else{""}).focusable(true).h(17.05).gap(4.0).center_y().focus_ring(2.0,3.0,t.accent)
-        .child(symbol(if expanded{"ChevronDown"}else{"ChevronRight"},8.0,t.subtle)).child(text("Upload storage").font(TextStyle::new(11.0,400.0).lh(17.05).tracking(0.4)).color(t.subtle))
-        .on_press(crate::upload_storage::toggle_inline);
-    let mut details=rune::col().mt(6.0).w_full().items_start().child(summary);
-    if expanded { details=details.child(crate::upload_storage::view(s)); }
-    details
 }

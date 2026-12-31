@@ -1684,36 +1684,37 @@ exit $p.ExitCode`
       )
     }
     async function storage_checks() {
-      var storage_open = [tap(0.6, 'thread-0'), tap(0.95, 'composer-upload-storage')]
+      var storage_open = [tap(0.6, 'thread-0'), tap(0.9, 'settings-trigger'), tap(1.2, 'upload-storage-open')]
       reset()
       var draft = 'Keep this draft'
-      var events = [tap(0.6, 'thread-0'), tap(0.9, `composer-${A}`), typing(1, draft), tap(1.5, 'composer-upload-storage')]
-      var [nodes, _] = await capture('storage-inline', events, 2.6)
+      var events = [tap(0.6, 'thread-0'), tap(0.9, `composer-${A}`), typing(1, draft), tap(1.3, 'settings-trigger'), tap(1.6, 'upload-storage-open')]
+      var [nodes, _] = await capture('storage-settings', events, 2.6)
       v.check(
         v.present(
           Array.from(nodes).some(
             (n) =>
-              v.get(n, 'key') === 'upload-storage-usage' && v.contains(v.get(n, 'text', ''), '1.0 MiB / 2048.0 MiB · 2 files'),
+              v.get(n, 'key') === 'upload-storage-usage' && v.contains(v.get(n, 'text', ''), '1.0 MiB'),
           ),
         ),
       )
-      v.check(!v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'dock-popup')))
+      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'dock-popup')))
+      v.check(!Array.from(nodes).some(n => ['composer-shortcut-hint', 'composer-upload-storage'].includes(n.key)))
       v.check(
         v.present(Array.from(nodes).some((n) => v.equal(v.get(n, 'key'), `composer-${A}`) && v.equal(v.get(n, 'text'), draft))),
       )
-      v.copy(path.join(root, 'storage-inline/screen.png'), '/tmp/opencode/rune-storage-inline.png')
+      v.copy(path.join(root, 'storage-settings/screen.png'), '/tmp/opencode/rune-storage-settings.png')
       var [nodes, _] = await capture(
         'storage-collapse',
         events.concat([
           tap(1.9, 'upload-storage-clean'),
-          tap(2.2, 'composer-upload-storage'),
-          tap(2.6, 'composer-upload-storage'),
+          tap(2.2, 'storage-back'),
+          tap(2.6, 'upload-storage-open'),
         ]),
         3.5,
       )
       v.check(!v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'upload-storage-confirm')))
       v.check(
-        state.storage_reads === 3 &&
+        state.storage_reads === 2 &&
           !v.present(v.get(state, 'storage_cleans')) &&
           !v.present(state.submits) &&
           !v.present(state.uploads),
@@ -1726,7 +1727,7 @@ exit $p.ExitCode`
       )
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'upload-storage-usage')))
       v.check(v.get(state, 'storage_reads') === 1 && !v.present(v.get(state, 'storage_cleans')) && !v.present(state.submits))
-      console.log('PASS: inline accounting preserves draft; collapse and cancel send no mutation.')
+      console.log('PASS: storage settings preserve drafts; back and cancel send no mutation.')
       reset()
       var clean = storage_open.concat([tap(1.5, 'upload-storage-clean'), tap(2, 'upload-storage-confirm')])
       var [nodes, _] = await capture('storage-clean-confirmed', clean, 3)
@@ -1754,8 +1755,8 @@ exit $p.ExitCode`
       reset('storage-unavailable')
       var [nodes, _] = await capture(
         'storage-unavailable',
-        [tap(0.6, `review-open-${A}`), tap(1.1, 'composer-upload-storage')],
-        2,
+        [tap(0.6, `review-open-${A}`), tap(1.1, 'workspace-menu'), tap(1.5, 'settings-trigger'), tap(1.9, 'upload-storage-open')],
+        2.6,
         undefined,
         undefined,
         undefined,
@@ -2537,7 +2538,7 @@ exit $p.ExitCode`
         reset('editor-parity')
         var focus = [
           tap(0.6, 'thread-0'),
-          tap(0.95, 'composer-upload-storage'),
+          tap(0.95, 'theme-toggle'),
           { t: 1.4, type: 'key', name: 'p', cmd: true, ctrl: true },
         ]
         var [nodes, _] = await capture('editor-focus-shortcut', focus, 2.1)

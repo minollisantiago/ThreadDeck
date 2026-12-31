@@ -69,6 +69,7 @@ fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
 }
 pub(crate) fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
     s.shell.popup = (s.shell.popup != Some(popup)).then_some(popup);
+    if s.shell.popup == Some(Popup::Interface) { crate::upload_storage::refresh(s); }
     if s.shell.popup.is_some() {
         let first = if option_trigger(popup).is_some() {
             sidebar_options(s).into_iter().find(|item| item.enabled).map_or("dock-popup", |item| item.key)
@@ -460,7 +461,7 @@ fn sidebar_options_key(s: &mut State, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
 
 pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
-    if popup == Popup::Interface {return crate::interface_popup::view(s,viewport);}
+    if matches!(popup, Popup::Interface | Popup::Storage) {return crate::interface_popup::view(s,viewport);}
     if popup == Popup::Profile {return crate::profile_popup::view(s,viewport);}
     if let Some((trigger, title)) = option_trigger(popup) {
         let items = sidebar_options(s);
@@ -484,7 +485,6 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     }
     let (title, trigger, content) = match popup {
         Popup::Desktop => ("Desktop notifications", "settings-trigger", crate::desktop::settings(s)),
-        Popup::Storage => ("Upload storage", "settings-trigger", crate::upload_storage::view(s)),
         _ => return el(), // The keyboard reference mounts over the full window.
     };
     let mut body = col().w_full().gap(12.0).padding(18.0).child(content);

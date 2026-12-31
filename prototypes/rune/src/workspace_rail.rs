@@ -157,7 +157,7 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
                 s.preferences.mode = if s.preferences.mode == Mode::Dark { Mode::Light } else { Mode::Dark }; s.save_preferences();
             }))
             .child(button(s, "settings-trigger", "Settings", "App controls", false, true, |s, tx| shell::toggle_popup(s, Popup::Interface, tx))
-                .help("Customize interface").expanded(s.shell.popup == Some(Popup::Interface)).controls("dock-popup")
+                .help("Settings").expanded(matches!(s.shell.popup, Some(Popup::Interface | Popup::Storage))).controls("dock-popup")
                 .on_drawn_layout(|s: &mut State, [_, y, _, h]| s.shell.rail.settings_bottom = Some(y + h)))
             .child(button(s,"rail-preview","Monitor","Open local app preview",false,false,crate::local_preview::open)
                 .help("Local app preview (experimental)"))

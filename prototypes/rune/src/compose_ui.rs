@@ -200,7 +200,6 @@ pub fn view(s: &State) -> El {
     for (key, role, message) in [
         ("recording-attachment-warning", "alert", (capturing && s.composer.recording.attachment_blocked).then_some("Stop or cancel your recording before attaching another file.")),
         ("upload-protection-error", "alert", s.upload_refs.error.as_deref()),
-        ("upload-storage-error", "alert", crate::upload_storage::inline_error(s)),
         ("composer-feedback", "status", feedback.as_deref()),
     ] {
         if let Some(message) = message {
@@ -368,8 +367,8 @@ pub fn view(s: &State) -> El {
     let hint = if !has_warning && s.composer.expanded && s.preferences.vim_enabled() && s.composer.vim_editor.as_ref().is_some_and(|(key, editor)| key == thread && editor.command.is_some()) {
         "Vim command line · Enter applies locally · Escape cancels · never sends"
     } else { "" };
-    if !s.composer.expanded||working||!hint.is_empty(){panel=panel.child(crate::composer_chrome::footer(s,hint,working,blocked||empty||too_long));}
-    panel.child(crate::composer_chrome::storage(s))
+    if working||!hint.is_empty(){panel=panel.child(crate::composer_chrome::footer(s,hint,working,blocked||empty||too_long));}
+    panel
 }
 pub fn outgoing(s: &State) -> El {
     let Some(thread) = s.draft_key().filter(|_| !s.replay_mode) else { return el(); };

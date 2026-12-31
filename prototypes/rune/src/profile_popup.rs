@@ -32,7 +32,6 @@ fn native_tools(s:&State)->El{
             ("diagnostics-toggle",if s.preferences.diagnostics{"Hide renderer diagnostics"}else{"Show renderer diagnostics"},toggle_diagnostics as fn(&mut State,&mut Tx)),
             ("replay-mode","Streaming replay",replay),("refresh","Refresh projects",refresh),
         ]{tools=tools.child(button(s,key,label,false,callback).child(text(label).font(font(10.0,400.0)).color(t.text).w_full().wrap()));}
-        if !s.demo{tools=tools.child(button(s,"upload-storage-open","Upload storage",false,crate::upload_storage::open).child(text("Upload storage").font(font(10.0,400.0)).color(t.text)));}
         if cfg!(windows)&&!s.demo{tools=tools.child(button(s,"desktop-settings-open","Desktop notifications and quit",false,|s,tx|{s.shell.popup=Some(Popup::Desktop);tx.focus("popup-close",true);}).child(text("Desktop notifications and quit").font(font(10.0,400.0)).color(t.text).w_full().wrap()));}
         out=out.child(tools);
     }out

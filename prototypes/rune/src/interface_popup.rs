@@ -49,6 +49,24 @@ pub fn view(s:&State,viewport:(f32,f32))->El {
     // Like useDockPopover, follow the real trigger even after scrolling the rail.
     let bottom = s.shell.rail.settings_bottom.unwrap_or(viewport.1 - 12.0);
     let max_height = (bottom.min(viewport.1 - 12.0) - 12.0).max(0.0);
+    let storage = s.shell.popup == Some(Popup::Storage);
+    let (title, leading, body) = if storage {
+        let back = el().key("storage-back").role("button").label("Back to settings").focusable(true).size(32.0,32.0).center().radius(8.0).hover_fill(t.hover).focus_ring(2.0,2.0,t.ink)
+            .child(shell::icon(s,"ArrowLeft",17.0,t.muted)).on_press(crate::upload_storage::back);
+        ("Upload storage", back, crate::upload_storage::view(s))
+    } else { ("Settings", glyph("Settings",17.0,t.muted), settings_body(s)) };
+    col().key("dock-popup").role("dialog").label(title).w(380.0_f32.min(viewport.0-24.0)).max_h(max_height).padding(1.0).fill(t.surface).border(1.0,appearance::mix(t.muted,t.surface,0.25)).radius(15.0)
+        .shadow(14.0,45.0,rune::Color::BLACK.alpha(1.0/3.0)).frame_motion(Anim::INSTANT)
+        .anchored_fit("settings-trigger",Side::Right,Align::End,20.0).anchored_margin(12.0).focus_return("settings-trigger").modal_tx(true,shell::close)
+        .child(row().key("interface-heading").w_full().h(68.0).min_h(68.0).px(18.0).center_y().gap(8.0)
+            .child(leading)
+            .child(text(title).key("interface-title").font(TextStyle::new(13.0,500.0).lh(17.0).tracking(0.2)).color(t.text).grow(1.0).min_w(0.0))
+            .child(el().key("popup-close").role("button").label("Close settings").help("Close settings").focusable(true).size(32.0,32.0).radius(8.0).center().hover_group().hover_fill(t.hover).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,2.0,t.ink)
+                .child(glyph("X",18.0,t.muted).group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).on_press(shell::close)))
+        .child(body.min_h(0.0).max_h((max_height-70.0).max(0.0)).scroll(ScrollSpec::default()))
+}
+fn settings_body(s:&State)->El {
+    let t=s.preferences.theme();
     let palettes=row().key("interface-palettes").role("group").label("Accent color").gap(7.0).h(23.0)
         .children([(Palette::Pink,"pink"),(Palette::Lavender,"lavender"),(Palette::Blue,"blue"),(Palette::Green,"green"),(Palette::Peach,"peach")].into_iter().map(|(value,name)|accent(s,value,name)));
     let mut backgrounds=row().key("interface-backgrounds").role("group").label(if s.preferences.mode==Mode::Dark{"Dark theme background"}else{"Light theme background"}).gap(7.0).h(23.0);
@@ -75,17 +93,16 @@ pub fn view(s:&State,viewport:(f32,f32))->El {
     let links=row().key("interface-links").w_full().pt(15.0).gap(6.0).border_sides([1.0,0.0,0.0,0.0],t.rule)
         .child(link(s,"interface-github","GitHub","Github",69.0,|s,tx|{if let Err(error)=tx.open_url_redacted("https://github.com/minollisantiago/ThreadDeck"){s.shell.error=Some(error.to_string());}}))
         .child(link(s,"shortcuts-open","Keyboard shortcuts","Keyboard",148.0,crate::keyboard_reference::open));
-    let mut body=col().key("interface-body").w_full().px(18.0).pb(18.0).child(interface).child(el().h(20.0)).child(notifications).child(el().h(18.0)).child(links);
+    let drive = &Icon{name:"interface-drive",view:24.0,body:r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 12 6 5h12l3 7v7H3zM3 12h18M6 16h1m2 0h1"/>"#};
+    let storage = row().key("upload-storage-open").role("button").label("Upload storage").focusable(true).focus_ring(2.0,2.0,t.ink)
+        .w_full().h(56.0).border_sides([1.0,0.0,0.0,0.0],t.rule).gap(10.0).center_y().hover_fill(t.hover)
+        .child(rune::icon(drive,16.0).color(t.muted).a11y_hidden())
+        .child(text("Upload storage").font(TextStyle::new(12.0,400.0)).color(t.text).grow(1.0))
+        .child(text(crate::upload_storage::summary(s)).font(TextStyle::new(11.0,400.0)).color(t.muted))
+        .child(shell::icon(s,"ChevronRight",15.0,t.muted)).on_press(crate::upload_storage::open);
+    let mut body=col().key("interface-body").w_full().px(18.0).pb(18.0).child(interface).child(el().h(20.0)).child(notifications).child(el().h(14.0)).child(storage).child(links);
     if let Some(error)=&s.shell.error {body=body.child(text(error.clone()).role("alert").font(TextStyle::new(11.0,400.0)).color(t.danger).w_full().wrap());}
-    col().key("dock-popup").role("dialog").label("Interface & notifications").w(380.0_f32.min(viewport.0-24.0)).max_h(max_height).padding(1.0).fill(t.surface).border(1.0,appearance::mix(t.muted,t.surface,0.25)).radius(15.0)
-        .shadow(14.0,45.0,rune::Color::BLACK.alpha(1.0/3.0)).frame_motion(Anim::INSTANT)
-        .anchored_fit("settings-trigger",Side::Right,Align::End,20.0).anchored_margin(12.0).focus_return("settings-trigger").modal_tx(true,shell::close)
-        .child(row().key("interface-heading").w_full().h(68.0).min_h(68.0).px(18.0).center_y().gap(8.0)
-            .child(glyph("Settings",17.0,t.muted))
-            .child(text("Interface & notifications").key("interface-title").font(TextStyle::new(13.0,500.0).lh(17.0).tracking(0.2)).color(t.text).grow(1.0).min_w(0.0))
-            .child(el().key("popup-close").role("button").label("Close interface popup").help("Close interface popup").focusable(true).size(32.0,32.0).radius(8.0).center().hover_group().hover_fill(t.hover).hover_motion(Anim::INSTANT,Anim::INSTANT).focus_ring(2.0,2.0,t.ink)
-                .child(glyph("X",18.0,t.muted).group_color(t.text).group_motion(Anim::INSTANT,Anim::INSTANT)).on_press(shell::close)))
-        .child(body.min_h(0.0).max_h((max_height-70.0).max(0.0)).scroll(ScrollSpec::default()))
+    body
 }
 
 #[cfg(test)]
@@ -100,8 +117,8 @@ mod tests {
     fn click(rt:&mut rune::Runtime<State>,key:&str){let(x,y)=rt.find(key).unwrap_or_else(||panic!("missing {key}"));rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);}
     #[test] fn production_popup_dimensions_and_section_positions_match_in_both_modes(){
         for light in[false,true]{let rt=runtime(light);
-            assert_eq!(rt.presented("dock-popup").unwrap().0,[82.0,215.0,380.0,594.0]);
-            for(key,rect)in[("interface-heading",[83.0,216.0,378.0,68.0]),("interface-section",[101.0,284.0,342.0,157.0]),("interface-notifications",[101.0,461.0,342.0,264.0]),("desktop-paused",[101.0,510.0,342.0,43.0]),("desktop-paused-track",[411.0,522.0,32.0,19.0]),("interface-links",[101.0,743.0,342.0,47.0])]{assert_eq!(rt.presented(key).unwrap().0,rect,"{key}");}
+            assert_eq!(rt.presented("dock-popup").unwrap().0,[82.0,163.0,380.0,646.0]);
+            for(key,rect)in[("interface-heading",[83.0,164.0,378.0,68.0]),("interface-section",[101.0,232.0,342.0,157.0]),("interface-notifications",[101.0,409.0,342.0,264.0]),("desktop-paused",[101.0,458.0,342.0,43.0]),("desktop-paused-track",[411.0,470.0,32.0,19.0]),("upload-storage-open",[101.0,687.0,342.0,56.0]),("interface-links",[101.0,743.0,342.0,47.0])]{assert_eq!(rt.presented(key).unwrap().0,rect,"{key}");}
             assert!(rt.find("mode-dark").is_none());assert!(rt.find("diagnostics-toggle").is_none());
         }
     }
