@@ -11,7 +11,7 @@ handle supplied by a web page. Revalidate the source identity before recording.
 
 The proof reads only a generated 640×360 timer window with matching title nonce
 and process ID. It enumerates monitors without reading their contents. The
-Python driver generates audio tones. It requires no microphone or user video.
+Node driver generates audio tones. It requires no microphone or user video.
 
 1. Build the pinned crate with `cargo build --locked --target x86_64-pc-windows-gnu`
    from this directory. For WSL with Rune's LLVM-MinGW install, run the following
@@ -25,11 +25,11 @@ Python driver generates audio tones. It requires no microphone or user video.
    cargo build --locked --target x86_64-pc-windows-gnu
    ```
 
-2. From WSL, use Python with PyAV and NumPy, the Rune install's `libunwind.dll`
-   and the repo's `ffmpeg-static` (or set `FFMPEG_BIN`). Run `python verify.py`
-   and `python verify.py --electron` sequentially. Set `ELECTRON_BIN` to the WSL
+2. From WSL, use Node, the Rune install's `libunwind.dll`
+   and the repo's `ffmpeg-static` (or set `FFMPEG_BIN`). Run `node verify.mjs`
+   and `node verify.mjs --electron` sequentially. Set `ELECTRON_BIN` to the WSL
    path of the Windows executable if using a different Electron installation.
-3. Inspect `artifacts/screen-capture/{native,electron}.mp4`. The Electron host
+3. The probe verifies the encoded fixture in memory. The Electron host
    puts a non-focusable magenta test bar over the fixture. The probe rejects
    leaked magenta pixels and any frames in the scheduled pauses [1,2) and
    [3.5,4.5) seconds. Six seconds become four. In both files, expect green and
