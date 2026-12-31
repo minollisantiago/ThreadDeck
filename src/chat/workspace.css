@@ -43,7 +43,7 @@
 .chat-manager .session-row[data-selected=true] { background: var(--row); }
 .chat-manager .session-row .session-copy { padding-left: 6px; }
 /* Use the copy's pseudo-element: the row's own pseudo-elements draw tree connectors. */
-.chat-manager .session-row[data-selected=true]:not([data-session-id]) .session-copy::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; max-height: calc(100% - 16px); border-radius: 2px; background: var(--accent); pointer-events: none; }
+.chat-manager .session-row[data-selected=true]:not([data-session-id], .schedule-tree-row) .session-copy::before { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: 3px; height: 20px; max-height: calc(100% - 16px); border-radius: 2px; background: var(--accent); pointer-events: none; }
 /* Trace only the visible path, in display order (including pinned and filtered rows). */
 .chat-manager #thread-projects {
   --thread-path: var(--selection-ink, var(--accent));

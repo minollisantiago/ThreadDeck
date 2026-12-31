@@ -20,6 +20,29 @@ for (const example of [
     expect(mutations).toHaveLength(0)
   })
 })
+test('schedule options reveal a filtered, collapsed error without running it', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1050 })
+  const { mutations } = await fixture(page, false, false, [fixtureTask, {
+    ...fixtureTask, id: 4, name: 'Send reminder', kind: 'at', status: 'failed', lastError: 'Channel unavailable', editable: false,
+  }])
+  const options = page.getByRole('button', { name: 'Schedule options' })
+  const failed = page.getByRole('button', { name: 'Send reminder', exact: true })
+  await expect(failed).toBeVisible()
+  await options.click()
+  await page.getByRole('menuitem', { name: 'Collapse all' }).click()
+  await expect(failed).toHaveCount(0)
+  await expect(page.getByRole('img', { name: 'Schedule error' })).toBeVisible()
+  await page.getByRole('button', { name: 'Recurring', exact: true }).click()
+  await options.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Expand all' })).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(page.getByRole('menuitem', { name: 'Jump to error' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(failed).toBeFocused()
+  await expect(failed).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('.schedule-row-error')).toHaveText('Failed: Channel unavailable')
+  expect(mutations).toHaveLength(0)
+})
 test('schedule icon actions expose thread-style tooltips on hover and keyboard focus', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1050 })
   await fixture(page)
@@ -37,6 +60,12 @@ test('schedule icon actions expose thread-style tooltips on hover and keyboard f
   await page.keyboard.press('Escape')
   await expect(page.getByRole('tooltip')).toHaveCount(0)
 })
+async function openNavigation(page: Page) {
+  if (page.viewportSize()?.width !== 430) return
+  const dismiss = page.getByRole('button', { name: 'Close sidebar', exact: true })
+  if (await dismiss.isVisible()) await dismiss.press('Enter')
+  await page.getByRole('button', { name: 'Open workspace navigation' }).click()
+}
 async function fixture(page: Page, unavailable = false, losePostResponse = false, initialTasks = [fixtureTask], namesSupported = true) {
   const mutations: Record<string, unknown>[] = []
   let tasks = structuredClone(initialTasks), state = 'succeeded', runSessionId: string | null = 'ses_scheduled'
@@ -62,6 +91,7 @@ async function fixture(page: Page, unavailable = false, losePostResponse = false
     return route.fulfill({ status: unavailable ? 503 : 200, json: unavailable ? { code: 'unsupported', error: 'Schedules need the updated local Kimaki bridge' } : { schedules: tasks, checkedAt: Date.now(), namesSupported } })
   })
   await page.goto('/')
+  await openNavigation(page)
   await page.getByRole('button', { name: 'Schedules', exact: true }).click()
   return { mutations, setState(value: string) { state = value }, notificationOnly() { runSessionId = null } }
 }
@@ -95,7 +125,8 @@ for (const width of [430, 1600]) test(`project sidebar opens tasks and edits in 
   expect(mutations).toHaveLength(1)
   expect(mutations[0].changes).toEqual({ prompt: 'Updated full instruction\n\nSecond paragraph stays intact.' })
   if (width <= 1433) {
-    await header.getByRole('button', { name: 'Toggle session sidebar' }).click()
+    await openNavigation(page)
+    await page.getByRole('button', { name: 'Thread browser' }).click()
     await expect(page.locator('.chat-manager')).toHaveAttribute('data-open', 'true')
     await expect(header.getByRole('button', { name: 'Toggle session sidebar' })).toHaveCount(0)
   }
@@ -155,6 +186,7 @@ test('a lost creation response resolves through its receipt without offering a d
 for (const width of [430, 1600]) test(`schedule filters and search match thread controls at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 1050 })
   await fixture(page)
+  await openNavigation(page)
   await page.getByRole('button', { name: 'Threads', exact: true }).click()
   const threadFilter = page.getByRole('group', { name: 'Filter sessions' }).getByRole('button', { name: 'All sessions', exact: true })
   await threadFilter.click()
@@ -165,6 +197,7 @@ for (const width of [430, 1600]) test(`schedule filters and search match thread 
   const threadFormat = await threadFilter.evaluate(formatting)
   const threadSearch = await page.getByRole('searchbox', { name: 'Search projects or sessions' }).evaluate(formatting)
   const threadKey = await page.locator('.search-shortcuts kbd').evaluate(formatting)
+  await openNavigation(page)
   await page.getByRole('button', { name: 'Schedules', exact: true }).click()
   const filters = page.getByRole('group', { name: 'Filter schedules' })
   await expect(filters).toHaveClass(/session-filters/)
@@ -172,7 +205,7 @@ for (const width of [430, 1600]) test(`schedule filters and search match thread 
   const search = page.getByRole('searchbox', { name: 'Search projects or schedules' })
   expect(await search.evaluate(formatting)).toEqual(threadSearch)
   expect(await page.locator('.search-shortcuts kbd').evaluate(formatting)).toEqual(threadKey)
-  await expect(filters.locator('.filter-indicator')).toBeVisible()
+  await expect(filters.locator('.filter-selected')).toHaveCSS('box-shadow', /inset/)
   await page.keyboard.press('/')
   await expect(search).toBeFocused()
   await search.fill('Weekly')
@@ -234,7 +267,8 @@ for (const width of [430, 1600]) test(`confirmed runs open their conversation in
   await expect(notice.getByRole('button', { name: 'Check operation status' })).toHaveCount(0)
   await notice.getByRole('button', { name: 'Open thread', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Scheduled run conversation', exact: true })).toBeVisible()
-  await expect(page.locator('.schedules-tabs button[aria-pressed=true]')).toHaveText('Threads')
+  await openNavigation(page)
+  await expect(page.getByRole('button', { name: 'Threads', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(reads.every(url => url.includes('/threads/100000000000000020/messages'))).toBe(true)
   expect(mutations).toHaveLength(1)
   expect(new URL(page.url()).pathname).toBe('/')
