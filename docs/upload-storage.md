@@ -15,7 +15,7 @@ filename and JSON sidecar, so the Kimaki bridge remains compatible.
 - When space is tight, cleanup reclaims the oldest unreferenced uploads first,
   stopping once enough space is available. A **one-hour grace period** protects
   new uploads and recently removed attachments from pressure/manual cleanup.
-- The composer's **Upload storage** disclosure reports usage, unreferenced bytes,
+- **Settings → Upload storage** reports usage, unreferenced bytes,
   protected bytes, and offers **Clean unused files**.
 
 The budget covers original payloads and their converted `.audio.ogg` copies.

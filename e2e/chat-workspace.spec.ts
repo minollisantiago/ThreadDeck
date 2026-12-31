@@ -68,7 +68,7 @@ test('rounded workspace keeps its icon rail while the browser collapses and show
   await rail.getByRole('button', { name: 'Threads', exact: true }).click()
   await expect(sidebar).toHaveAttribute('data-open', 'true')
   await rail.getByRole('button', { name: 'App controls', exact: true }).click()
-  const appearance = page.getByRole('dialog', { name: 'Interface & notifications', exact: true })
+  const appearance = page.getByRole('dialog', { name: 'Settings', exact: true })
   await expect(appearance).toBeVisible()
   expect((await appearance.boundingBox())!.width).toBeGreaterThan(250)
   await page.keyboard.press('Escape')
@@ -151,7 +151,7 @@ for (const width of [320, 375, 760]) test(`mobile workspace drawer preserves con
   await menu.click()
   await expect(navigation).toBeVisible()
   await navigation.getByRole('button', { name: 'App controls', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: 'Interface & notifications', exact: true })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(navigation).toBeVisible()
   await navigation.getByRole('button', { name: 'Profile and preferences', exact: true }).click()
@@ -635,6 +635,38 @@ async function fixture(page: Page, state: 'submitted' | 'unknown' = 'submitted',
   }
   return submissions
 }
+for (const width of [430, 1440]) test(`upload storage lives in Settings and only cleans after confirmation at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 })
+  await fixture(page)
+  const composer = page.locator('.chat-composer')
+  await expect(composer).not.toContainText(/Ctrl P|Upload storage/)
+  const unit = 1024 ** 2
+  const usage = { used: 142.4 * unit, budget: 2048 * unit, count: 476, protected: 130.9 * unit, reclaimable: 11.5 * unit }
+  let cleans = 0
+  await page.route('**/api/chat/storage', route => route.fulfill({ json: usage }))
+  await page.route('**/api/chat/storage/clean', route => {
+    cleans++
+    return route.fulfill({ json: { ...usage, used: usage.protected, reclaimable: 0 } })
+  })
+  if (width === 430) await page.getByRole('button', { name: 'Open workspace navigation' }).click()
+  await page.getByRole('button', { name: 'App controls' }).click()
+  const link = page.getByRole('button', { name: /Upload storage/ })
+  await expect(link).toContainText('142.4 MiB')
+  await link.click()
+  const pane = page.getByRole('dialog', { name: 'Upload storage' })
+  await expect(pane).toContainText('7%')
+  const clean = pane.getByRole('button', { name: 'Clean unused files' })
+  await clean.click()
+  await pane.getByRole('button', { name: 'Back to settings' }).click()
+  await expect(link).toBeFocused()
+  await link.click()
+  await clean.click()
+  expect(cleans).toBe(0)
+  await pane.getByRole('button', { name: 'Confirm cleanup' }).click()
+  await expect(pane.locator('strong')).toHaveText('130.9 MiB')
+  expect(cleans).toBe(1)
+})
+
 test('session header offers a pink pin toggle and matching ghost icon actions', async ({ page }) => {
   await fixture(page)
   const header = page.locator('.chat-pane-header')
@@ -1138,7 +1170,7 @@ test('desktop sidebar collapses smoothly while its separate rail retains control
   await expect(sidebar.getByRole('searchbox')).toHaveCount(0)
   await expect(rail.getByRole('button', { name: 'Profile and preferences', exact: true })).toBeVisible()
   await rail.getByRole('button', { name: 'App controls', exact: true }).click()
-  const appearance = rail.getByRole('dialog', { name: 'Interface & notifications', exact: true })
+  const appearance = rail.getByRole('dialog', { name: 'Settings', exact: true })
   await expect(appearance).toBeVisible()
   expect((await appearance.boundingBox())!.width).toBeGreaterThan(250)
   expect((await appearance.boundingBox())!.x).toBeGreaterThan(64)
@@ -1181,7 +1213,7 @@ for (const width of [430, 1440]) test(`bottom icon rail retains Discord identity
   await expect(sidebar.locator('.brand-icon')).toHaveCount(0)
   await expect(settings.locator('svg')).toHaveClass(/lucide-settings/)
   await settings.click()
-  const popup = card.getByRole('dialog', { name: 'Interface & notifications', exact: true })
+  const popup = card.getByRole('dialog', { name: 'Settings', exact: true })
   await expect(popup).toBeVisible()
   const bounds = (await popup.boundingBox())!, trigger = (await settings.boundingBox())!
   expect(bounds.x).toBeGreaterThanOrEqual(width === 430 ? 0 : trigger.x)

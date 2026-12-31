@@ -17,7 +17,6 @@ import { AttachmentPills } from './attachment-pills'
 import { rememberMedia } from './local-media'
 import { invocation, parseInvocation } from '../../shared/slash'
 import { useSlashPicker } from './slash-picker'
-import { UploadStorage } from './upload-storage'
 import { HushError, HushStatus } from './hush-status'
 
 const recordingAttachmentWarning = 'Stop or cancel your recording before attaching another file.'
@@ -161,7 +160,6 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       <TooltipHint label={<>{expanded ? 'Restore compact composer' : 'Expand composer'} <kbd>Ctrl P · P</kbd></>}><button aria-label={expanded ? 'Restore compact composer' : 'Expand composer'} onClick={toggle}><Expand size={16} /></button></TooltipHint>
       {busy && <button onClick={stop}><Square size={12} />Stop</button>}{screen.button}<span className="chat-record-control" ref={setRecordControls} />{!recording && <button className="chat-send" aria-label={pending ? 'Pending…' : busy && !sendOnly ? 'Queue' : 'Send'} disabled={!ready} onClick={() => submit(busy && !sendOnly ? 'queue' : 'send')}><ArrowUp size={14} aria-hidden="true" /></button>}</div>
     </div></div>
-    {(!expanded || busy) && <div className="chat-composer-foot">{!expanded && <span><kbd>Ctrl P · P</kbd> expand editor</span>}{busy && <button disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button>}</div>}
-    <UploadStorage warningHost={warningHost} />
+    {busy && <div className="chat-composer-foot"><button className="ml-auto" disabled={!ready} onClick={() => submit('send')}>Send now / interrupt</button></div>}
   </section>
 }

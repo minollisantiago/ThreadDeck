@@ -1,6 +1,13 @@
-.chat-upload-storage { color: var(--subtle); font-size: 11px; margin-top: 6px; }
-.chat-upload-storage summary { cursor: pointer; width: fit-content; }
-.chat-upload-storage > div { background: var(--row); border-radius: 6px; padding: 8px 10px; margin-top: 6px; }
-.chat-upload-storage p { margin: 4px 0 8px; }
-.chat-upload-storage button { border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; cursor: pointer; }
-.chat-upload-storage button:disabled { cursor: default; opacity: 0.5; }
+.profile-popup-body .storage-link { margin-top: 14px; min-height: 56px; border-top: 1px solid var(--rule); }
+.profile-popup-body .storage-link > svg { width: 16px; height: 16px; }
+.profile-popup-body .storage-link > svg:last-child { margin-left: 0; }
+.storage-link + .interface-links { margin-top: 0; }
+.storage-usage { display: flex; gap: 22px; align-items: center; padding: 10px 0 26px; color: var(--muted); }
+.storage-usage strong { display: block; margin-bottom: 4px; font-size: 20px; font-weight: 550; color: var(--text); }
+.storage-ring { position: relative; display: grid; place-items: center; flex: none; width: 88px; height: 88px; border: 6px solid var(--rule); border-radius: 50%; font-size: 18px; font-weight: 550; color: var(--text); }
+.storage-ring svg { position: absolute; width: 88px; height: 88px; transform: rotate(-90deg); fill: none; stroke: var(--accent); stroke-width: 6; }
+.chat-upload-storage dl > div { display: flex; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+.chat-upload-storage dd { color: var(--muted); }
+.chat-upload-storage .profile-note { margin: 14px 0; }
+.profile-popup .chat-upload-storage .storage-destructive { color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent); background: color-mix(in srgb, var(--danger) 12%, var(--surface)); }
+.profile-popup .chat-upload-storage .storage-destructive:hover { background: color-mix(in srgb, var(--danger) 20%, var(--surface)); }
