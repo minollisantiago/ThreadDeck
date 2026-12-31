@@ -4,7 +4,7 @@ use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, e
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Popup { Interface, Profile, Threads, Shortcuts, Desktop, Storage }
+pub enum Popup { Interface, Profile, Threads, Schedules, Shortcuts, Desktop, Storage }
 pub struct Shell {
     pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, pub cache: Option<ImageCache>,
     pub rail: crate::workspace_rail::Rail,
@@ -35,7 +35,7 @@ impl Shell {
         icon!("Lightbulb");
         icon!("Puzzle");
         icon!("Mic"); icon!("Play"); icon!("Trash2");
-        icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert");
+        icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert"); icon!("Repeat2");
         icon!("CalendarDays");
         icon!("FileCode2"); icon!("ShieldCheck"); icon!("ArrowUpRight"); icon!("MessageSquare");
         icon!("CalendarRange"); icon!("ChevronLeft"); icon!("SlidersHorizontal");
@@ -68,10 +68,15 @@ fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
 }
 pub(crate) fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
     s.shell.popup = (s.shell.popup != Some(popup)).then_some(popup);
-    if s.shell.popup.is_some() { tx.focus(if popup == Popup::Threads { thread_options(s).into_iter().find(|item| item.enabled).unwrap().key } else { "popup-close" }, if popup==Popup::Interface {tx.focus_visible()}else{true}); }
+    if s.shell.popup.is_some() {
+        let first = if matches!(popup, Popup::Threads | Popup::Schedules) {
+            sidebar_options(s).into_iter().find(|item| item.enabled).map_or("dock-popup", |item| item.key)
+        } else { "popup-close" };
+        tx.focus(first, if popup == Popup::Interface { tx.focus_visible() } else { true });
+    }
 }
 pub fn close(s: &mut State, tx: &mut Tx) {
-    let trigger = match s.shell.popup { Some(Popup::Profile) => "profile-trigger", Some(Popup::Threads) => "thread-options", _ => "settings-trigger" };
+    let trigger = match s.shell.popup { Some(Popup::Profile) => "profile-trigger", Some(Popup::Threads) => "thread-options", Some(Popup::Schedules) => "schedule-options", _ => "settings-trigger" };
     let ring=if s.shell.popup==Some(Popup::Interface){tx.focus_visible()}else{true};
     s.shell.popup = None; tx.focus(trigger, ring);
 }
@@ -209,13 +214,25 @@ fn filter_tab(s: &State, filter: Filter, label: &str) -> El {
         .h(43.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(copy)
         .on_press(move |s: &mut State| { s.preferences.filter = filter; s.finder.clear(); s.save_preferences(); })
 }
-fn thread_line(s: &State, active: bool) -> (f32, rune::Color) {
+pub(crate) fn thread_line(s: &State, active: bool) -> (f32, rune::Color) {
     let t = s.preferences.theme();
     if active {
         (2.5, if s.preferences.mode == Mode::Light { s.preferences.light_cards().selection_ink } else { t.accent })
     } else {
         (1.5, appearance::mix(t.subtle, t.surface, 0.65))
     }
+}
+pub(crate) fn tree_branch(s: &State, prefix: &str, id: impl std::fmt::Display, height: f32, selected: bool, last: bool, continues: bool) -> El {
+    let (width, connector) = thread_line(s, selected);
+    let mut branch = el().key(format!("{prefix}-branch-{id}")).w(13.0).h(height).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
+        .child(el().key(format!("{prefix}-elbow-{id}")).absolute(-1.0, 0.0).size(14.0, height / 2.0 + 1.0).transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
+        .border_sides([0.0, 0.0, width, width], connector).corners([0.0, 0.0, 0.0, 11.0]));
+    if !last {
+        let (stem_width, ink) = thread_line(s, continues);
+        let start = if selected { height / 2.0 - 10.0 } else { 0.0 };
+        branch = branch.child(el().key(format!("{prefix}-stem-{id}")).absolute(-1.0, start).size(stem_width, height - start).frame_motion(rune::Anim::INSTANT).fill(ink));
+    }
+    branch
 }
 fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, continues: bool) -> El {
     let session = &s.projects[project].sessions[index]; let t = s.preferences.theme();
@@ -245,15 +262,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
         .child(flags)
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
-    let (width, connector) = thread_line(s, selected);
-    let mut branch = el().key(format!("thread-branch-{flat}")).w(13.0).h(42.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
-        .child(el().key(format!("thread-elbow-{flat}")).absolute(-1.0, 0.0).size(14.0, 22.0).transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT)
-        .border_sides([0.0, 0.0, width, width], connector).corners([0.0, 0.0, 0.0, 11.0]));
-    if !last {
-        let (stem_width, ink) = thread_line(s, continues);
-        let start = if selected { 11.0 } else { 0.0 };
-        branch = branch.child(el().key(format!("thread-stem-{flat}")).absolute(-1.0, start).size(stem_width, 42.0 - start).frame_motion(rune::Anim::INSTANT).fill(ink));
-    }
+    let branch = tree_branch(s, "thread", flat, 42.0, selected, last, continues);
     let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(42.0).gap(6.0).pl(8.0).center_y().radius(7.0);
     let content = match selection {
         Some(card) => content.fill(card.selection).border(1.0, card.neutral_edge),
@@ -261,7 +270,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
     };
     let mut content = content.child(body).child(actions);
     if selected {
-        content = content.child(crate::accent_card::frame(format!("thread-selection-{flat}"), 7.0, t.surface.alpha(0.0), connector)
+        content = content.child(crate::accent_card::frame(format!("thread-selection-{flat}"), 7.0, t.surface.alpha(0.0), thread_line(s, true).1)
             .absolute(0.0, 0.0).h_full().inert().a11y_hidden());
     }
     row().key(format!("thread-row-{flat}")).w_full().min_h(42.0).child(branch).child(content)
@@ -366,14 +375,7 @@ pub fn browser(s: &State) -> El {
                 .child(sidebar_tool(s, "search-titles", "Advanced search · Ctrl+K", "SearchCode", true, finder::activate))
                 .child(sidebar_tool(s, "new-conversation", "New thread / OpenCode session", "Plus", true, crate::project_create::choose).disabled(s.demo || s.projects.iter().all(|p| !crate::identity::valid_id(&p.id))))
                 .child(sidebar_tool(s, "discover-projects", "New channel / discover projects", "FolderPlus", true, crate::project_browser::open))
-                .child(sidebar_tool(s, "thread-options", "Thread options", "EllipsisVertical", true, |s, tx| toggle_popup(s, Popup::Threads, tx))
-                    .fill(if s.shell.popup == Some(Popup::Threads) { t.row } else { t.surface })
-                    .expanded(s.shell.popup == Some(Popup::Threads)).controls("dock-popup")
-                    .on_key(|s: &mut State, e, tx| {
-                        if e.mods != rune::Mods::default() || !matches!(e.key, rune::Key::Down | rune::Key::Enter) { return false; }
-                        if !tx.key_repeat() { toggle_popup(s, Popup::Threads, tx); }
-                        true
-                    })))
+                .child(options_button(s, Popup::Threads)))
         .child(el().h(16.0)).child(search).child(el().h(8.0)).child(tabs.h(43.0)).child(el().h(9.0))
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
         .child(if let Some(error) = &s.manual_unread.borrow().error { text(error).key("manual-unread-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })
@@ -388,50 +390,66 @@ pub(crate) fn avatar(s: &State, size: f32) -> El {
     } else { base.child(icon(s, "UserRound", if size <= 30.0 { 17.0 } else { 23.0 }, t.ink)) }
 }
 
-struct ThreadOption {
-    key: &'static str,
-    label: &'static str,
-    icon: &'static str,
-    enabled: bool,
-    run: fn(&mut State, &mut Tx),
+pub(crate) struct SidebarOption {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub icon: &'static str,
+    pub enabled: bool,
+    pub run: fn(&mut State, &mut Tx),
 }
 
-fn thread_options(s: &State) -> Vec<ThreadOption> {
+fn option_trigger(popup: Popup) -> (&'static str, &'static str) {
+    if popup == Popup::Schedules { ("schedule-options", "Schedule options") } else { ("thread-options", "Thread options") }
+}
+pub(crate) fn options_button(s: &State, popup: Popup) -> El {
+    let t = s.preferences.theme(); let (key, label) = option_trigger(popup);
+    sidebar_tool(s, key, label, "EllipsisVertical", true, move |s, tx| toggle_popup(s, popup, tx))
+        .fill(if s.shell.popup == Some(popup) { t.row } else { t.surface })
+        .expanded(s.shell.popup == Some(popup)).controls("dock-popup")
+        .on_key(move |s: &mut State, e, tx| {
+            if e.mods != rune::Mods::default() || !matches!(e.key, rune::Key::Down | rune::Key::Enter) { return false; }
+            if !tx.key_repeat() { toggle_popup(s, popup, tx); }
+            true
+        })
+}
+fn sidebar_options(s: &State) -> Vec<SidebarOption> {
+    if s.shell.popup == Some(Popup::Schedules) { return crate::schedule_ui::options(s); }
     let mut options = Vec::new();
     if !s.preferences.state_groups {
         let selection = crate::thread_limits::Selection::new(s);
         let mut visible = s.projects.iter().filter(|p| p.sessions.iter().any(|r| selection.visible(s, r))).peekable();
         let enabled = visible.peek().is_some();
         let expand = enabled && visible.all(|p| s.preferences.collapsed.contains(&p.name));
-        options.push(ThreadOption {
+        options.push(SidebarOption {
             key: "toggle-projects", enabled,
             label: if expand { "Expand all" } else { "Collapse all" },
             icon: if expand { "ChevronsUpDown" } else { "ChevronsDownUp" },
             run: |s, _| toggle_groups(s),
         });
     }
-    options.push(ThreadOption {
+    options.push(SidebarOption {
         key: "mark-all-read-toolbar", label: "Mark all as read", icon: "CheckCheck",
         enabled: s.projects.iter().flat_map(|p| &p.sessions).any(|r| unread(s, r)),
         run: |s, _| crate::read_actions::all(s),
     });
-    options.push(ThreadOption {
+    options.push(SidebarOption {
         key: if s.preferences.state_groups { "group-project" } else { "group-state" },
         label: if s.preferences.state_groups { "Group by project" } else { "Group by state" },
         icon: "Group", enabled: true,
         run: |s, _| { s.preferences.state_groups = !s.preferences.state_groups; s.save_preferences(); },
     });
-    options.push(ThreadOption {
+    options.push(SidebarOption {
         key: "manage-conversations", label: "Manage threads", icon: "Archive",
         enabled: !s.demo, run: crate::retention::open,
     });
     options
 }
 
-fn thread_options_key(s: &mut State, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
+fn sidebar_options_key(s: &mut State, e: &rune::KeyEvent, tx: &mut Tx) -> bool {
     use rune::Key;
     if e.mods != rune::Mods::default() || !matches!(e.key, Key::Up | Key::Down | Key::Home | Key::End) { return false; }
-    let keys: Vec<_> = thread_options(s).into_iter().filter(|item| item.enabled).map(|item| item.key).collect();
+    let keys: Vec<_> = sidebar_options(s).into_iter().filter(|item| item.enabled).map(|item| item.key).collect();
+    if keys.is_empty() { return true; }
     let current = keys.iter().position(|key| Some(*key) == tx.focused()).unwrap_or(0);
     let index = match e.key {
         Key::Home => 0,
@@ -447,13 +465,15 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
     if popup == Popup::Interface {return crate::interface_popup::view(s,viewport);}
     if popup == Popup::Profile {return crate::profile_popup::view(s,viewport);}
-    if popup == Popup::Threads {
+    if matches!(popup, Popup::Threads | Popup::Schedules) {
+        let (trigger, title) = option_trigger(popup);
+        let items = sidebar_options(s);
         // Include the CSS border in the inset: Rune paints borders inside the box.
-        let mut menu = col().key("dock-popup").role("menu").label("Thread options").w(160.0).padding(6.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
+        let mut menu = col().key("dock-popup").role("menu").label(title).focusable(!items.iter().any(|i| i.enabled)).w(160.0).padding(6.0).radius(10.0).fill(t.surface).border(1.0, t.rule)
             .shadow(8.0, 28.0, rune::Color::BLACK.alpha(0.2)).frame_motion(rune::Anim::INSTANT)
-            .anchored_fit("thread-options", Side::Bottom, Align::End, 6.0).anchored_margin(12.0)
-            .focus_return("thread-options").modal_tx(true, close).on_key_preview(thread_options_key);
-        for ThreadOption { key, label, icon: glyph, enabled, run } in thread_options(s) {
+            .anchored_fit(trigger, Side::Bottom, Align::End, 6.0).anchored_margin(12.0)
+            .focus_return(trigger).modal_tx(true, close).on_key_preview(sidebar_options_key);
+        for SidebarOption { key, label, icon: glyph, enabled, run } in items {
             let item = row().key(key).role("menuitem").label(label).focusable(enabled).disabled(!enabled)
                 .w_full().h(38.0).gap(11.0).px(10.0).center_y().radius(6.0)
                 .focus_fill(t.row).hover_fill(t.row).focus_ring(1.0, -1.0, t.ink)

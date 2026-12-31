@@ -13,10 +13,10 @@ pub fn input_key(_: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 fn filter(s: &State, key: &'static str, label: &str) -> El {
     let t = s.preferences.theme(); let active = s.schedules.filter == key;
     let ink = if active { if s.preferences.mode == appearance::Mode::Light { t.ink } else { appearance::mix(t.accent, t.text, 0.75) } } else { t.muted };
-    let mut label = col().h(18.6).child(text(label).font(font(12.0)).color(ink).group_color(t.text));
-    if active { label = label.child(el().key("schedule-filter-underline").absolute(0.0, 23.6).w_full().h(2.0).fill(t.accent)); }
+    let mut label = col().h(18.6).child(text(label).font(TextStyle::new(14.0, 520.0).lh(18.6)).color(ink).group_color(t.text));
+    if active { label = label.child(el().key("schedule-filter-underline").absolute(0.0, 28.8).w_full().h(2.0).fill(t.accent)); }
     el().key(format!("schedule-filter-{key}")).role("button").label(match key { "cron" => "Recurring", "at" => "One-time", _ => "All" })
-        .checked(active).focusable(true).h(40.0).px(5.0).pb(2.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(label)
+        .checked(active).focusable(true).h(43.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(label)
         .on_press(move |s: &mut State| s.schedules.filter = key)
 }
 fn local_when(task: &Schedule) -> String {
@@ -43,34 +43,39 @@ fn menu(s: &mut State, task: Schedule, tx: &mut Tx) {
         if s.schedules.editor.is_some() { tx.focus("schedule-edit-name", true); }
     });
 }
-fn task_row(s: &State, task: &Schedule, last: bool) -> El {
+fn has_error(task: &Schedule) -> bool {
+    task.status == "failed" || task.last_error.as_ref().is_some_and(|e| !e.is_empty())
+}
+fn task_row(s: &State, task: &Schedule, last: bool, continues: bool) -> El {
     let t = s.preferences.theme(); let cards = s.preferences.light_cards(); let light = s.preferences.mode == appearance::Mode::Light;
     let id = task.id; let selected = s.schedules.selected == Some(id); let title = task.title(); let context = task.clone();
-    let connector = t.subtle.alpha(0.4);
-    let mut branch = el().key(format!("schedule-branch-{id}")).w(20.0).h(61.0).instant_changes().instant_entrances().transition(rune::Transition::none())
-        .child(el().key(format!("schedule-elbow-{id}")).absolute(-2.0, 0.0).size(22.0, 30.5).frame_motion(rune::Anim::INSTANT).transition(rune::Transition::none())
-            .border_sides([0.0, 0.0, 2.0, 2.0], connector).corners([0.0, 0.0, 0.0, 5.0]));
-    if !last { branch = branch.child(el().absolute(-2.0, 30.5).size(2.0, 30.5).fill(connector)); }
-    let kind = if task.last_error.is_some() { "Dispatch error" } else if task.kind == "at" { "One-time" } else { "Recurring" };
-    let body = row().key(format!("schedule-{id}")).role("button").label(format!("{} · {} · {kind}", title, local_when(task))).help(task.prompt.as_deref().unwrap_or(&task.preview))
+    let branch = shell::tree_branch(s, "schedule", id, 61.0, selected, last, continues);
+    let (kind, glyph, color) = if has_error(task) { ("Dispatch error", "CircleAlert", t.warning) }
+        else if task.kind == "at" { ("One-time", "Clock3", t.subtle) } else { ("Recurring", "Repeat2", t.subtle) };
+    let timing = match &task.last_error {
+        Some(message) if !message.is_empty() && task.status != "running" => format!("Failed: {message}"),
+        _ => local_when(task),
+    };
+    let body = row().key(format!("schedule-{id}")).role("button").label(format!("{title} · {timing} · {kind}")).help(task.prompt.as_deref().unwrap_or(&task.preview))
         .focusable(true).focus_ring(2.0, 2.0, t.ink).grow(1.0).min_w(0.0).h(61.0).gap(8.0).center_y()
-        .child(col().grow(1.0).min_w(0.0).pl(6.0).gap(4.0)
-            .child(text(&title).key(format!("schedule-row-title-{id}")).font(TextStyle::new(12.0, 400.0).lh(19.8)).color(if selected && light { t.text } else { appearance::mix(t.muted, t.ground, 0.86) }).group_color(t.text).w_full().truncate())
-            .child(row().w_full().gap(5.0).center_y().child(shell::icon(s, "Clock3", 10.0, t.subtle))
-                .child(text(local_when(task)).font(font(9.0)).color(t.subtle).grow(1.0).min_w(0.0).truncate())))
-        .child(el().w(18.0).center().role("img").label(kind).help(task.last_error.as_deref().unwrap_or(kind))
-            .child(shell::icon(s, if task.last_error.is_some() { "CircleAlert" } else { "Clock3" }, if task.last_error.is_some() { 13.0 } else { 12.0 }, if task.last_error.is_some() { t.warning } else { t.subtle })))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0)
+            .child(text(&title).key(format!("schedule-row-title-{id}")).font(TextStyle::new(14.0, 460.0).lh(22.0)).color(if selected { t.text } else { t.muted }).group_color(t.text).w_full().truncate())
+            .child(row().w_full().gap(6.0).center_y().child(shell::icon(s, glyph, 13.0, color).role("img").label(kind))
+                .child(text(&timing).font(TextStyle::new(12.0, 440.0).lh(18.0)).color(color).grow(1.0).min_w(0.0).truncate().help_when_truncated(timing))))
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| menu(s, context.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| schedules::select(s, id, tx));
-    row().key(format!("schedule-tree-row-{id}")).w_full().h(61.0).child(branch)
-        .child(row().key(format!("schedule-row-surface-{id}")).grow(1.0).min_w(0.0).h(61.0).px(6.0).gap(8.0).center_y().hover_group().radius(7.0)
+    let mut surface = row().key(format!("schedule-row-surface-{id}")).grow(1.0).min_w(0.0).h(61.0).pl(8.0).gap(6.0).center_y().hover_group().radius(7.0)
             .fill(if selected { if light { cards.selection } else { t.row } } else { t.surface }).border(if selected && light { 1.0 } else { 0.0 }, cards.neutral_edge)
             .child(body)
-            .child(el().key(format!("schedule-row-run-{id}")).role("button").label(format!("Run {title} now")).help("Run schedule now").focusable(true).size(24.0, 26.0).center().radius(5.0)
+            .child(el().key(format!("schedule-row-run-{id}")).role("button").label(format!("Run {title} now")).help("Run schedule now").focusable(true).size(26.0, 30.0).center().radius(5.0)
                 .hover_fill(t.row).focus_ring(2.0, 2.0, t.ink).child(shell::icon(s, "Play", 13.0, t.subtle))
                 .on_press(move |s: &mut State, tx: &mut Tx| { schedules::select(s, id, tx); schedules::confirm(s, "run", tx); })
-                .disabled(!schedules::writable(s) || s.schedules.ops.locked() || !task.editable))
-            .child(el().absolute(0.0, 20.5).size(3.0, 20.0).radius(2.0).fill(if selected { if light { cards.selection_ink } else { t.accent } } else { rune::Color::TRANSPARENT }).a11y_hidden()))
+                .disabled(!schedules::writable(s) || s.schedules.ops.locked() || !task.editable));
+    if selected {
+        surface = surface.child(crate::accent_card::frame(format!("schedule-selection-{id}"), 7.0, t.surface.alpha(0.0), shell::thread_line(s, true).1)
+            .absolute(0.0, 0.0).h_full().inert().a11y_hidden());
+    }
+    row().key(format!("schedule-tree-row-{id}")).w_full().h(61.0).child(branch).child(surface)
 }
 fn error(s: &State, key: &str, title: &str, message: &str) -> El {
     let t = s.preferences.theme();
@@ -79,66 +84,109 @@ fn error(s: &State, key: &str, title: &str, message: &str) -> El {
         .child(col().grow(1.0).min_w(0.0).gap(7.0).child(text(title).font(TextStyle::new(11.0, 500.0)).color(t.warning))
             .child(text(message).font(TextStyle::new(11.0, 400.0).lh(19.8)).color(t.muted).w_full().wrap()))
 }
+fn visible_groups(s: &State) -> Vec<(String, String, Vec<&Schedule>)> {
+    let w = &s.schedules;
+    let Some(data) = &w.data else { return vec![]; };
+    let query = w.query.text.trim().to_lowercase();
+    let mut projects: Vec<_> = s.projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+    for task in &data.schedules {
+        if !projects.iter().any(|(id, _)| id == &task.project_id) {
+            projects.push((task.project_id.clone(), format!("Unregistered project {}", task.project_id)));
+        }
+    }
+    projects.into_iter().filter_map(|(id, name)| {
+        let tasks: Vec<_> = data.schedules.iter().filter(|task| task.project_id == id && schedules::shown(task, &name, &query, w.filter)).collect();
+        (!tasks.is_empty()).then_some((id, name, tasks))
+    }).collect()
+}
+fn first_error(s: &State) -> Option<&Schedule> {
+    s.schedules.data.as_ref()?.schedules.iter().find(|task| has_error(task))
+}
+pub(crate) fn options(s: &State) -> Vec<shell::SidebarOption> {
+    let groups = visible_groups(s);
+    let expand = !groups.is_empty() && groups.iter().all(|(id, _, _)| s.schedules.collapsed.contains(id));
+    vec![shell::SidebarOption {
+        key: "schedule-toggle-all", label: if expand { "Expand all" } else { "Collapse all" },
+        icon: if expand { "ChevronsUpDown" } else { "ChevronsDownUp" }, enabled: !groups.is_empty(),
+        run: |s, _| {
+            let ids: Vec<_> = visible_groups(s).into_iter().map(|group| group.0).collect();
+            let collapsed = &mut s.schedules.collapsed;
+            if ids.iter().all(|id| collapsed.contains(id)) {
+                for id in ids { collapsed.remove(&id); }
+            } else { collapsed.extend(ids); }
+        },
+    }, shell::SidebarOption {
+        key: "schedule-jump-error", label: "Jump to error", icon: "CircleAlert", enabled: first_error(s).is_some(),
+        run: |s, tx| {
+            let Some(task) = first_error(s) else { return; };
+            let (id, project) = (task.id, task.project_id.clone());
+            s.schedules.query.clear(); s.schedules.filter = "all"; s.schedules.collapsed.remove(&project);
+            schedules::select(s, id, tx);
+            tx.focus(format!("schedule-{id}"), true); tx.scroll_into_view(format!("schedule-{id}"));
+        },
+    }]
+}
 pub fn sidebar(s: &State) -> El {
-    let t = s.preferences.theme(); let w = &s.schedules; let cards = s.preferences.light_cards(); let light = s.preferences.mode == appearance::Mode::Light;
-    let known: Vec<_> = w.data.as_ref().map_or_else(Vec::new, |d| d.schedules.iter().filter(|t| s.projects.iter().any(|p| p.id == t.project_id)).collect());
-    let planned = w.data.as_ref().map(|_| known.iter().filter(|t| t.status == "planned").count());
-    let errors = w.data.as_ref().map(|_| known.iter().filter(|t| t.last_error.is_some()).count());
+    let t = s.preferences.theme(); let w = &s.schedules;
     let disabled = !schedules::writable(s) || w.ops.locked();
-    let mut groups = col().key("schedule-list").role("group").label("Schedules by project").w_full().gap(12.0).pb(16.0); let mut group_count = 0;
-    if let Some(data) = &w.data {
-        let query = w.query.text.trim().to_lowercase(); let mut projects: Vec<_> = s.projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
-        for task in &data.schedules { if !projects.iter().any(|(id, _)| id == &task.project_id) { projects.push((task.project_id.clone(), format!("Unregistered project {}", task.project_id))); } }
-        for (id, name) in projects {
-            let tasks: Vec<_> = data.schedules.iter().filter(|task| task.project_id == id && schedules::shown(task, &name, &query, w.filter)).collect();
-            if tasks.is_empty() { continue; } group_count += 1;
+    let mut groups = col().key("schedule-list").role("group").label("Schedules by project").w_full().gap(4.0).pb(16.0);
+    let visible = visible_groups(s);
+    let empty = visible.is_empty();
+    for (id, name, tasks) in visible {
             let collapsed = w.collapsed.contains(&id); let target = id.clone(); let project = id.clone();
-            let total = format!("{} {}", tasks.len(), if tasks.len() == 1 { "schedule" } else { "schedules" });
-            let header = row().w_full().px(14.0).py(14.0).gap(7.0).center_y()
+            let active = tasks.iter().position(|task| Some(task.id) == w.selected);
+            let mut header = row().w_full().px(2.0).gap(6.0).center_y()
                 .child(row().key(format!("schedule-group-{id}")).role("button").label(format!("Toggle schedules for {name}")).expanded(!collapsed).controls(format!("schedule-rows-{id}"))
-                    .focusable(true).focus_ring(2.0, 1.0, t.ink).grow(1.0).min_w(0.0).gap(7.0).center_y()
-                    .child(shell::icon(s, if collapsed { "ChevronRight" } else { "ChevronDown" }, 14.0, t.subtle)).child(shell::icon(s, "Hash", 18.0, t.subtle))
-                    .child(text(&name).font(TextStyle::new(14.0, 600.0).lh(21.7)).color(t.text).grow(1.0).min_w(0.0).self_start().truncate())
-                    .child(el().min_w(total.len() as f32 * 7.0 + 14.0).px(7.0).py(2.0).radius(10.0).center().fill(if light { cards.neutral } else { t.row }).border(if light { 1.0 } else { 0.0 }, cards.neutral_edge)
-                        .child(text(total).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(if light { cards.neutral_ink } else { t.subtle })))
-                    .on_press(move |s: &mut State| { if !s.schedules.collapsed.remove(&target) { s.schedules.collapsed.insert(target.clone()); } }))
-                .child(shell::sidebar_tool(s, &format!("schedule-project-add-{id}"), &format!("Add schedule in {name}"), "Plus", false, move |s, tx| crate::schedule_editor::create_for(s, &project, tx))
-                    .size(23.0, 23.0).disabled(disabled || !s.projects.iter().any(|p| p.id == id)));
-            let mut group = col().key(format!("schedule-project-{id}")).w_full().padding(if light { 1.0 } else { 0.0 }).radius(15.0).border(if light { 1.0 } else { 0.0 }, cards.edge).child(header);
+                    .focusable(true).focus_ring(2.0, 1.0, t.ink).grow(1.0).min_w(0.0).min_h(50.0).py(12.0).gap(14.0).center_y().radius(7.0).hover_fill(t.row)
+                    .child(shell::icon(s, if collapsed { "ChevronRight" } else { "ChevronDown" }, 14.0, t.subtle))
+                    .child(text(&name).key(format!("schedule-project-name-{id}")).font(TextStyle::new(15.0, 635.0).lh(24.0)).color(t.text).grow(1.0).min_w(0.0).truncate())
+                    .on_press(move |s: &mut State| { if !s.schedules.collapsed.remove(&target) { s.schedules.collapsed.insert(target.clone()); } }));
             if !collapsed {
-                let mut rows = col().key(format!("schedule-rows-{id}")).w_full().pl(44.0).pr(14.0).pb(16.0);
-                for (index, task) in tasks.iter().enumerate() { rows = rows.child(task_row(s, task, index + 1 == tasks.len())); }
+                let (width, ink) = shell::thread_line(s, active.is_some());
+                header = header.child(el().key(format!("schedule-project-stem-{id}")).absolute(8.0, 37.0).size(width, 13.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(ink));
+            } else if tasks.iter().any(|task| has_error(task)) {
+                header = header.child(shell::icon(s, "CircleAlert", 15.0, t.warning).role("img").label("Schedule error"));
+            }
+            header = header.child(shell::sidebar_tool(s, &format!("schedule-project-add-{id}"), &format!("Add schedule in {name}"), "Plus", false, move |s, tx| crate::schedule_editor::create_for(s, &project, tx))
+                    .size(26.0, 26.0).disabled(disabled || !s.projects.iter().any(|p| p.id == id)));
+            let mut group = col().key(format!("schedule-project-{id}")).w_full().child(header);
+            if !collapsed {
+                let mut rows = col().key(format!("schedule-rows-{id}")).w_full().pl(9.0).pr(2.0).pb(9.0);
+                for (index, task) in tasks.iter().enumerate() { rows = rows.child(task_row(s, task, index + 1 == tasks.len(), active.is_some_and(|end| index < end))); }
                 group = group.child(rows);
             }
             groups = groups.child(group);
-        }
     }
-    if group_count == 0 {
+    if empty {
         groups = groups.child(text(if w.busy && w.data.is_none() { "Loading schedules…" } else if s.projects.is_empty() { "Register a project to manage its schedules." } else if w.data.is_none() { "Schedules unavailable." } else if !w.query.text.is_empty() || w.filter != "all" { "No matching schedules." } else { "No schedules yet. Use New schedule to add one." })
             .key("schedule-sidebar-empty").role("status").font(font(13.0)).color(t.subtle).w_full().px(25.0).py(16.0).wrap());
     }
-    let search = el().w_full().h(40.0).child(text_input(&w.query, font(13.0)).key("schedule-search").label("Search projects or schedules").placeholder("Search projects or schedules…", t.muted)
-        .single_line().w_full().h(40.0).pl(38.0).pr(35.0).py(8.0).color(t.text).fill(t.surface).radius(8.0).border(if light && s.preferences.light == appearance::Light::Original { 0.0 } else { 1.0 }, t.rule).focus_ring(2.0, 1.0, t.ink)
-        .on_edit(|s: &mut State| &mut s.schedules.query).on_input_key(|s: &mut State, event: &rune::KeyEvent, tx: &mut Tx| { if event.key == rune::Key::Escape { s.schedules.query.clear(); tx.blur(); true } else { false } }))
+    let search = el().w_full().h(42.0).child(text_input(&w.query, TextStyle::new(14.0, 450.0).lh(22.0)).key("schedule-search").label("Search projects or schedules").placeholder("Search projects or schedules…", t.muted)
+        .single_line().w_full().h(42.0).pl(38.0).pr(35.0).py(10.0).color(t.text).fill(t.row).radius(9.0).focus_ring(2.0, 1.0, t.ink)
+        .on_edit(|s: &mut State| &mut s.schedules.query)
+        .on_input_change(|s: &mut State, tx: &mut Tx| {
+            if !s.schedules.query.text.is_empty() { s.schedules.collapsed.clear(); }
+            tx.scroll_to_y("schedule-list", 0.0);
+        })
+        .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx: &mut Tx| { if event.key == rune::Key::Escape { s.schedules.query.clear(); tx.blur(); true } else { false } }))
         .child(shell::icon(s, "Search", 15.0, t.subtle).absolute(13.0, 13.0))
-        .child(if w.query.text.is_empty() { el().key("schedule-search-shortcut").role("button").label("Focus schedule search · /").focusable(true).absolute(365.0, 10.0).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().focus_ring(2.0, 2.0, t.ink).child(text("/").font(font(12.0)).color(t.subtle)).on_press(|_: &mut State, tx: &mut Tx| tx.focus("schedule-search", true)) }
-            else { shell::sidebar_tool(s, "schedule-search-clear", "Clear schedule search", "X", false, |s, tx| { s.schedules.query.clear(); tx.focus("schedule-search", true); }).size(24.0, 24.0).absolute(365.0, 8.0) });
-    let mut filters = row().key("schedule-filters").role("group").label("Filter schedules").w_full().gap(8.0);
+        .child(if w.query.text.is_empty() { el().key("schedule-search-shortcut").role("button").label("Focus schedule search · /").focusable(true).pin(None,Some(10.0),Some(13.0),None).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().focus_ring(2.0, 2.0, t.ink).child(text("/").font(font(12.0)).color(t.subtle)).on_press(|_: &mut State, tx: &mut Tx| tx.focus("schedule-search", true)) }
+            else { shell::sidebar_tool(s, "schedule-search-clear", "Clear schedule search", "X", false, |s, tx| { s.schedules.query.clear(); tx.focus("schedule-search", true); }).size(24.0, 24.0).pin(None,Some(9.0),Some(10.0),None) });
+    let mut filters = row().key("schedule-filters").role("group").label("Filter schedules").w_full().gap(16.0);
     for (key, label) in [("all", "All"), ("cron", "Recurring"), ("at", "One-time")] { filters = filters.child(filter(s, key, label)); }
-    let mut sidebar = col().key("schedules-sidebar").role("navigation").label("Schedule projects").w(430.0).h_full().px(17.0).pt(23.0).fill(t.surface).radius(14.0).border(1.0, t.rule)
-        .child(text("Schedules").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text)).child(el().h(24.0))
-        .child(row().w_full().h(30.0).gap(6.0).center_y().child(shell::summary_pill(s, planned, "planned", "working")).child(shell::summary_pill(s, errors, "errors", "input")).child(el().grow(1.0))
-            .child(row().gap(4.0).child(shell::sidebar_tool(s, "schedules-sidebar-refresh", "Refresh schedules", "RefreshCw", true, |s, _| schedules::refresh(s)).disabled(w.busy || !s.controls.supports("schedules-v1")))
-                .child(shell::sidebar_tool(s, "schedule-new", "New schedule", "Plus", true, crate::schedule_editor::create).disabled(disabled || s.projects.is_empty()))))
-        .child(el().h(16.0)).child(search).child(el().h(8.0)).child(filters.h(40.0)).child(el().h(18.0));
+    let mut sidebar = col().key("schedules-sidebar").role("navigation").label("Schedule projects").w(430.0).h_full().px(21.0).pt(23.0).fill(t.surface).radius(14.0).border(1.0, t.rule)
+        .child(row().w_full().h(30.0).gap(4.0).center_y()
+            .child(text("Schedules").key("schedules-title").font(TextStyle::new(20.0, 730.0).lh(25.0).tracking(-0.48)).color(t.text).grow(1.0))
+            .child(shell::sidebar_tool(s, "schedules-sidebar-refresh", "Refresh schedules", "RefreshCw", true, |s, _| schedules::refresh(s)).disabled(w.busy || !s.controls.supports("schedules-v1")))
+            .child(shell::sidebar_tool(s, "schedule-new", "New schedule", "Plus", true, crate::schedule_editor::create).disabled(disabled || s.projects.is_empty()))
+            .child(shell::options_button(s, shell::Popup::Schedules)))
+        .child(el().h(16.0)).child(search).child(el().h(8.0)).child(filters.h(43.0)).child(el().h(9.0));
     if let Some(message) = &w.error {
         sidebar = sidebar.child(col().key("schedule-sidebar-error").role("alert").w_full().padding(12.0).mb(16.0).gap(8.0).radius(8.0).border(1.0, t.rule)
             .child(text(message).font(TextStyle::new(11.0, 400.0).lh(20.9)).color(t.warning).w_full().wrap())
             .child(if w.data.is_some() { text("Showing the last successful snapshot. Changes are disabled.").font(font(11.0)).color(t.muted).w_full().wrap() } else { el() }));
     }
-    sidebar.child(row().key("schedule-caption").w_full().px(2.0).h(17.05).center_y().child(text(format!("PROJECTS  {group_count:02}")).font(font(11.0).tracking(1.4)).color(t.subtle).grow(1.0))
-        .child(text("SCHEDULES").font(font(11.0)).color(t.subtle))).child(el().h(10.0))
-        .child(groups.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
+    sidebar.child(groups.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
 }
 
 fn stored_when(task: &Schedule) -> String {
@@ -270,15 +318,36 @@ mod tests {
     fn sidebar_matches_source_geometry_and_light_selection() {
         for light in [false, true] {
             let mut rt = rune::Runtime::new(state(light), |s, _| sidebar(s), (430.0, 878.0), rune::Env::new(!light, 1.0)); rt.frame(0.0);
-            assert_eq!(rt.presented("schedule-search").unwrap().0, [17.0, 118.0, 396.0, 40.0]);
-            assert_eq!(rt.presented("schedules-sidebar-refresh").unwrap().0, [349.0, 72.0, 30.0, 30.0]);
+            assert_eq!(rt.presented("schedule-search").unwrap().0, [21.0, 69.0, 388.0, 42.0]);
+            assert_eq!(rt.presented("schedules-sidebar-refresh").unwrap().0, [311.0, 23.0, 30.0, 30.0]);
+            assert_eq!(rt.presented("schedule-options").unwrap().0, [379.0, 23.0, 30.0, 30.0]);
+            assert_eq!(rt.presented("schedule-row-title-1").unwrap().0[0], rt.presented("schedule-project-name-100000000000000010").unwrap().0[0]);
             assert_eq!(rt.presented("schedule-1").unwrap().0[3], 61.0);
-            for filter in ["all", "cron", "at"] { assert_eq!(rt.presented(&format!("schedule-filter-{filter}")).unwrap().0[1], 166.0); }
+            for filter in ["all", "cron", "at"] { assert_eq!(rt.presented(&format!("schedule-filter-{filter}")).unwrap().0[1], 119.0); }
             let elements = rt.elements();
             let surface = elements.iter().find(|e| e.key.as_deref() == Some("schedule-row-surface-1")).unwrap();
             assert_eq!(surface.fill, if light { rt.state.preferences.light_cards().selection } else { rt.state.preferences.theme().row });
             assert!(rt.state.composer.outgoing.is_empty()); assert!(!rt.state.schedules.ops.busy);
         }
+    }
+    #[test]
+    fn options_reveal_hidden_errors_without_dispatch() {
+        let mut s = state(false);
+        let tasks = &mut s.schedules.data.as_mut().unwrap().schedules;
+        let mut failed = tasks[0].clone();
+        failed.id = 2; failed.status = "failed".into(); failed.kind = "at".into(); failed.editable = false;
+        tasks.push(failed); s.schedules.filter = "cron";
+        let mut rt = rune::Runtime::new(s, |s, cx| el().w_full().h_full().child(sidebar(s)).child(shell::popup(s, cx.window_size())), (430.0, 878.0), rune::Env::new(true, 1.0));
+        rt.frame(0.0);
+        let press = |rt: &mut rune::Runtime<State>, key| { rt.key(rune::KeyEvent { key, mods: Default::default() }); rt.frame(0.0); };
+        rt.update(|_, tx| tx.focus("schedule-options", true)); rt.frame(0.0);
+        press(&mut rt, rune::Key::Down); press(&mut rt, rune::Key::Enter);
+        assert!(rt.find("schedule-1").is_none());
+        press(&mut rt, rune::Key::Down); press(&mut rt, rune::Key::End); press(&mut rt, rune::Key::Enter);
+        assert_eq!(rt.state.schedules.selected, Some(2));
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some("schedule-2") && e.focused));
+        assert_eq!(rt.presented("schedule-stem-1").unwrap().0[2], 2.5);
+        assert!(!rt.state.schedules.ops.busy && rt.state.schedules.confirmation.is_none());
     }
     #[test]
     fn document_preserves_saved_text_and_never_duplicates_hidden_sidebar() {
