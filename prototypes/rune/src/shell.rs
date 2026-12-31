@@ -4,7 +4,7 @@ use rune::{Align, El, Image, ImageCache, ScrollSpec, Side, TextStyle, Tx, col, e
 use std::{collections::HashMap, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Popup { Interface, Profile, Threads, Schedules, Shortcuts, Desktop, Storage }
+pub enum Popup { Interface, Profile, Threads, Schedules, Proposals, Shortcuts, Desktop, Storage }
 pub struct Shell {
     pub popup: Option<Popup>, pub error: Option<String>, icons: HashMap<&'static str, Image>, pub cache: Option<ImageCache>,
     pub rail: crate::workspace_rail::Rail,
@@ -36,6 +36,7 @@ impl Shell {
         icon!("Puzzle");
         icon!("Mic"); icon!("Play"); icon!("Trash2");
         icon!("Plus"); icon!("FolderPlus"); icon!("ChevronsDownUp"); icon!("ChevronsUpDown"); icon!("CheckCheck"); icon!("Group"); icon!("CircleAlert"); icon!("Repeat2");
+        icon!("Inbox"); icon!("CircleDashed"); icon!("CircleCheck"); icon!("CircleX");
         icon!("CalendarDays");
         icon!("FileCode2"); icon!("ShieldCheck"); icon!("ArrowUpRight"); icon!("MessageSquare");
         icon!("CalendarRange"); icon!("ChevronLeft"); icon!("SlidersHorizontal");
@@ -69,14 +70,17 @@ fn icon_button(s: &State, key: &str, label: &str, name: &str, selected: bool,
 pub(crate) fn toggle_popup(s: &mut State, popup: Popup, tx: &mut Tx) {
     s.shell.popup = (s.shell.popup != Some(popup)).then_some(popup);
     if s.shell.popup.is_some() {
-        let first = if matches!(popup, Popup::Threads | Popup::Schedules) {
+        let first = if option_trigger(popup).is_some() {
             sidebar_options(s).into_iter().find(|item| item.enabled).map_or("dock-popup", |item| item.key)
         } else { "popup-close" };
         tx.focus(first, if popup == Popup::Interface { tx.focus_visible() } else { true });
     }
 }
 pub fn close(s: &mut State, tx: &mut Tx) {
-    let trigger = match s.shell.popup { Some(Popup::Profile) => "profile-trigger", Some(Popup::Threads) => "thread-options", Some(Popup::Schedules) => "schedule-options", _ => "settings-trigger" };
+    let trigger = match s.shell.popup {
+        Some(Popup::Profile) => "profile-trigger",
+        other => other.and_then(option_trigger).map_or("settings-trigger", |(key, _)| key),
+    };
     let ring=if s.shell.popup==Some(Popup::Interface){tx.focus_visible()}else{true};
     s.shell.popup = None; tx.focus(trigger, ring);
 }
@@ -156,19 +160,6 @@ fn status(s: &State, label: &str, state: &str) -> El {
     }
     if state != "unread" { pill = pill.child(el().size(4.0, 4.0).radius(2.0).fill(ink)); }
     pill.child(text(label).font(TextStyle::new(10.0, if state == "unread" { 600.0 } else { 500.0 }).lh(15.5)).color(ink))
-}
-pub(crate) fn summary_pill(s: &State, count: Option<usize>, name: &str, state: &str) -> El {
-    let t = s.preferences.theme();
-    let (ink, fill) = if s.preferences.mode == Mode::Light { s.preferences.badge(state) } else {
-        let ink = match state { "working" => t.working, "input" => t.warning, _ => t.accent };
-        (ink, appearance::mix(ink, t.surface, 0.09))
-    };
-    // Chromium's measured 11px mono advance is 7px. Reserve those same boxes
-    // without changing Rune's fractional glyph shaping or inflating the type.
-    let count = count.map_or_else(|| "—".into(), |count| count.to_string());
-    row().key(format!("overview-{name}")).min_w((count.chars().count() + name.len()) as f32 * 7.0 + 19.0).h(29.05).gap(5.0).px(7.0).center_y().radius(10.0).fill(fill)
-        .child(text(count).key(format!("overview-{name}-count")).font(TextStyle::new(11.0, 600.0).lh(17.05)).color(ink))
-        .child(text(name).font(font(11.0)).color(ink))
 }
 // src/styles.css --motion-fast, CSS ease. Only animate paint, never geometry.
 fn sidebar_motion() -> rune::Anim {
@@ -398,11 +389,16 @@ pub(crate) struct SidebarOption {
     pub run: fn(&mut State, &mut Tx),
 }
 
-fn option_trigger(popup: Popup) -> (&'static str, &'static str) {
-    if popup == Popup::Schedules { ("schedule-options", "Schedule options") } else { ("thread-options", "Thread options") }
+fn option_trigger(popup: Popup) -> Option<(&'static str, &'static str)> {
+    match popup {
+        Popup::Threads => Some(("thread-options", "Thread options")),
+        Popup::Schedules => Some(("schedule-options", "Schedule options")),
+        Popup::Proposals => Some(("proposal-options", "Proposal options")),
+        _ => None,
+    }
 }
 pub(crate) fn options_button(s: &State, popup: Popup) -> El {
-    let t = s.preferences.theme(); let (key, label) = option_trigger(popup);
+    let t = s.preferences.theme(); let (key, label) = option_trigger(popup).expect("sidebar menu");
     sidebar_tool(s, key, label, "EllipsisVertical", true, move |s, tx| toggle_popup(s, popup, tx))
         .fill(if s.shell.popup == Some(popup) { t.row } else { t.surface })
         .expanded(s.shell.popup == Some(popup)).controls("dock-popup")
@@ -414,6 +410,7 @@ pub(crate) fn options_button(s: &State, popup: Popup) -> El {
 }
 fn sidebar_options(s: &State) -> Vec<SidebarOption> {
     if s.shell.popup == Some(Popup::Schedules) { return crate::schedule_ui::options(s); }
+    if s.shell.popup == Some(Popup::Proposals) { return crate::proposals::options(s); }
     let mut options = Vec::new();
     if !s.preferences.state_groups {
         let selection = crate::thread_limits::Selection::new(s);
@@ -465,8 +462,7 @@ pub fn popup(s: &State, viewport:(f32,f32)) -> El {
     let Some(popup) = s.shell.popup else { return el(); }; let t = s.preferences.theme();
     if popup == Popup::Interface {return crate::interface_popup::view(s,viewport);}
     if popup == Popup::Profile {return crate::profile_popup::view(s,viewport);}
-    if matches!(popup, Popup::Threads | Popup::Schedules) {
-        let (trigger, title) = option_trigger(popup);
+    if let Some((trigger, title)) = option_trigger(popup) {
         let items = sidebar_options(s);
         // Include the CSS border in the inset: Rune paints borders inside the box.
         let mut menu = col().key("dock-popup").role("menu").label(title).focusable(!items.iter().any(|i| i.enabled)).w(160.0).padding(6.0).radius(10.0).fill(t.surface).border(1.0, t.rule)

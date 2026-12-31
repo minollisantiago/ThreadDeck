@@ -1,5 +1,5 @@
 //! Published proposal evidence. Reading never launches or changes decisions.
-use crate::{State, client};
+use crate::{State, client, shell};
 use rune::{El, Latest, ScrollSpec, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 use serde::Deserialize;
 
@@ -62,7 +62,7 @@ pub struct Workspace {
     pub visible: bool, pub data: Option<Inventory>, pub worker: Latest<Result<Inventory, String>>,
     pub selected: Option<String>, pub error: Option<String>, pub busy: bool,
     pub fresh: Option<std::time::Instant>, next_refresh: f64, query: TextEdit,
-    pub(super) filter: &'static str, collapsed: std::collections::HashSet<String>,
+    pub(super) filter: &'static str, collapsed: std::collections::HashSet<String>, by_status: bool,
     pub(super) note: TextEdit, pub(super) details: bool,
     pub actions: crate::proposal_actions::Actions,
     pub link_error: Option<String>,
@@ -71,7 +71,7 @@ pub struct Workspace {
     pub resolution: crate::proposal_resolution::Resolution,
 }
 impl Workspace {
-    pub fn new(port: u16) -> Self { Self { empty: Default::default(), visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), note: TextEdit::new(""), details: false, actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
+    pub fn new(port: u16) -> Self { Self { empty: Default::default(), visible: false, data: None, worker: Latest::default(), selected: None, error: None, busy: false, fresh: None, next_refresh: 0.0, query: TextEdit::new(""), filter: "inbox", collapsed: Default::default(), by_status: false, note: TextEdit::new(""), details: false, actions: crate::proposal_actions::Actions::new(port), link_error: None, link: Latest::default(), linking: false, delivery: crate::proposal_delivery::Delivery::new(), resolution: crate::proposal_resolution::Resolution::new(port) } }
 }
 pub fn accept(s: &mut State, data: Inventory) {
     if !data.proposals.iter().any(|p| Some(&p.id) == s.proposals.selected.as_ref()) { s.proposals.selected = data.proposals.iter().find(|p| p.status == "inbox").or(data.proposals.first()).map(|p| p.id.clone()); s.proposals.note.clear(); s.proposals.details = false; }
@@ -142,8 +142,11 @@ fn matches(s: &State, p: &Proposal) -> bool {
     format!("{} {} {project}", p.title, p.summary).to_lowercase().contains(&s.proposals.query.text.trim().to_lowercase())
 }
 fn sidebar_font(size: f32) -> TextStyle { TextStyle::new(size, 400.0).lh(size * 1.55) }
+fn reset_tree(s: &mut State, tx: &mut Tx) {
+    s.proposals.collapsed.clear(); tx.scroll_to_y("proposal-project-list", 0.0);
+}
 pub(super) fn select_filter(s: &mut State, filter: &'static str, tx: &mut Tx) {
-    s.proposals.filter = filter;
+    s.proposals.filter = filter; reset_tree(s, tx);
     if let Some(id) = s.proposals.data.as_ref().and_then(|d| d.proposals.iter().find(|p| (filter == "all" || p.status == filter) && matches(s, p))).map(|p| p.id.clone()) { select(s, &id, tx); }
 }
 fn select(s: &mut State, id: &str, tx: &mut Tx) {
@@ -158,10 +161,10 @@ pub fn input_key(_: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
 fn filter_tab(s: &State, key: &'static str, label: &str) -> El {
     let t = s.preferences.theme(); let active = s.proposals.filter == key;
     let color = if active { if s.preferences.mode == crate::appearance::Mode::Light { t.ink } else { crate::appearance::mix(t.accent, t.text, 0.75) } } else { t.muted };
-    let mut copy = col().h(18.6).child(text(label).font(sidebar_font(12.0)).color(color).group_color(t.text));
-    if active { copy = copy.child(el().key("proposal-filter-underline").absolute(0.0, 23.6).w_full().h(2.0).fill(t.accent)); }
+    let mut copy = col().h(18.6).child(text(label).font(TextStyle::new(14.0, 520.0).lh(18.6)).color(color).group_color(t.text));
+    if active { copy = copy.child(el().key("proposal-filter-underline").absolute(0.0, 28.8).w_full().h(2.0).fill(t.accent)); }
     el().key(format!("proposal-filter-{key}")).role("button").label(label).checked(active).focusable(true)
-        .h(40.0).px(5.0).pb(2.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(copy)
+        .h(43.0).center().hover_group().focus_ring(2.0, 2.0, t.ink).child(copy)
         .on_press(move |s: &mut State, tx: &mut Tx| select_filter(s, key, tx))
 }
 pub(super) fn badge_colors(s: &State, status: &str) -> (rune::Color, rune::Color) {
@@ -173,71 +176,96 @@ pub(super) fn badge_colors(s: &State, status: &str) -> (rune::Color, rune::Color
     (ink, crate::appearance::mix(base, t.surface, 0.12))
 }
 fn light_cards(s: &State) -> crate::appearance::LightCards { s.preferences.light_cards() }
-fn proposal_row(s: &State, p: &Proposal, last: bool) -> El {
+fn proposal_row(s: &State, p: &Proposal, last: bool, continues: bool) -> El {
     let t = s.preferences.theme(); let selected = s.proposals.selected.as_ref() == Some(&p.id);
     let light = s.preferences.mode == crate::appearance::Mode::Light; let cards = light_cards(s);
     let id = p.id.clone(); let label = STATUSES.iter().find(|(key, _)| *key == p.status).map_or(p.status.as_str(), |(_, label)| *label);
-    let (ink, fill) = badge_colors(s, &p.status);
-    let badge = row().key(format!("proposal-status-{}", p.id)).gap(4.0).px(7.0).py(4.0).center_y().radius(9.0).fill(fill)
-        .child(el().size(4.0, 4.0).radius(2.0).fill(ink).a11y_hidden())
-        .child(text(label).font(TextStyle::new(9.0, 500.0).lh(12.6)).color(ink));
-    let connector = t.subtle.alpha(0.4);
-    let mut branch = el().key(format!("proposal-branch-{}", p.id)).w(20.0).h(46.0).instant_changes().instant_entrances().transition(rune::Transition::none())
-        .child(el().key(format!("proposal-elbow-{}", p.id)).absolute(-2.0, 0.0).size(22.0, 23.0).frame_motion(rune::Anim::INSTANT).transition(rune::Transition::none())
-            .border_sides([0.0, 0.0, 2.0, 2.0], connector).corners([0.0, 0.0, 0.0, 5.0]));
-    if !last { branch = branch.child(el().key(format!("proposal-stem-{}", p.id)).absolute(-2.0, 23.0).size(2.0, 23.0).fill(connector)); }
-    row().key(format!("proposal-row-{}", p.id)).w_full().h(46.0).child(branch)
-        .child(row().key(format!("proposal-{}", p.id)).role("button").label(format!("{} · {label}", p.title)).help(&p.title).checked(selected)
-            .focusable(true).focus_ring(2.0, 2.0, t.ink).hover_group().grow(1.0).min_w(0.0).h(46.0).px(6.0).gap(6.0).center_y().radius(7.0)
-            .fill(if selected { if light { cards.selection } else { t.row } } else { t.surface })
-            .border(if selected && light { 1.0 } else { 0.0 }, cards.neutral_edge)
-            .child(el().grow(1.0).min_w(0.0).pl(6.0).child(text(&p.title).key(format!("proposal-row-title-{}", p.id)).font(TextStyle::new(12.0, 400.0).lh(19.8))
-                .color(if selected && light { t.text } else { crate::appearance::mix(t.muted, t.ground, 0.86) }).group_color(t.text).w_full().truncate()))
-            .child(badge)
-            .child(el().absolute(0.0, 13.0).size(3.0, 20.0).radius(2.0).fill(if selected { if light { cards.selection_ink } else { t.accent } } else { rune::Color::TRANSPARENT }).a11y_hidden())
-            .on_press(move |s: &mut State, tx: &mut Tx| select(s, &id, tx)))
+    let subtitle = if s.proposals.by_status {
+        s.projects.iter().find(|project| project.id == p.project_id).map_or(&p.project_id, |project| &project.name).clone()
+    } else { p.summary.split_whitespace().collect::<Vec<_>>().join(" ") };
+    let mut body = row().key(format!("proposal-{id}")).role("button").label(format!("{} · {subtitle} · {label}", p.title)).help(&p.title).checked(selected)
+        .focusable(true).focus_ring(2.0, 2.0, t.ink).hover_group().grow(1.0).min_w(0.0).h(61.0).px(8.0).gap(6.0).center_y().radius(7.0)
+        .fill(if selected { if light { cards.selection } else { t.row } } else { t.surface })
+        .border(if selected && light { 1.0 } else { 0.0 }, cards.neutral_edge)
+        .child(col().grow(1.0).min_w(0.0).gap(1.0)
+            .child(text(&p.title).key(format!("proposal-row-title-{id}")).font(TextStyle::new(14.0, 460.0).lh(22.0))
+                .color(if selected { t.text } else { t.muted }).group_color(t.text).w_full().truncate())
+            .child(text(subtitle).key(format!("proposal-row-summary-{id}")).font(TextStyle::new(12.0, 440.0).lh(18.0)).color(t.subtle).w_full().truncate()));
+    if !s.proposals.by_status && s.proposals.filter == "all" {
+        let ink = badge_colors(s, &p.status).0;
+        let glyph = match p.status.as_str() { "inbox" => "Inbox", "progress" => "CircleDashed", "snoozed" => "Clock3", "done" => "CircleCheck", _ => "CircleX" };
+        body = body.child(row().key(format!("proposal-status-{id}")).gap(6.0).center_y()
+            .child(shell::icon(s, glyph, 13.0, ink)).child(text(label).font(TextStyle::new(12.0, 460.0).lh(18.0)).color(ink)));
+    }
+    if selected {
+        body = body.child(crate::accent_card::frame(format!("proposal-selection-{id}"), 7.0, t.surface.alpha(0.0), shell::thread_line(s, true).1)
+            .absolute(0.0, 0.0).h_full().inert().a11y_hidden());
+    }
+    row().key(format!("proposal-row-{id}")).w_full().h(61.0).child(shell::tree_branch(s, "proposal", &id, 61.0, selected, last, continues))
+        .child(body.on_press(move |s: &mut State, tx: &mut Tx| select(s, &id, tx)))
+}
+fn visible_groups(s: &State) -> Vec<(String, String, Vec<&Proposal>)> {
+    let w = &s.proposals;
+    let Some(data) = &w.data else { return vec![]; };
+    let groups: Vec<(String, String)> = if w.by_status {
+        STATUSES.into_iter().filter(|(id, _)| *id != "all").map(|(id, label)| (id.into(), label.into())).collect()
+    } else {
+        let mut projects: Vec<_> = s.projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+        for p in &data.proposals { if !projects.iter().any(|(id, _)| id == &p.project_id) { projects.push((p.project_id.clone(), format!("Unregistered project {}", p.project_id))); } }
+        projects
+    };
+    groups.into_iter().filter_map(|(id, name)| {
+        let rows: Vec<_> = data.proposals.iter().filter(|p| {
+            let key = if w.by_status { &p.status } else { &p.project_id };
+            key == &id && (w.filter == "all" || p.status == w.filter) && matches(s, p)
+        }).collect();
+        (!rows.is_empty()).then_some((id, name, rows))
+    }).collect()
+}
+pub(crate) fn options(s: &State) -> Vec<shell::SidebarOption> {
+    let groups = visible_groups(s);
+    let expand = !groups.is_empty() && groups.iter().all(|(id, _, _)| s.proposals.collapsed.contains(id));
+    vec![shell::SidebarOption {
+        key: "proposal-toggle-all", label: if expand { "Expand all" } else { "Collapse all" },
+        icon: if expand { "ChevronsUpDown" } else { "ChevronsDownUp" }, enabled: !groups.is_empty(),
+        run: |s, _| {
+            let ids: Vec<_> = visible_groups(s).into_iter().map(|group| group.0).collect();
+            if ids.iter().all(|id| s.proposals.collapsed.contains(id)) { s.proposals.collapsed.clear(); }
+            else { s.proposals.collapsed.extend(ids); }
+        },
+    }, shell::SidebarOption {
+        key: "proposal-grouping", label: if s.proposals.by_status { "Group by project" } else { "Group by status" }, icon: "Group", enabled: true,
+        run: |s, tx| { s.proposals.by_status = !s.proposals.by_status; reset_tree(s, tx); },
+    }]
 }
 pub fn sidebar(s: &State) -> El {
     let w = &s.proposals; let t = s.preferences.theme();
-    let light = s.preferences.mode == crate::appearance::Mode::Light; let cards = light_cards(s);
-    let known: Vec<_> = w.data.as_ref().map_or_else(Vec::new, |d| d.proposals.iter().filter(|p| s.projects.iter().any(|project| project.id == p.project_id)).collect());
-    let inbox = w.data.as_ref().map(|_| known.iter().filter(|p| p.status == "inbox").count());
-    let progress = w.data.as_ref().map(|_| known.iter().filter(|p| p.status == "progress").count());
-    let projects = w.data.as_ref().map(|_| known.iter().map(|p| &p.project_id).collect::<std::collections::HashSet<_>>().len());
-    let mut filters = row().key("proposal-filters").role("group").label("Filter proposals").w_full().gap(8.0);
+    let mut filters = row().key("proposal-filters").role("group").label("Filter proposals").w_full().gap(14.0);
     for (key, label) in STATUSES { filters = filters.child(filter_tab(s, key, label)); }
-    let mut list = col().key("proposal-project-list").w_full().gap(12.0).pb(16.0); let mut count = 0; let mut group_count = 0;
-    if let Some(data) = &w.data {
-        let mut projects: Vec<_> = s.projects.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
-        for p in &data.proposals { if !projects.iter().any(|(id, _)| id == &p.project_id) { projects.push((p.project_id.clone(), format!("Unregistered project {}", p.project_id))); } }
-        for (id, name) in projects {
-            let proposals: Vec<_> = data.proposals.iter().filter(|p| p.project_id == id && (w.filter == "all" || p.status == w.filter) && matches(s, p)).collect();
-            if proposals.is_empty() { continue; } count += proposals.len(); group_count += 1;
-            let collapsed = w.collapsed.contains(&id); let target = id.clone();
-            let total = format!("{} {}", proposals.len(), if proposals.len() == 1 { "proposal" } else { "proposals" });
-            let heading = row().key(format!("proposal-group-{id}")).role("button").label(format!("Toggle proposals for {name}"))
-                .expanded(!collapsed).controls(format!("proposal-rows-{id}")).focusable(true).focus_ring(2.0, 1.0, t.ink)
-                .w_full().min_h(52.0).px(14.0).py(14.0).gap(7.0).center_y().radius(15.0)
-                .child(crate::shell::icon(s, if collapsed { "ChevronRight" } else { "ChevronDown" }, 14.0, t.subtle))
-                .child(crate::shell::icon(s, "Hash", 18.0, t.subtle))
-                .child(text(name).font(TextStyle::new(14.0, 600.0).lh(21.7)).color(t.text).grow(1.0).min_w(0.0).self_start().truncate())
-                .child(el().min_w(total.len() as f32 * 7.0 + 14.0).px(7.0).py(2.0).center().radius(10.0).fill(if light { cards.neutral } else { t.row })
-                    .border(if light { 1.0 } else { 0.0 }, cards.neutral_edge)
-                    .child(text(total).font(TextStyle::new(11.0, 400.0).lh(20.0)).color(if light { cards.neutral_ink } else { t.subtle })))
-                .on_press(move |s: &mut State| { if !s.proposals.collapsed.remove(&target) { s.proposals.collapsed.insert(target.clone()); } });
-            // Rune borders are paint-only; reserve CSS's 1px border-box inset
-            // explicitly for light cards, without changing dark row geometry.
-            let mut group = col().key(format!("proposal-project-{id}")).w_full().padding(if light { 1.0 } else { 0.0 }).radius(15.0)
-                .border(if light { 1.0 } else { 0.0 }, cards.edge).child(heading);
-            if !collapsed {
-                let mut rows = col().key(format!("proposal-rows-{id}")).w_full().pl(44.0).pr(14.0).pb(16.0);
-                for (index, p) in proposals.iter().enumerate() { rows = rows.child(proposal_row(s, p, index + 1 == proposals.len())); }
-                group = group.child(rows);
-            }
-            list = list.child(group);
+    let mut list = col().key("proposal-project-list").w_full().gap(4.0).pb(16.0);
+    let groups = visible_groups(s); let empty = groups.is_empty();
+    for (id, name, proposals) in groups {
+        let collapsed = w.collapsed.contains(&id); let target = id.clone();
+        let active = proposals.iter().position(|p| w.selected.as_ref() == Some(&p.id));
+        let mut heading = row().key(format!("proposal-group-{id}")).role("button").label(format!("Toggle proposals for {name}"))
+            .expanded(!collapsed).controls(format!("proposal-rows-{id}")).focusable(true).focus_ring(2.0, 1.0, t.ink)
+            .w_full().min_h(50.0).px(2.0).py(12.0).gap(14.0).center_y().radius(7.0).hover_fill(t.row)
+            .child(shell::icon(s, if collapsed { "ChevronRight" } else { "ChevronDown" }, 14.0, t.subtle))
+            .child(text(name).font(TextStyle::new(15.0, 635.0).lh(24.0)).color(t.text).grow(1.0).min_w(0.0).truncate())
+            .on_press(move |s: &mut State| { if !s.proposals.collapsed.remove(&target) { s.proposals.collapsed.insert(target.clone()); } });
+        if !collapsed {
+            let (width, ink) = shell::thread_line(s, active.is_some());
+            heading = heading.child(el().key(format!("proposal-project-stem-{id}")).absolute(8.0, 37.0).size(width, 13.0).instant_changes().instant_entrances().transition(rune::Transition::none()).frame_motion(rune::Anim::INSTANT).fill(ink));
         }
+        let mut group = col().key(format!("proposal-project-{id}")).w_full().child(heading);
+        if !collapsed {
+            let mut rows = col().key(format!("proposal-rows-{id}")).w_full().pl(9.0).pr(2.0).pb(9.0);
+            for (i, p) in proposals.iter().enumerate() { rows = rows.child(proposal_row(s, p, i + 1 == proposals.len(), active.is_some_and(|end| i < end))); }
+            group = group.child(rows);
+        }
+        list = list.child(group);
     }
-    if count == 0 {
+    if empty {
         let narrowed = !w.query.text.is_empty() || w.filter != "inbox";
         let empty = if w.data.is_some() && narrowed {
             col().key("proposal-sidebar-empty").w_full().min_h(230.0).px(16.0).py(24.0).gap(17.0).center()
@@ -253,41 +281,35 @@ pub fn sidebar(s: &State) -> El {
         };
         list = list.child(empty);
     }
-    let mut search = el().w_full().h(40.0)
-        .child(text_input(&w.query, sidebar_font(13.0)).key("proposal-search").label("Search projects or proposals").placeholder("Search projects or proposals…", t.muted)
-            .single_line().w_full().h(40.0).pl(38.0).pr(35.0).py(8.0).fill(t.surface).color(t.text).radius(8.0)
-            .border(if light && s.preferences.light == crate::appearance::Light::Original { 0.0 } else { 1.0 }, t.rule).focus_ring(2.0, 1.0, t.ink)
-            .on_edit(|s: &mut State| &mut s.proposals.query)
+    let mut search = el().w_full().h(42.0)
+        .child(text_input(&w.query, TextStyle::new(14.0, 450.0).lh(22.0)).key("proposal-search").label("Search projects or proposals").placeholder("Search projects or proposals…", t.muted)
+            .single_line().w_full().h(42.0).pl(38.0).pr(35.0).py(10.0).fill(t.row).color(t.text).radius(9.0).focus_ring(2.0, 1.0, t.ink)
+            .on_edit(|s: &mut State| &mut s.proposals.query).on_input_change(reset_tree)
             .on_input_key(|s: &mut State, event: &rune::KeyEvent, tx: &mut Tx| { if event.key == rune::Key::Escape { s.proposals.query.clear(); tx.blur(); true } else { false } }))
         .child(crate::shell::icon(s, "Search", 15.0, t.subtle).absolute(13.0, 13.0));
     search = search.child(if w.query.text.is_empty() {
-        el().key("proposal-search-shortcut").role("button").label("Focus proposal search · /").focusable(true).absolute(365.0, 10.0).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().focus_ring(2.0, 2.0, t.ink)
+        el().key("proposal-search-shortcut").role("button").label("Focus proposal search · /").focusable(true).pin(None, Some(10.0), Some(13.0), None).size(19.0, 20.6).radius(4.0).border(1.0, t.rule).center().focus_ring(2.0, 2.0, t.ink)
             .child(text("/").font(sidebar_font(12.0)).color(t.subtle)).on_press(|_: &mut State, tx: &mut Tx| tx.focus("proposal-search", true))
     } else {
-        crate::shell::sidebar_tool(s, "proposal-search-clear", "Clear proposal search", "X", false, |s, tx| { s.proposals.query.clear(); tx.focus("proposal-search", true); }).size(24.0, 24.0).absolute(365.0, 8.0)
+        shell::sidebar_tool(s, "proposal-search-clear", "Clear proposal search", "X", false, |s, tx| { s.proposals.query.clear(); reset_tree(s, tx); tx.focus("proposal-search", true); }).size(24.0, 24.0).pin(None, Some(9.0), Some(10.0), None)
     });
-    let mut sidebar = col().key("proposals-sidebar").role("navigation").label("Proposal projects").w(430.0).h_full().px(17.0).pt(23.0).fill(t.surface).radius(14.0).border(1.0, t.rule)
-        .child(text("Proposals").font(TextStyle::new(20.0, 600.0).lh(25.0).tracking(-1.3)).color(t.text)).child(el().h(24.0))
-        .child(row().w_full().h(30.0).gap(6.0).center_y()
-            .child(crate::shell::summary_pill(s, inbox, "inbox", "input"))
-            .child(crate::shell::summary_pill(s, progress, "in progress", "working"))
-            .child(crate::shell::summary_pill(s, projects, "projects", "unread"))
-            .child(el().grow(1.0)).child(crate::shell::sidebar_tool(s, "proposal-sidebar-refresh", "Refresh proposals", "RefreshCw", true, |s, _| refresh(s))
-                .disabled(w.busy || w.actions.busy || w.delivery.busy || !s.chat_header.connected())))
-        .child(el().h(16.0)).child(search).child(el().h(8.0)).child(filters.h(40.0)).child(el().h(18.0));
+    let mut sidebar = col().key("proposals-sidebar").role("navigation").label("Proposals").w(430.0).h_full().px(21.0).pt(23.0).fill(t.surface).radius(14.0).border(1.0, t.rule)
+        .child(row().w_full().h(30.0).gap(4.0).center_y()
+            .child(text("Proposals").font(TextStyle::new(20.0, 730.0).lh(25.0).tracking(-0.48)).color(t.text).grow(1.0))
+            .child(shell::sidebar_tool(s, "proposal-sidebar-refresh", "Refresh proposals", "RefreshCw", true, |s, _| refresh(s))
+                .disabled(w.busy || w.actions.busy || w.delivery.busy || !s.chat_header.connected()))
+            .child(shell::options_button(s, shell::Popup::Proposals)))
+        .child(el().h(16.0)).child(search).child(el().h(8.0)).child(filters.h(43.0)).child(el().h(9.0));
     if let Some(error) = &w.error {
         sidebar = sidebar.child(col().key("proposal-sidebar-error").role("alert").w_full().padding(14.0).my(16.0).gap(8.0).radius(8.0).border(1.0, t.rule)
             .child(text(error).font(TextStyle::new(11.0, 400.0).lh(20.9)).color(t.warning).w_full().wrap())
             .child(if w.data.is_some() { text("Showing the last successful snapshot. Refresh before making changes.").font(sidebar_font(10.0)).color(t.muted).w_full().wrap() } else { el() }));
     }
-    sidebar.child(row().key("proposal-caption").w_full().px(2.0).h(17.05).center_y()
-            .child(text(format!("PROJECTS  {group_count:02}")).font(sidebar_font(11.0).tracking(1.4)).color(t.subtle).grow(1.0))
-            .child(text(format!("{count} PROPOSALS")).font(sidebar_font(11.0)).color(t.subtle)))
-        .child(el().h(10.0)).child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
-        .child(row().key("proposal-review-stamp").w_full().pt(12.0).pb(16.0).gap(6.0).center_y()
-            .child(crate::shell::icon(s, "Clock3", 11.0, t.subtle))
-            .child(text(w.data.as_ref().and_then(|d| d.reviewed_at).map_or("No discovery review yet".into(), |at| format!("Last review {}", crate::regional::date_ms(at, true))))
-                .font(sidebar_font(9.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap()))
+    sidebar.child(list.grow(1.0).min_h(0.0).scroll(ScrollSpec::default()))
+        .child(row().key("proposal-review-stamp").w_full().pt(13.0).pb(16.0).gap(8.0).center_y()
+            .child(shell::icon(s, "Clock3", 13.0, t.subtle))
+            .child(text(w.data.as_ref().and_then(|d| d.reviewed_at).map_or("No discovery review yet".into(), |at| format!("Last review · {}", crate::regional::date_ms(at, true))))
+                .font(TextStyle::new(12.0, 460.0).lh(18.0)).color(t.subtle).grow(1.0).min_w(0.0).wrap()))
 }
 pub fn view(s: &State) -> El {
     crate::proposal_ui::view(s)
@@ -310,54 +332,56 @@ pub fn view(s: &State) -> El {
             p["projectId"] = s.projects[i / 3].id.clone().into(); p["title"] = format!("Proposal {i} with a long Unicode café title for truncation").into(); p
         }).collect();
         accept(&mut s, decode(serde_json::json!({"proposals":values,"reviewedAt":2})).unwrap());
-        let mut rt = rune::Runtime::new(s, |s, _| sidebar(s), (430.0, 878.0), rune::Env::new(!light, 1.0)); rt.frame(0.0); rt
+        let mut rt = rune::Runtime::new(s, |s, cx| el().w_full().h_full().child(sidebar(s)).child(shell::popup(s, cx.window_size())), (430.0, 878.0), rune::Env::new(!light, 1.0)); rt.frame(0.0); rt
     }
     fn click_sidebar(rt: &mut rune::Runtime<State>, key: &str) {
         let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}")); rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(1.0 / 60.0);
     }
     #[test] fn sidebar_uses_electron_geometry_and_single_row_filters() {
         let rt = sidebar_runtime(false); let rect = |key: &str| rt.presented(key).unwrap().0;
-        assert_eq!(rect("proposal-search"), [17.0, 118.0, 396.0, 40.0]);
-        assert_eq!(rect("proposal-sidebar-refresh"), [383.0, 72.0, 30.0, 30.0]);
-        assert_eq!(rect("proposal-caption")[1], 224.0);
+        assert_eq!(rect("proposal-search"), [21.0, 69.0, 388.0, 42.0]);
+        assert_eq!(rect("proposal-sidebar-refresh"), [345.0, 23.0, 30.0, 30.0]);
+        assert_eq!(rect("proposal-options"), [379.0, 23.0, 30.0, 30.0]);
         for (key, _) in STATUSES {
-            let bounds = rect(&format!("proposal-filter-{key}")); assert_eq!(bounds[1], 166.0); assert_eq!(bounds[3], 40.0);
-            assert!(bounds[0] >= 17.0 && bounds[0] + bounds[2] <= 413.0, "{key}: {bounds:?}");
+            let bounds = rect(&format!("proposal-filter-{key}")); assert_eq!(bounds[1], 119.0); assert_eq!(bounds[3], 43.0);
+            assert!(bounds[0] >= 21.0 && bounds[0] + bounds[2] <= 409.0, "{key}: {bounds:?}");
         }
-        let group = rect("proposal-group-100000000000000010"); assert!((group[1] - 251.05).abs() < 0.01); assert_eq!(group[3], 52.0);
-        assert_eq!(rect("proposal-00000002-2222-4222-8222-222222222222")[3], 46.0);
+        let group = rect("proposal-group-100000000000000010"); assert_eq!(group[1], 171.0); assert_eq!(group[3], 50.0);
+        assert_eq!(rect("proposal-00000002-2222-4222-8222-222222222222")[3], 61.0);
     }
-    #[test] fn proposal_badges_have_source_colours_and_nine_pixel_type_in_both_modes() {
+    #[test] fn proposal_status_labels_only_appear_for_mixed_statuses_in_both_modes() {
         for light in [false, true] {
-            let mut rt = sidebar_runtime(light); click_sidebar(&mut rt, "proposal-filter-all");
+            let mut rt = sidebar_runtime(light);
+            assert!(rt.find("proposal-status-00000002-2222-4222-8222-222222222222").is_none());
+            click_sidebar(&mut rt, "proposal-filter-all");
             let elements = rt.elements();
             for p in &rt.state.proposals.data.as_ref().unwrap().proposals {
-                let badge = elements.iter().find(|e| e.key.as_deref() == Some(&format!("proposal-status-{}", p.id))).unwrap();
-                assert_eq!(badge.fill, badge_colors(&rt.state, &p.status).1);
+                assert!(elements.iter().any(|e| e.key.as_deref() == Some(&format!("proposal-status-{}", p.id))));
                 let label = STATUSES.iter().find(|(key, _)| *key == p.status).unwrap().1;
-                let text = elements.iter().find(|e| e.text.as_deref() == Some(label) && e.text_style.as_ref().is_some_and(|style| style.size == 9.0)).unwrap();
-                assert_eq!(text.text_color, Some(badge_colors(&rt.state, &p.status).0)); assert_eq!(text.text_style.as_ref().unwrap().line_height, 12.6);
+                let text = elements.iter().find(|e| e.text.as_deref() == Some(label) && e.text_style.as_ref().is_some_and(|style| style.size == 12.0)).unwrap();
+                assert_eq!(text.text_color, Some(badge_colors(&rt.state, &p.status).0));
             }
             let group = elements.iter().find(|e| e.key.as_deref() == Some("proposal-project-100000000000000010")).unwrap();
-            assert_eq!(group.border_color.is_some(), light);
+            assert!(group.border_color.is_none());
             if light {
                 let cards = light_cards(&rt.state);
-                assert_eq!(group.border_color, Some(cards.edge));
                 let selected = elements.iter().find(|e| e.key.as_deref() == Some("proposal-00000002-2222-4222-8222-222222222222")).unwrap();
                 assert_eq!(selected.fill, cards.selection); assert_eq!(selected.border_color, Some(cards.neutral_edge));
             }
         }
     }
-    #[test] fn summary_counts_are_inventory_scoped_not_changed_by_filters() {
+    #[test] fn grouping_and_collapse_keep_the_selected_proposal_without_mutating_it() {
         let mut rt = sidebar_runtime(false);
-        for (key, value) in [("overview-inbox-count", "2"), ("overview-in progress-count", "1"), ("overview-projects-count", "2")] {
-            assert_eq!(rt.elements().iter().find(|e| e.key.as_deref() == Some(key)).unwrap().text.as_deref(), Some(value));
-        }
         click_sidebar(&mut rt, "proposal-filter-progress");
+        let subtitle = "proposal-row-summary-00000003-2222-4222-8222-222222222222";
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(subtitle) && e.text.as_deref() == Some("Full summary")));
+        click_sidebar(&mut rt, "proposal-options"); click_sidebar(&mut rt, "proposal-toggle-all");
+        assert!(rt.find(subtitle).is_none());
+        click_sidebar(&mut rt, "proposal-options"); click_sidebar(&mut rt, "proposal-grouping");
+        assert!(rt.elements().iter().any(|e| e.key.as_deref() == Some(subtitle) && e.text.as_deref() == Some("ThreadDeck")));
         assert_eq!(rt.state.proposals.filter, "progress");
         assert_eq!(rt.state.proposals.selected.as_deref(), Some("00000003-2222-4222-8222-222222222222"));
         assert_eq!(rt.state.proposals.data.as_ref().unwrap().proposals.len(), 6);
-        assert_eq!(rt.elements().iter().find(|e| e.key.as_deref() == Some("overview-inbox-count")).unwrap().text.as_deref(), Some("2"));
         assert!(rt.state.composer.outgoing.is_empty()); assert!(!rt.state.proposals.actions.busy);
     }
     #[test] fn collapsed_proposal_groups_restore_stationary_connectors() {
