@@ -231,12 +231,12 @@ exit $p.ExitCode`
           var mode = v.present(light) ? 'light' : 'dark'
           var [_, nodes, _] = await capture('header-' + mode, undefined, light, undefined, undefined, '430x940')
           var header = rect(nodes, 'chat-header')
-          var status = rect(nodes, 'chat-thread-status')
+          v.check(!Array.from(nodes).some((n) => v.get(n, 'key') === 'chat-thread-status'))
           var actions = rect(nodes, 'chat-session-actions')
           v.check(Math.abs(header[3] - 123.15) < 1.1, () => header)
-          v.check(v.concat(status[0], status[2]) < actions[0] && v.concat(actions[0], actions[2]) <= 430)
-          v.check(Math.abs(v.concat(status[1], status[3] / 2) - actions[1] - actions[3] / 2) < 1)
-          console.log('PASS: narrow Windows header', mode, header, status, actions)
+          v.check(actions[0] >= 0 && actions[0] + actions[2] <= 430)
+          v.check(actions[1] + actions[3] <= header[1] + header[3])
+          console.log('PASS: narrow Windows header', mode, header, actions)
         }
         return null
       }

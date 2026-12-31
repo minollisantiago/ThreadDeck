@@ -6945,16 +6945,12 @@ exit $p.ExitCode`
           Array.from(nodes).some((n) => v.get(n, 'key') === 'chat-title' && v.get(n, 'text') === 'Native composer fixture'),
         ),
       )
-      v.check(
-        v.present(
-          Array.from(nodes).some((n) => v.get(n, 'key') === 'chat-thread-status' && v.get(n, 'name') === 'Thread status: Idle'),
-        ),
-      )
+      v.check(!Array.from(nodes).some((n) => v.get(n, 'key') === 'chat-thread-status'))
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'copy-session-link' && v.contains(n, 'rect'))))
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'open-thread-discord' && v.contains(n, 'rect'))))
       v.copy(path.join(root, 'chat-header/screen.png'), path.join(directory, 'chat-header.png'))
       v.check(!v.present(state.submits))
-      console.log('PASS: real metadata header renders title, verified status and guild-aware link actions.')
+      console.log('PASS: real metadata header hides Idle and renders title and guild-aware link actions.')
       reset('stale-header')
       var [nodes, _] = await capture('chat-header-stale', [tap(0.6, 'thread-0')], 2)
       v.check(

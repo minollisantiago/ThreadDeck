@@ -33,21 +33,16 @@ pub fn open(s: &mut State, session: Session) {
 }
 pub fn menu(s: &mut State, session: Session, anchor: String, tx: &mut Tx) {
     if s.demo || s.replay_mode || session.thread_id.as_ref().is_none_or(|id| !crate::identity::valid_id(id)) { return; }
-    let id = session.thread_id.clone().unwrap(); let saved = crate::later::contains(s, &id);
-    let menu = PopupMenu::new().item(PopupItem::new("new-window", "Open thread in a separate window"))
-        .item(PopupItem::new("later", if saved { "Remove from Later" } else { "Save for later" }))
-        .item(PopupItem::new("mark-read", "Mark as read").enabled(crate::catch_up::unread(s, &session)))
-        .item(PopupItem::new("mark-unread", "Mark as unread").enabled(!crate::catch_up::unread(s, &session)));
-    let discord = session.guild_id.as_ref().filter(|guild| crate::identity::valid_id(guild))
-        .map(|guild| format!("https://discord.com/channels/{guild}/{id}"));
-    let menu = if discord.is_some() { menu.item(PopupItem::new("discord", "Open in Discord")) } else { menu };
-    tx.popup_menu(menu, anchor, move |s: &mut State, picked, tx| { match picked {
-        Some("discord") => if let Some(url) = discord {
-            if let Err(error) = tx.open_url_redacted(&url) { s.shell.error = Some(error.to_string()); }
-        },
-        Some("new-window") => open(s, session), Some("later") => crate::later::toggle(s, &id),
-        Some("mark-read") => crate::read_actions::mark(s, &session, false), Some("mark-unread") => crate::read_actions::mark(s, &session, true), _ => {}
-    } });
+    let actions = crate::chat_header::actions(s, &session);
+    let mut menu = PopupMenu::new();
+    for action in &actions {
+        menu = menu.item(PopupItem::new(action.menu_id, action.label).enabled(action.enabled));
+    }
+    tx.popup_menu(menu, anchor, move |s: &mut State, picked, tx| {
+        if let Some(action) = actions.iter().find(|a| a.enabled && Some(a.menu_id) == picked) {
+            (action.run)(s, &session, tx);
+        }
+    });
 }
 #[cfg(test)] mod tests {
     use super::*;

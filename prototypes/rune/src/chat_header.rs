@@ -1,4 +1,4 @@
-//! First chat-parity slice: metadata and real link actions, not transcript/editor changes.
+//! Conversation metadata and the thread actions shared by header and sidebar.
 use crate::{State, appearance, client::{Session, Snapshot}, identity::valid_id, shell};
 use rune::{El, TextStyle, Tx, col, el, row, text};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -80,10 +80,90 @@ fn status_label(state: &str, verified: bool) -> (&'static str, &'static str) {
         "error" => ("Error", "error"), _ => ("Unknown", "unknown"),
     }
 }
+pub struct Action {
+    pub menu_id: &'static str, key: &'static str, pub label: &'static str, icon: &'static str,
+    pub enabled: bool, checked: Option<bool>, pub run: fn(&mut State, &Session, &mut Tx),
+}
+impl Action {
+    fn new(menu_id: &'static str, key: &'static str, label: &'static str, icon: &'static str, run: fn(&mut State, &Session, &mut Tx)) -> Self {
+        Self { menu_id, key, label, icon, enabled: true, checked: None, run }
+    }
+    fn enabled(mut self, enabled: bool) -> Self { self.enabled = enabled; self }
+    fn checked(mut self, checked: bool) -> Self { self.checked = Some(checked); self }
+}
+
+pub fn actions(s: &State, session: &Session) -> Vec<Action> {
+    let Some(id) = session.thread_id.as_deref() else { return Vec::new(); };
+    let unread = crate::catch_up::unread(s, session);
+    let saved = crate::later::contains(s, id);
+    let pinned = s.pins.ids.contains(id);
+    let linked = discord_link(session).is_some();
+    let mut items = Vec::with_capacity(9);
+    items.push(Action::new("mark-read", "mark-read", "Mark as read", "CheckCheck", |s, session, _| crate::read_actions::mark(s, session, false)).enabled(unread));
+    items.push(Action::new("mark-unread", "mark-unread", "Mark as unread", "Mail", |s, session, _| crate::read_actions::mark(s, session, true)).enabled(!unread));
+    items.push(Action::new("later", "save-later", if saved { "Remove from Later" } else { "Save for later" }, "Bookmark", |s, session, _| {
+        if let Some(id) = &session.thread_id { crate::later::toggle(s, id); }
+    }).checked(saved));
+    if linked {
+        items.push(Action::new("copy-session-link", "copy-session-link", "Copy session link", "Link", copy_link)
+            .enabled(s.thread != session.thread_id || s.chat_header.copy != CopyState::Pending));
+    }
+    items.push(Action::new("pin-session", "pin-session", if pinned { "Unpin from Active" } else { "Pin to Active" }, "Pin", |s, session, tx| {
+        if s.thread == session.thread_id { crate::pins::toggle(s, tx); }
+        else if let Some(id) = &session.thread_id { crate::pins::toggle_for(s, id, tx); }
+    }).checked(pinned));
+    if linked { items.push(Action::new("discord", "open-thread-discord", "Open in Discord", "ExternalLink", open_discord)); }
+    if !s.demo { items.push(Action::new("new-window", "detach-session", "Open thread in a separate window", "AppWindow", |s, session, _| crate::detach(s, session.clone()))); }
+    if crate::rename::available_for(s, session) { items.push(Action::new("rename-session", "rename-session", "Rename…", "Pencil", crate::rename::open)); }
+    items.push(Action::new("find-conversation", "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, session, tx| {
+        if s.thread != session.thread_id || crate::responsive::is_open(s) || s.catch_up.visible || s.finder.active {
+            crate::open_thread(s, session.clone(), tx);
+            s.navigation.open = true;
+        } else { s.navigation.open = !s.navigation.open; }
+        if s.navigation.open { tx.focus("message-find", true); }
+    }));
+    items
+}
+
+fn copy_link(s: &mut State, session: &Session, tx: &mut Tx) {
+    let Some(link) = discord_link(session) else { return; };
+    if s.thread != session.thread_id {
+        tx.copy_then(link, |s: &mut State, result, _| {
+            if let Err(error) = result { s.shell.error = Some(format!("Could not copy the conversation link: {error}")); }
+        });
+        return;
+    }
+    if s.chat_header.copy == CopyState::Pending { return; }
+    s.chat_header.copy = CopyState::Pending;
+    let generation = s.generation;
+    tx.copy_then(link, move |s: &mut State, result, _| {
+        s.chat_header.finish_copy(generation, s.generation, result.map_err(|e| e.to_string()));
+    });
+}
+
+fn open_discord(s: &mut State, session: &Session, tx: &mut Tx) {
+    let Some(link) = discord_link(session) else { return; };
+    if s.thread != session.thread_id {
+        if let Err(error) = tx.open_url_redacted(&link) { s.shell.error = Some(error.to_string()); }
+        return;
+    }
+    s.chat_header.open_error = None;
+    let generation = s.generation;
+    if let Err(error) = tx.open_url_then(&link, move |s: &mut State, result, _| {
+        if generation == s.generation { s.chat_header.open_error = result.err().map(|e| format!("Could not open Discord: {e}")); }
+    }) { s.chat_header.open_error = Some(format!("Could not open Discord: {error}")); }
+}
+
 fn action(s: &State, key: &str, label: &str, icon: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
-    el().key(key).role("button").label(label).help(label).focusable(true).size(36.0, 36.0).min_w(36.0).min_h(36.0).radius(8.0).center()
-        .hover_fill(t.row).focus_ring(2.0, 3.0, t.ink).child(shell::icon(s, icon, 15.0, t.muted)).on_press(callback)
+    let glyph = match icon {
+        "Mail" => rune::icon(&rune::Icon { name: "Mail", view: 24.0, body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 6l10 7 10-7"/></g>"# }, 15.0).color(t.muted).a11y_hidden(),
+        "Bookmark" => rune::icon(&rune::Icon { name: "Bookmark", view: 24.0, body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4z"/>"# }, 15.0).color(t.muted).a11y_hidden(),
+        _ => shell::icon(s, icon, 15.0, t.muted),
+    };
+    let width = if s.responsive.width < 400.0 { ((s.responsive.width - 40.0) / 9.0).clamp(28.0, 36.0) } else { 36.0 };
+    el().key(key).role("button").label(label).help(label).focusable(true).size(width, 36.0).min_w(width).min_h(36.0).radius(8.0).center()
+        .hover_fill(t.row).focus_ring(2.0, 3.0, t.ink).child(glyph).on_press(callback)
 }
 pub fn view(s: &State) -> El {
     let t = s.preferences.theme();
@@ -92,9 +172,9 @@ pub fn view(s: &State) -> El {
     let project = current.map_or(if s.replay_mode { "Streaming replay" } else { draft_project.map_or("ThreadDeck", |p| p.name.as_str()) }, |c| c.0);
     let title = current.map_or(s.title.as_str(), |c| c.1.title.as_str());
     let small=crate::responsive::small(s);
-    // The CSS breakpoint also applies to detached windows without a rail.
-    let stacked = s.responsive.width <= crate::responsive::MOBILE_MAX;
-    let navigation = row().gap(2.0).min_w(74.0)
+    // The native header also reserves space for history and in-thread search.
+    let stacked = s.responsive.width <= crate::responsive::MOBILE_MAX || (!s.detached && s.responsive.width < 850.0);
+    let navigation = || row().gap(2.0).min_w(74.0)
             .child(action(s, "navigate-back", "Back · Alt+Left", "ArrowLeft", |s, tx| crate::route_history::go(s, false, tx)).disabled(!s.routes.can_back()))
             .child(action(s, "navigate-forward", "Forward · Alt+Right", "ArrowRight", |s, tx| crate::route_history::go(s, true, tx)).disabled(!s.routes.can_forward()));
     let heading = col().grow(1.0).min_w(0.0).gap(6.0)
@@ -103,25 +183,12 @@ pub fn view(s: &State) -> El {
                     .child(text("#").font(TextStyle::new(14.0, 400.0)).color(t.ink)).a11y_hidden())
                 .child(text(project).key("chat-project").help_when_truncated(project).font(TextStyle::new(if small{11.0}else{12.0}, 550.0).lh(if small{15.5}else{17.05})).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
             .child(text(title).key("chat-title").help_when_truncated(title).font(TextStyle::new(if small{15.0}else{17.0}, 700.0).lh(if small{20.15}else{21.7}).tracking(-0.3)).color(t.text).w_full().truncate());
-    let mut header = if stacked {
-        col().gap(8.0).child(row().w_full().gap(8.0).center_y().child(heading).child(navigation))
+    let mut top = if stacked {
+        row().w_full().gap(8.0).center_y().child(heading)
     } else {
-        row().gap(16.0).center_y().child(navigation).child(heading)
-    }.key("chat-header").label("Conversation header").w_full().px(if small{12.0}else{24.0}).py(if small{14.0}else{18.0})
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.rule);
-    if let Some((_, session, verified)) = current {
-        let mut actions = row().key("chat-session-actions").gap(4.0).center_y();
-        if crate::rename::available(s) { actions = actions.child(action(s, "rename-session", "Rename conversation", "Pencil", crate::rename::open)); }
-        if !s.demo {
-            let session = session.clone(); actions = actions.child(action(s, "detach-session", "Open thread in a separate window", "AppWindow", move |s, _| crate::detach(s, session.clone())));
-        }
-        let pinned = session.thread_id.as_ref().is_some_and(|id| s.pins.ids.contains(id));
-        actions = actions.child(action(s, "pin-session", if pinned { "Unpin session" } else { "Pin session · keep in Active" }, "Pin", crate::pins::toggle)
-            .checked(pinned).fill(if pinned { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface }));
-        actions = actions.child(action(s, "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, tx| {
-            s.navigation.open = !s.navigation.open;
-            if s.navigation.open { tx.focus("message-find", true); }
-        }));
+        row().gap(16.0).center_y().child(navigation()).child(heading)
+    };
+    if let Some((_, session, verified)) = current.filter(|(_, session, verified)| !verified || session.status != "idle") {
         let (label, state) = status_label(&session.status, verified);
         let (ink, fill) = s.preferences.badge(state);
         let status = row().key("chat-thread-status").role("status").label(format!("Thread status: {label}"))
@@ -130,32 +197,25 @@ pub fn view(s: &State) -> El {
             .gap(5.0).center_y().px(if small {6.0} else {8.0}).py(4.0).radius(10.0).fill(fill)
             .child(el().size(4.0, 4.0).radius(2.0).fill(ink).a11y_hidden())
             .child(text(label).font(TextStyle::new(11.0, 500.0).lh(15.5)).color(ink));
-        if discord_link(session).is_some() {
-            actions = actions.child(row().gap(4.0).center_y().min_w(76.0)
-                .child(action(s, "copy-session-link", if s.chat_header.copy == CopyState::Copied { "Session link copied" } else { "Copy session link" },
-                    if s.chat_header.copy == CopyState::Copied { "Check" } else { "Link" }, |s, tx| {
-                        let Some(link) = context(s).and_then(|c| discord_link(c.1)) else { return; };
-                        if s.chat_header.copy == CopyState::Pending { return; }
-                        s.chat_header.copy = CopyState::Pending;
-                        let generation = s.generation;
-                        tx.copy_then(link, move |s: &mut State, result, _| {
-                            s.chat_header.finish_copy(generation, s.generation, result.map_err(|e| e.to_string()));
-                        });
-                    }).disabled(s.chat_header.copy == CopyState::Pending))
-                .child(action(s, "open-thread-discord", "Open this thread in Discord", "ExternalLink", |s, tx| {
-                    let Some(link) = context(s).and_then(|c| discord_link(c.1)) else { return; };
-                    s.chat_header.open_error = None;
-                    let generation = s.generation;
-                    if let Err(error) = tx.open_url_then(&link, move |s: &mut State, result, _| {
-                        if generation == s.generation { s.chat_header.open_error = result.err().map(|e| format!("Could not open Discord: {e}")); }
-                    }) { s.chat_header.open_error = Some(format!("Could not open Discord: {error}")); }
-                })));
+        top = top.child(status);
+    }
+    let mut header = if stacked { col().gap(8.0).child(top.child(navigation())) } else { top };
+    header = header.key("chat-header").label("Conversation header").w_full().px(if small{12.0}else{24.0}).py(if small{14.0}else{18.0})
+        .border_sides([0.0, 0.0, 1.0, 0.0], t.rule);
+    if let Some((_, session, _)) = current {
+        let mut controls = row().key("chat-session-actions").gap(if s.responsive.width < 400.0 { 0.0 } else { 4.0 }).center_y();
+        for item in actions(s, session) {
+            let copied = item.key == "copy-session-link" && s.chat_header.copy == CopyState::Copied;
+            let (label, icon) = if copied { ("Session link copied", "Check") } else { (item.label, item.icon) };
+            let mut button = action(s, item.key, label, icon, move |s, tx| {
+                if let Some(session) = selected_session(s) { (item.run)(s, &session, tx); }
+            }).disabled(!item.enabled);
+            if let Some(checked) = item.checked {
+                button = button.checked(checked).fill(if checked { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface });
+            }
+            controls = controls.child(button);
         }
-        header = if stacked {
-            header.child(row().w_full().center_y().child(status).child(el().grow(1.0)).child(actions))
-        } else {
-            header.child(status).child(actions)
-        };
+        header = header.child(if stacked { controls.w_full().justify_end() } else { controls });
     }
     let mut out = col().w_full().child(header);
     if let Some(error) = &s.pins.error { out = out.child(text(error.clone()).key("pin-error").role("alert").font(TextStyle::new(11.0, 400.0)).color(t.danger).px(24.0).w_full().wrap()); }
@@ -180,7 +240,7 @@ mod tests {
         assert!(discord_link(&session(Some("100000000000000999"), "../../other")).is_none());
     }
     #[test] fn long_status_and_all_actions_fit_the_electron_header_breakpoints() {
-        for width in [430.0, 600.0, 601.0, 760.0, 761.0, 1440.0] {
+        for width in [320.0, 400.0, 430.0, 600.0, 601.0, 760.0, 761.0, 850.0, 1440.0] {
             for detached in [false, true] {
                 let mut s = crate::initial();
                 s.demo = false; s.replay_mode = false; s.detached = detached;
@@ -195,15 +255,17 @@ mod tests {
                 rt.frame(0.0);
                 let rect = |key: &str| rt.presented(key).unwrap().0;
                 let header = rect("chat-header");
-                let expected = if width <= 600.0 { 123.15 } else if width <= 760.0 { 132.7 } else { 88.7 };
+                let stacked = width <= 760.0 || (!detached && width < 850.0);
+                let expected = if width <= 600.0 { 123.15 } else if stacked { 132.7 } else { 88.7 };
                 assert!((header[3] - expected).abs() < 1.1, "{width}: {header:?}");
                 let title = rect("chat-title"); let status = rect("chat-thread-status");
                 assert!(title[2] > 60.0 && status[2] >= 123.0, "{width}: {title:?} {status:?}");
-                assert_eq!(status[1] > title[1] + title[3], width <= 760.0);
-                let mut edge = status[0] + status[2];
-                for key in ["rename-session", "detach-session", "pin-session", "find-conversation", "copy-session-link", "open-thread-discord"] {
+                assert!(status[0] >= title[0] + title[2]);
+                let mut edge = if stacked { 0.0 } else { status[0] + status[2] };
+                for key in ["mark-read", "mark-unread", "save-later", "copy-session-link", "pin-session", "open-thread-discord", "detach-session", "rename-session", "find-conversation"] {
                     let r = rect(key);
-                    assert!(r[0] >= edge && r[2] >= 36.0 && r[0] + r[2] <= pane, "{width}: {key} {r:?}");
+                    assert_eq!(r[1] > title[1] + title[3], stacked);
+                    assert!(r[0] + 0.01 >= edge && r[2] >= 30.0 && r[0] + r[2] <= pane, "{width}: {key} {r:?}");
                     edge = r[0] + r[2];
                 }
             }

@@ -13,8 +13,13 @@ fn selected(s: &State) -> Option<&Session> {
     s.projects.iter().flat_map(|p| &p.sessions).find(|session| session.thread_id == s.thread && !session.id.is_empty())
 }
 pub fn available(s: &State) -> bool { !s.demo && !s.replay_mode && s.chat_header.connected() && selected(s).is_some() }
-pub fn open(s: &mut State, tx: &mut Tx) {
-    if !available(s) || s.rename.saving { return; } let Some(session) = selected(s).cloned() else { return; };
+pub fn available_for(s: &State, session: &Session) -> bool {
+    !s.demo && !s.replay_mode && s.chat_header.connected() && !session.id.is_empty() && session.thread_id.is_some()
+        && s.projects.iter().flat_map(|p| &p.sessions).any(|item| item.id == session.id && item.thread_id == session.thread_id)
+}
+pub fn open(s: &mut State, target: &Session, tx: &mut Tx) {
+    if !available_for(s, target) || s.rename.saving { return; }
+    let Some(session) = s.projects.iter().flat_map(|p| &p.sessions).find(|item| item.id == target.id).cloned() else { return; };
     s.rename.title = TextEdit::new(session.title.clone()); s.rename.target = Some(session);
     s.rename.title.set_selection(0,s.rename.title.text.len());
     s.rename.open = true; s.rename.uncertain = false; s.rename.checking = false; s.rename.error = None; s.rename.invocation = None;
