@@ -74,7 +74,7 @@ pub(super) fn show(s: &mut State, tx: &mut Tx) {
     s.proposals.visible = false;
     s.plugins.visible = false;
     crate::reading::leave(s, tx); s.schedules.visible = true;
-    tx.focus(if s.preferences.sidebar_hidden || crate::responsive::narrow(s) { "schedules-refresh" } else { "schedule-search" }, true);
+    tx.focus(if s.preferences.sidebar_hidden || crate::responsive::narrow(s) { "schedules-close" } else { "schedule-search" }, true);
 }
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = crate::schedule_operations::poll(s, now, tx);

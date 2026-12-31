@@ -176,7 +176,7 @@ pub fn modal(s: &State,viewport:(f32,f32)) -> El {
     el()
 }
 fn dialog(s: &State, key: &str, label: &str, body: El,viewport:(f32,f32), close: impl Fn(&mut State, &mut Tx) + 'static) -> El {
-    crate::dialogs::overlay(key,label,"schedules-refresh",close)
+    crate::dialogs::overlay(key,label,"schedules-close",close)
         .child(crate::dialogs::scroll_body(crate::dialogs::frame(s,&format!("{key}-panel"),if key=="schedule-action-dialog"{560.0}else{700.0}).padding(24.0).child(body),(viewport.1-32.0).min(800.0)))
 }
 

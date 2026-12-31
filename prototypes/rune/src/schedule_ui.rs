@@ -268,7 +268,6 @@ pub fn view(s: &State) -> El {
     let task = w.data.as_ref().and_then(|d| d.schedules.iter().find(|task| Some(task.id) == w.selected));
     let project = task.and_then(|task| s.projects.iter().find(|p| p.id == task.project_id)).map_or("Schedules", |p| p.name.as_str());
     let mut page = col().key("schedule-page").w_full().max_w(800.0);
-    if w.ops.record.is_some() || w.ops.error.is_some() || w.ops.link_error.is_some() { page = page.child(schedules::operation_notice(s).mb(24.0)); }
     if !s.controls.supports("schedules-v1") { page = page.child(error(s, "schedules-unsupported", "Schedules unavailable", "Schedules require a connected bridge with schedules-v1 support. No requests or changes are made on unsupported bridges.").mb(24.0)); }
     if let Some(message) = &w.error {
         let mut detail = message.clone();
@@ -288,13 +287,13 @@ pub fn view(s: &State) -> El {
             .child(text(if w.data.is_some() { "Use New schedule in the sidebar to create a routine for any registered project." } else { "Connect the updated local Kimaki bridge to load and manage routines." }).font(font(11.0)).color(t.subtle).w_full().wrap())
             .child(action(s, "schedule-open-sidebar", "Open schedules sidebar", None, "outline", |s, tx| { s.preferences.sidebar_hidden = false; s.save_preferences(); tx.focus("schedule-search", true); }))
     });
+    if w.ops.record.is_some() || w.ops.error.is_some() || w.ops.link_error.is_some() { page = page.child(schedules::operation_notice(s).mt(24.0)); }
     col().key("schedules-workspace").grow(1.0).min_w(0.0).h_full().padding(1.0).fill(t.surface).radius(14.0).clip_rounded(14.0).border(1.0, t.rule)
         .child(row().key("schedule-header").w_full().h(90.0).px(24.0).py(18.0).gap(12.0).center_y().border_sides([0.0, 0.0, 1.0, 0.0], t.rule)
             .child(col().grow(1.0).min_w(0.0).gap(6.0)
                 .child(row().w_full().gap(7.0).center_y().child(el().size(24.0, 24.0).radius(7.0).fill(appearance::mix(t.accent, t.surface, 0.09)).center().child(text("#").font(font(14.0)).color(t.ink)).a11y_hidden())
                     .child(text(project).font(font(11.0)).color(t.subtle).grow(1.0).min_w(0.0).truncate()))
                 .child(text(task.map_or("Project schedules".into(), Schedule::title)).key("schedule-header-title").font(TextStyle::new(14.0, 500.0).lh(21.7)).color(t.text).w_full().truncate()))
-            .child(shell::sidebar_tool(s, "schedules-refresh", "Refresh schedules", "RefreshCw", false, |s, _| schedules::refresh(s)).size(36.0, 36.0).disabled(w.busy || !s.controls.supports("schedules-v1")))
             .child(shell::sidebar_tool(s, "schedules-close", "Return to conversation", "X", false, |s, tx| { s.schedules.visible = false; crate::reading::restore(s, tx); }).size(36.0, 36.0)))
         .child(col().key("schedules-document").w_full().grow(1.0).min_h(0.0).px(48.0).py(32.0).items_center().scroll(ScrollSpec::default()).child(page))
 }
