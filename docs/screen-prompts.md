@@ -1,49 +1,33 @@
-# Narrated screen prompts · Windows desktop preview
+# Screen recording prompts on Windows x64
 
-**Opt in** on Windows 10 (build 19045) or Windows 11 x64. Install Python 3.12 x64,
-then run `py -3.12 screen_prompts/install.py` from this checkout in a Windows
-terminal. Allow about 3 GiB for the per-user environment, caches and media.
-The installer provisions pinned wheels, checks the four model files (about
-486 MB) against SHA-256, runs the local suite and installs one companion shared
-by Electron and Rune. The microphone is never opened on installation. First
-install needs network access; transcription and review work offline afterwards.
-Restart an updated desktop build. Without the companion the button is hidden.
+The Electron client opens a sandboxed ThreadDeck window. The Rust client opens the
+same recorder using the local Electron runtime, with a one-time authenticated
+loopback connection. Closing either owner cancels its recording.
 
-## Record
+From WSL, `npm run desktop` provisions the Windows Electron runtime, recorder
+and `recorder-runtime.txt` for both clients. Run `node scripts/install-screen-speech.mjs`
+once for offline transcription. This verifies the Windows x64 [whisper.cpp 1.8.3](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.3)
+and [multilingual small Q5 model](https://huggingface.co/ggerganov/whisper.cpp) plus
+[Silero speech detection weights](https://huggingface.co/ggml-org/whisper-vad)
+downloads before installing them under `%LOCALAPPDATA%\ThreadDeck\screen-speech-v2`.
+With the speech assets unavailable, you can still select images and type narration.
 
-1. Open a prompt and click the monitor beside the microphone or use Ctrl+Alt+R.
-   Select one window or one entire display and a microphone. Display capture
-   includes visible notifications. Allow Windows desktop microphone access.
-2. Select **Start in 3s**. Drag the top-right strip out of the way. Pause/resume
-   freezes both tracks. Stop for review. Discard asks for confirmation.
-3. Edit the transcript, seek, use the current frame, or uncheck Include. Preview
-   the text. If the model is text-only, uncheck every image. Missing narration
-   leaves screenshots available for typed context. Choose **Add to prompt**.
-4. Return to the original conversation and Send or Queue. Only then are selected
-   JPEGs uploaded. The usual chat bridge publishes the edited text and images
-   to the conversation and forwards them to the agent. Recording, playback and
-   processing use memory only. Closing review releases the clip. The original
-   audio/video is never saved to a file or sent to chat. Send before restarting
-   to keep the reviewed text and images.
+1. Use the monitor button beside the mic or Ctrl+Shift+R. Select one window or one
+   entire display, choose the microphone and start the three-second countdown.
+2. Drag the floating strip, pause, resume, discard or stop. Display capture may
+   include notifications. A window selection never falls back to a whole display.
+3. Click any screenshot to enlarge it, or a speech timestamp to play from that point.
+   Seek and choose **Use current frame** to replace or add a screenshot. The × on
+   each row excludes only its image. **Add to prompt** returns the
+   reviewed text and JPEGs to the original draft. Send or Queue explicitly.
 
-Limits: 120 seconds active, 128 MiB clip, 4K input scaled to fit 1920×1080
-(or portrait equivalent), 15 fps, up to eight screenshots within ten files total,
-10 MiB per image, 50,000 UTF-16 units of text. Use a smaller window if capture
-fails. Run the installer again to update or repair dependencies and model files.
+MediaRecorder keeps the clip in memory (120 seconds active, 128 MiB, up to
+1920×1080 at 15 fps). The offline CLI receives mono PCM over stdin and returns
+timed text over stdout. No recording, audio track or transcript file is written.
+Closing review releases the media. The reviewed draft is in memory until sent
+or removed. Up to eight images fit within the ten-file prompt budget, with
+10 MiB per image and 50,000 UTF-16 units of text.
 
-## Verification and rollback
-
-The install root is `%LOCALAPPDATA%\ThreadDeck\screen-prompts-v1`. Run
-`venv\Scripts\python.exe app\windows_smoke.py` there for the generated window
-and simulated microphone test. Test live permissions, full-screen overlays,
-queue recovery and real agent interpretation separately before default rollout.
-No recording directory is needed. Older builds used a `jobs` directory; after
-closing both clients you can remove any leftover clips there. Remove the install
-root to disable. To roll back companion code, replace `app` with the
-previous install's `previous` directory and restart.
-
-Components: windows-capture (MIT), PySide6/Qt (LGPLv3 or commercial), PyAV
-(BSD, includes FFmpeg libraries), sounddevice (MIT), NumPy (BSD), Pillow
-(HPND), faster-whisper and Whisper (MIT). This installer uses upstream wheels
-and the local user's Python. Keep their included licenses; review codec and Qt
-redistribution obligations before making bundled installers.
+Run `node --test electron/recorder.test.mjs` for timing, frame selection and
+export checks. Capture uses Electron desktopCapturer and Chromium MediaRecorder.
+The Windows Rust capture probe is a separate development experiment.
