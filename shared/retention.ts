@@ -12,6 +12,7 @@ export const retentionCommand = z.discriminatedUnion('action', [
   z.object({ action: z.literal('policy'), policy: policySchema, confirmation: z.string(), revision: z.number().int() }),
   z.object({ action: z.enum(['hide','keep','restore','release']), ids: z.array(id).min(1) }),
   z.object({ action: z.enum(['preview','export']), id, projectId: id }),
+  z.object({ action: z.literal('previewThread'), id, projectId: id, threadId: id, window: z.uuid() }),
   z.object({ action: z.literal('delete'), token: z.uuid(), confirmation: z.literal('DELETE') }),
   z.object({ action: z.literal('recover'), backup: z.uuid() }),
   z.object({ action: z.literal('backups') }),

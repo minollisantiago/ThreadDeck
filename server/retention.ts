@@ -16,7 +16,8 @@ const day = 86_400_000
 const hash = (data: string) => createHash('sha256').update(data).digest('hex')
 type Marker = { hidden?: number; activity?: number; restored?: number; keep?: boolean }
 type State = { policy: Policy; revision: number; changed: number; marks: Record<string, Marker>; notice: string }
-type Plan = { root: Session; family: RawSession[]; expires: number; revision: number }
+type Purpose = 'managed' | 'export' | Extract<RetentionCommand, { action: 'previewThread' }>
+type Plan = { root: Session; family: RawSession[]; expires: number; revision: number; purpose: Purpose }
 class Refused extends Error {}
 function check(ok: unknown, message = 'Conversation changed or protected. Refresh and review again.'): asserts ok {
   if (!ok) throw new Refused(message)
@@ -59,10 +60,12 @@ export class Retention {
     const value = JSON.stringify(state)
     this.db.prepare('INSERT INTO settings VALUES (1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value').run(value)
   }
-  private protectedIds() {
+  private protectedIds(exceptWindow?: string) {
     const ids = new Set(this.references())
     for (const row of this.db.prepare('SELECT ids FROM profiles').all()) for (const id of JSON.parse(String(row.ids))) ids.add(id)
-    for (const row of this.db.prepare('SELECT selected FROM windows WHERE expires>? AND selected IS NOT NULL').all(this.clock())) ids.add(String(row.selected))
+    for (const row of this.db.prepare('SELECT id, selected FROM windows WHERE expires>? AND selected IS NOT NULL').all(this.clock())) {
+      if (row.id !== exceptWindow) ids.add(String(row.selected))
+    }
     for (const row of this.db.prepare("SELECT root FROM backups WHERE status IN ('Removing','Uncertain','Deleted','Restoring')").all()) ids.add(String(row.root))
     return ids
   }
@@ -127,15 +130,24 @@ export class Retention {
       hidden: sessions.filter(s => marks[s.id]?.hidden).map(s => s.id), kept: sessions.filter(s => marks[s.id]?.keep).map(s => s.id),
       protected: sessions.filter(s => protectedIds.has(s.id)).map(s => s.id) }
   }
-  private current(id: string, projectId: string, destructive: boolean) {
+  private current(id: string, projectId: string, purpose: Purpose) {
     const snapshot = this.monitor.read(), now = this.clock()
     const matches = rows(snapshot).filter(row => row.id === id)
     const root = matches[0]
     check(matches.length === 1 && root.projectId === projectId && verified(snapshot, now), 'A fresh, complete linked inventory and pending-work checks are required.')
-    check(root.status === 'idle' && !root.agentCount && root.activityAt && root.activityAt > 0 && root.activityAt <= now)
-    if (destructive) {
-      const ids = this.protectedIds(), mark = this.state().marks[id]
-      check(mark?.hidden && mark.activity === root.activityAt && root.cleanupProtected === false && !mark.keep && !ids.has(id) && !ids.has(root.threadId), 'Hide the conversation first and resolve any protections.')
+    check(root.status === 'idle' && !root.agentCount, 'This operation requires an idle thread.')
+    check(root.activityAt && root.activityAt > 0 && root.activityAt <= now)
+    if (purpose !== 'export') {
+      const direct = purpose !== 'managed'
+      const ids = this.protectedIds(direct ? purpose.window : undefined), mark = this.state().marks[id]
+      if (direct) {
+        check(root.threadId === purpose.threadId && this.db.prepare('SELECT 1 FROM windows WHERE id=? AND expires>?').get(purpose.window, now), 'Refresh this window and review the thread again.')
+        // inspect() checks the complete family live at preview and again before removal.
+        check(root.cleanupProtected === false || root.cleanupNeedsCheck, 'This thread has pending work or an unresolved session link.')
+      } else {
+        check(mark?.hidden && mark.activity === root.activityAt && root.cleanupProtected === false, 'Hide the conversation first and resolve any protections.')
+      }
+      check(!mark?.keep && !ids.has(id) && !ids.has(root.threadId), 'This thread is protected. Check pins, Later, unread messages, drafts, Keep, linked work and other open windows.')
     }
     return root
   }
@@ -167,10 +179,10 @@ export class Retention {
     check(!pending.includes(root.threadId) && !active.some(id => seen.has(id)))
     return family
   }
-  private async plan(id: string, projectId: string, destructive = true): Promise<Plan> {
-    const root = this.current(id, projectId, destructive)
+  private async plan(id: string, projectId: string, purpose: Purpose = 'managed'): Promise<Plan> {
+    const root = this.current(id, projectId, purpose)
     const family = await this.inspect(await this.source.connect(), root)
-    return { root, family, expires: this.clock() + 300_000, revision: this.state().revision }
+    return { root, family, purpose, expires: this.clock() + 300_000, revision: this.state().revision }
   }
   private filename(id: string) { return path.join(this.directory, `${id}.json`) }
   private async load(id: string, checksum: string): Promise<SessionTransferData[]> {
@@ -179,8 +191,8 @@ export class Retention {
     return JSON.parse(bytes)
   }
   private status(id: string, status: string) { this.db.prepare('UPDATE backups SET status=? WHERE id=?').run(status,id) }
-  private async execute(plan: Plan, remove: boolean, automatic = false) {
-    const { root, family } = plan, connection = await this.source.connect()
+  private async execute(plan: Plan, automatic = false) {
+    const { root, family, purpose } = plan, connection = await this.source.connect()
     check(connection.exportSession && connection.importSession && connection.removeSession)
     const transfers: SessionTransferData[] = []
     for (const row of family) {
@@ -192,11 +204,12 @@ export class Retention {
     await writeFile(filename, data, { flag: 'wx', mode: 0o600, flush: true })
     check((await this.load(id, checksum)).length === family.length)
     this.db.prepare('INSERT INTO backups VALUES (?,?,?,?,?,?,?)').run(id, root.id, root.title, this.clock(), 'Exported', checksum, root.threadId)
-    if (remove) {
+    if (purpose !== 'export') {
       check(sameFamily(family, await this.inspect(connection, root)))
       const blocked = this.protectedIds()
-      const current = this.current(root.id, root.projectId, true), state = this.state()
-      check(!family.some(row => blocked.has(row.id) || state.marks[row.id]?.keep))
+      const current = this.current(root.id, root.projectId, purpose), state = this.state()
+      // current() checks the root; no window exemption applies to children.
+      check(!family.slice(1).some(row => blocked.has(row.id) || state.marks[row.id]?.keep))
       check(current.threadId === root.threadId && current.activityAt === root.activityAt && state.revision === plan.revision && this.clock() <= plan.expires)
       if (automatic) {
         const mark = state.marks[root.id]
@@ -235,7 +248,7 @@ export class Retention {
     this.busy = true; this.nextRun = this.clock() + 60_000
     let notice: string
     try {
-      await this.execute(await this.plan(root.id, root.projectId), true, true)
+      await this.execute(await this.plan(root.id, root.projectId), true)
       notice = `Deleted ${root.title}. Transcript export available in Recovery.`
     } catch {
       notice = `Automatic removal paused for ${root.title}. Check protections and Recovery.`
@@ -257,8 +270,8 @@ export class Retention {
         }
         return view
       }
-      case 'preview': {
-        const plan = await this.plan(command.id, command.projectId), token = randomUUID()
+      case 'preview': case 'previewThread': {
+        const plan = await this.plan(command.id, command.projectId, command.action === 'previewThread' ? command : 'managed'), token = randomUUID()
         this.plans.set(token, plan)
         return { token, title: plan.root.title, count: plan.family.length }
       }
@@ -267,11 +280,11 @@ export class Retention {
         this.busy = true
         try {
           if (command.action === 'recover') return await this.recover(command.backup)
-          if (command.action === 'export') return await this.execute(await this.plan(command.id, command.projectId, false), false)
+          if (command.action === 'export') return await this.execute(await this.plan(command.id, command.projectId, 'export'))
           if (command.action !== 'delete') throw new Refused('Unsupported action')
           const plan = this.plans.get(command.token); this.plans.delete(command.token)
           check(plan && command.confirmation === 'DELETE', 'Preview expired. Review this selection again.')
-          return await this.execute(plan, true)
+          return await this.execute(plan)
         } finally { this.busy = false }
       }
     }

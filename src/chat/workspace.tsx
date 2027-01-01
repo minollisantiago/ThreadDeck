@@ -12,6 +12,7 @@ import { useUnread } from '../hooks/use-unread'
 import { LaterSessions, useLater } from '../hooks/use-later'
 import { PinnedSessions, usePinned } from '../hooks/use-pinned'
 import { PinLimitDialog } from '../components/pin-limit-dialog'
+import { ThreadDeletionProvider } from '../components/thread-deletion'
 import { ReferencedSessions, SelectedSession, SessionNavigation, WorkspaceControls } from './navigation'
 import type { ChatTarget } from './pane'
 import { mobileManagerStyle } from './mobile-style'
@@ -288,7 +289,15 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     else revealSidebar()
   }
   const selectedId = documentSection && section !== 'management' ? null : active?.id || null
+  function deleted(id: string) {
+    try { if (localStorage.getItem(lastSessionKey) === id) localStorage.removeItem(lastSessionKey) } catch { /* optional navigation preference */ }
+    if (current.current.target?.session?.id !== id) return
+    setTarget(null)
+    setDrawer(false)
+    setMissingSession(detached)
+  }
   return <WorkspaceSectionsContext.Provider value={{ section, setSection: navigateSection }}><ProposalsContext.Provider value={{ ...proposals, selectProposal }}><SchedulesContext.Provider value={{ ...schedules, selectTask }}><SelectedSession.Provider value={selectedId}><SessionNavigation.Provider value={open}><WorkspaceControls.Provider value={{ compact: true, railHost, sessionStatusVerified, find, discover, catchUp: { open: showCatchUp, active: summaryVisible, unseenCount: catchUp.unseenCount }, create: project => { if (project) start(project); else newSession() }, threadId: documentSection ? undefined : active?.threadId, ...(hasPane && { toggleSidebar }), sidebarOpen }}>
+    <ThreadDeletionProvider available={snapshot?.retentionAvailable} deleted={deleted}>
     <DesktopTitlebar hideAppPreview />
     <div ref={setManagementHost} className={`chat-workspace rounded-workspace ${detached ? 'detached-workspace' : ''} ${!hasPane ? 'manager-only' : ''}`} style={{ height: window.threaddeckDesktop ? 'calc(100dvh - 38px)' : '100dvh', '--chat-sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
     <style>{mobileManagerStyle}</style>
@@ -333,5 +342,5 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
       if (candidates.length !== 1) return false // Keep unavailable or ambiguous results inside the app too.
       open({ id: hit.id, threadId: hit.threadId, guildId: hit.guildId, title: hit.title, projectId: candidates[0].id, updatedAt: hit.updatedAt, status: 'idle', agentCount: 0 }); return true
     }} />}
-  </div></WorkspaceControls.Provider></SessionNavigation.Provider></SelectedSession.Provider></SchedulesContext.Provider></ProposalsContext.Provider></WorkspaceSectionsContext.Provider>
+  </div></ThreadDeletionProvider></WorkspaceControls.Provider></SessionNavigation.Provider></SelectedSession.Provider></SchedulesContext.Provider></ProposalsContext.Provider></WorkspaceSectionsContext.Provider>
 }

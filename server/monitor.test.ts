@@ -24,11 +24,13 @@ describe('conversation grouping', () => {
     expect(groupSessions([project], [root, child], new Set([child.id]), new Set(), new Set(), work)[0].sessions.every(row => row.cleanupProtected)).toBe(true)
   })
   it('fails closed on unknown inbox, missing ancestry, ambiguous owners and invalid activity', () => {
-    expect(groupSessions([project], [raw()], new Set(), new Set(), new Set())[0].sessions[0].cleanupProtected).toBe(true)
+    expect(groupSessions([project], [raw()], new Set(), new Set(), new Set())[0].sessions[0]).toMatchObject({ cleanupProtected: true, cleanupNeedsCheck: true })
     const work = new Map([['ses_root', { pending: false, checkedAt: 300 }]])
     expect(groupSessions([project], [raw({ parentID: 'missing' })], new Set(), new Set(), new Set(), work)[0].sessions[0].cleanupProtected).toBe(true)
     expect(groupSessions([project], [raw({ time: { updated: NaN } })], new Set(), new Set(), new Set(), work)[0].sessions[0].activityAt).toBeNull()
-    expect(groupSessions([project], [raw(), raw({ id: 'other' })], new Set(), new Set(), new Set(), work)[0].sessions[0].cleanupProtected).toBe(true)
+    const ambiguous = groupSessions([project], [raw(), raw({ id: 'other' })], new Set(), new Set(), new Set(), work)[0].sessions[0]
+    expect(ambiguous.cleanupProtected).toBe(true)
+    expect(ambiguous.cleanupNeedsCheck).toBeFalsy()
   })
   it('exposes the root session model without substituting a delegated agent model', () => {
     const model = { id: 'fixture-model', providerID: 'provider', variant: 'high' }

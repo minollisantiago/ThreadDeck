@@ -97,11 +97,15 @@ export function groupSessions(
     const project = resolveProject(raw)
     const group = project && groupsById.get(project.channelId)
     if (!group || !project) continue
+    const blocked = protectedWork || agents.size > 0 || input || permission
     group.sessions.push({
       id: raw.id, projectId: group.id, title: raw.title || 'Untitled session',
       threadId: raw.metadata!.kimaki!.threadId!, guildId: project.guildId,
       updatedAt: raw.time.updated, agentCount: agents.size,
-      activityAt: activity, cleanupProtected: protectedWork || agents.size > 0 || input || permission || !checkedAt,
+      activityAt: activity, cleanupProtected: blocked || !checkedAt,
+      // Recent sessions skip background inbox checks. Only this case can be
+      // resolved by an on-demand check; never override a known protection.
+      ...(!checkedAt && !blocked && { cleanupNeedsCheck: true }),
       cleanupCheckedAt: Number.isFinite(checkedAt) ? checkedAt : 0,
       ...(raw.model && { model: raw.model }),
       status: permission ? 'permission' : input ? 'input'
@@ -365,7 +369,10 @@ export class Monitor {
       for (const id of this.work.keys()) if (!sessions.has(id)) this.work.delete(id)
       const projects = groupSessions(registrations, [...sessions.values()], new Set(activeIds), inputs, permissions, this.work)
       for (const session of projects.flatMap(project => project.sessions)) {
-        if (pendingThreads?.has(session.threadId)) session.cleanupProtected = true
+        if (pendingThreads?.has(session.threadId)) {
+          session.cleanupProtected = true
+          delete session.cleanupNeedsCheck
+        }
       }
       await mapLimit(projects.flatMap(project => project.sessions), async session => {
         if (session.agentCount > 0) return

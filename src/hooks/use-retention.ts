@@ -3,6 +3,14 @@ import type { Snapshot } from '../../shared/model'
 import type { RetentionCommand, RetentionView } from '../../shared/retention'
 import { cleanupKey, cleanupStateSchema } from '../lib/session-cleanup'
 
+// Shared by this window's retention heartbeat and its thread actions only.
+export const retentionWindow = crypto.randomUUID()
+
+export function hasLocalWork(id: string) {
+  const draft = JSON.parse(localStorage.getItem(`threaddeck:chat-draft:v1:${id}`) || 'null')
+  return Boolean(draft?.text?.trim() || draft?.files?.length || localStorage.getItem(`threaddeck:chat-operation:${id}`))
+}
+
 export async function retentionRequest<T>(command: RetentionCommand): Promise<T> {
   const response = await fetch('/api/retention', {
     method: 'POST',
@@ -25,7 +33,6 @@ export function useRetention(
 ) {
   const [view, setView] = useState<RetentionView>()
   const [error, setError] = useState('')
-  const [windowId] = useState(() => crypto.randomUUID())
   const serial = useRef(0)
   const update = useCallback(async (command: RetentionCommand) => {
     const ticket = ++serial.current
@@ -45,21 +52,13 @@ export function useRetention(
         if (!localStorage.getItem(key)) localStorage.setItem(key, profile)
         const protectedIds = new Set([...pinned, ...later, ...unread])
         const sessions = snapshot!.projects.flatMap((p) => p.sessions)
-        for (const session of sessions) {
-          const draft = JSON.parse(localStorage.getItem(`threaddeck:chat-draft:v1:${session.id}`) || 'null')
-          if (
-            draft?.text?.trim() ||
-            draft?.files?.length ||
-            localStorage.getItem(`threaddeck:chat-operation:${session.id}`)
-          )
-            protectedIds.add(session.id)
-        }
+        for (const session of sessions) if (hasLocalWork(session.id)) protectedIds.add(session.id)
         const legacy = localStorage.getItem('threaddeck:session-cleanup:v1')
         const old = legacy && cleanupStateSchema.parse(JSON.parse(legacy))
         await update({
           action: 'sync',
           profile,
-          window: windowId,
+          window: retentionWindow,
           protected: [...protectedIds],
           selected,
           detached,
@@ -81,7 +80,7 @@ export function useRetention(
     void sync()
     const timer = setInterval(sync, 30_000)
     return () => clearInterval(timer)
-  }, [snapshot, pinned, later, unread, selected, windowId, offline, update, detached])
+  }, [snapshot, pinned, later, unread, selected, offline, update, detached])
   const hidden = useMemo(
     () =>
       new Set(

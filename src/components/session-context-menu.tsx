@@ -13,7 +13,7 @@ export function SidebarContextMenu({ x, y, close, label, children }: {
     panel.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`
     panel.querySelector('button')?.focus()
     const dismissOutside = (event: Event) => { if (event.target instanceof Node && !panel.contains(event.target)) close() }
-    const dismiss = () => close()
+    const dismiss = (event: Event) => { if (event.target !== panel) close() }
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
       if (event.key === 'Tab') close()

@@ -40,6 +40,7 @@ import { isGrouping, projectOrder, sessionOrder, stateGroups, visibleProjects, w
 import { allThreadWindow } from './lib/thread-window'
 import { PinLimitDialog } from './components/pin-limit-dialog'
 import { SessionManagement } from './components/session-management'
+import { ThreadDeletionProvider } from './components/thread-deletion'
 import { useSessionCleanup } from './hooks/use-session-cleanup'
 import { useRetention } from './hooks/use-retention'
 
@@ -181,7 +182,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
   const rail = workspace?.railHost && createPortal(<WorkspaceRail navigation={sections} sidebarOpen={Boolean(workspace.sidebarOpen)} toggleSidebar={workspace.toggleSidebar} review={catchUpAction} controls={interfaceControls} profile={profile} />, workspace.railHost)
   const searchAction = <TooltipHint label={<>Advanced search — {workspace ? 'fuzzy session finder' : 'search chat logs'} {workspace && <><KbdGroup><Kbd>Ctrl</Kbd>+<Kbd>K</Kbd></KbdGroup> / </>}<Kbd>Double Space</Kbd></>}><Button variant="ghost" size="icon" className="advanced-search" aria-label="Advanced search" aria-haspopup="dialog" onClick={openFinder}><SearchCode aria-hidden="true" /></Button></TooltipHint>
   const management = managementOpen && <SessionManagement shared={snapshot?.retentionAvailable ? shared : undefined} projects={projects} hidden={cleanup.hidden} settings={cleanup.settings} setSettings={cleanup.setSettings} restore={cleanup.restore} open={openSession ?? undefined} error={cleanup.error || (snapshot?.cleanupAvailable === false ? 'Automatic hiding is paused: pending-work checks are unavailable. Update the local Kimaki bridge to enable them.' : '')} close={() => setManagementOpen(false)} />
-  return <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{rail}{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
+  const dashboard = <LaterSessions.Provider value={later}><PinnedSessions.Provider value={pins}>{rail}{!workspace && <DesktopTitlebar />}<div className="app-shell" data-design="classic">
     {sections?.section !== 'schedules' && sections?.section !== 'proposals' && <header className="page-header">
       <div className="identity">{!workspace && <div className="brand-icon"><BrandLogo aria-hidden="true" /></div>}<h1>{workspace ? 'Threads' : 'ThreadDeck'}</h1></div>
       <div className="sidebar-actions">
@@ -213,6 +214,7 @@ export function Dashboard({ snapshot, transportError = false, now = Date.now() }
     </main>}
     {!workspace && <footer className="user-panel-footer">{userPanel}</footer>}
   </div>{managementHost ? createPortal(management, managementHost) : !sections && management}{historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} />}{pins.pinLimitReached && <PinLimitDialog close={pins.dismissPinLimit} />}</PinnedSessions.Provider></LaterSessions.Provider>
+  return workspace ? dashboard : <ThreadDeletionProvider available={snapshot?.retentionAvailable}>{dashboard}</ThreadDeletionProvider>
 }
 
 function DetachedThread({ snapshot, sessionId, transportError }: { snapshot: Snapshot | null; sessionId: string; transportError: boolean }) {

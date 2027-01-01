@@ -1,12 +1,37 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Dashboard } from './App'
 import { defaultPolicy } from '../shared/retention'
 import { RetentionPanel } from './components/retention-panel'
 import type { Session } from '../shared/model'
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
+it('previews the right-clicked thread without hiding it and returns focus on cancel', async () => {
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
+  const requests: Record<string,unknown>[] = []
+  vi.stubGlobal('fetch', vi.fn(async (_url, options) => {
+    const command = JSON.parse(options.body); requests.push(command)
+    return Response.json(command.action === 'sync' ? { policy:defaultPolicy, revision:0, notice:'', hidden:[], kept:[], protected:[], due:[] }
+      : { title:'New thread', count:2, token:'one-time' })
+  }))
+  const now = Date.now()
+  const { container } = render(<Dashboard now={now} snapshot={{ health:'connected', lastSuccessAt:now, checkedAt:now, attentionAvailable:true, inventoryLimited:false, retentionAvailable:true, cleanupAvailable:true, message:null,
+    projects:[{ id:'p', name:'Project', directory:'/p', sessions:[{id:'new', threadId:'thread', title:'New thread', projectId:'p', status:'idle', guildId:null, agentCount:0, updatedAt:now}] }] }}/>)
+  fireEvent.click(screen.getByText('Show all sessions'))
+  fireEvent.click(screen.getByRole('button', {name:/Project 1 session/}))
+  const row = container.querySelector('[data-session-id="new"]')!
+  fireEvent.contextMenu(row)
+  fireEvent.click(screen.getByRole('menuitem', {name:/Delete thread/}))
+  const dialog = within(screen.getByRole('dialog', {name:'Delete thread?'}))
+  expect(await dialog.findByText(/1 child session/)).toBeTruthy()
+  expect(requests.at(-1)).toEqual({action:'previewThread', id:'new', projectId:'p', threadId:'thread', window:requests[0].window})
+  expect(document.activeElement).toBe(dialog.getByText('Cancel'))
+  fireEvent.click(dialog.getByText('Cancel'))
+  expect(document.activeElement).toBe(row)
+  expect(requests.some(c => c.action === 'delete' || c.action === 'hide')).toBe(false)
+})
 it('pages a large selection without revisiting offscreen titles or losing protected exclusions', () => {
   let reads = 0
   const sessions = Array.from({length: 5000}, (_, i): Session => ({

@@ -1,5 +1,6 @@
 import { useContext, useState, type ReactNode } from 'react'
-import { AppWindow, Bookmark, BookmarkMinus, CheckCheck, ExternalLink, Mail, Pencil, Pin, PinOff } from 'lucide-react'
+import { AppWindow, Bookmark, BookmarkMinus, CheckCheck, ExternalLink, Mail, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
+import { RequestThreadDeletion } from '../components/thread-deletion'
 import { discordLinks, type Session } from '../../shared/model'
 import { Button } from '../components/ui/button'
 import { TooltipHint } from '../components/ui/tooltip'
@@ -19,6 +20,7 @@ type SessionActionsProps = {
 export function SessionActions({ session, unread = false, markRead, markUnread, rename, closeMenu }: SessionActionsProps) {
   const pins = useContext(PinnedSessions), pinned = Boolean(pins?.pinned.has(session.id))
   const saved = useContext(LaterSessions), later = Boolean(saved?.later.has(session.id))
+  const requestDeletion = useContext(RequestThreadDeletion)
   const links = discordLinks(session)
   const [opening, setOpening] = useState(false), [error, setError] = useState('')
   const openWindow = window.threaddeckDesktop?.openThreadWindow
@@ -35,7 +37,7 @@ export function SessionActions({ session, unread = false, markRead, markUnread, 
   function action(label: string, icon: ReactNode, run: () => void, { disabled = false, pressed, name = label, className }: {
     disabled?: boolean; pressed?: boolean; name?: string; className?: string
   } = {}) {
-    if (closeMenu) return <button role="menuitem" aria-disabled={disabled} onClick={() => {
+    if (closeMenu) return <button role="menuitem" className={className} aria-disabled={disabled} onClick={() => {
       if (disabled) return
       closeMenu(true); run()
     }}>{icon}{label}</button>
@@ -59,6 +61,7 @@ export function SessionActions({ session, unread = false, markRead, markUnread, 
       : <TooltipHint label="New window"><Button variant="ghost" size="icon" aria-label="Open thread in a separate window" disabled={opening} onClick={detach}><AppWindow aria-hidden="true" /></Button></TooltipHint>)}
     {error && <p role="alert">{error}</p>}
     {session.threadId && rename && action('Rename…', <Pencil aria-hidden="true" />, rename)}
+    {session.threadId && requestDeletion && action('Delete thread…', <Trash2 aria-hidden="true" />, () => requestDeletion(session), { className: 'delete-thread', name: 'Delete thread' })}
   </>
   return closeMenu ? actions : <div className="chat-session-actions">{actions}</div>
 }

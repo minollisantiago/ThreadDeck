@@ -11,6 +11,7 @@ export const sessionSchema = z.object({
   // Work recency across the conversation family, not a read/view watermark.
   activityAt: z.number().nullable().optional(),
   cleanupProtected: z.boolean().optional(),
+  cleanupNeedsCheck: z.boolean().optional(),
   cleanupCheckedAt: z.number().optional(),
   model: sessionModelSchema.optional(),
 })
