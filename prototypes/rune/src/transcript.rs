@@ -56,14 +56,42 @@ const READ: &[Beat] = &[
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Expression { Ready, Thinking, Reading, Asleep }
+pub enum Expression { Ready, Thinking, Reading, Asleep, Sleeping }
 
 pub fn expression(latest: bool, stale: bool, working: bool, extended: bool) -> Expression {
     if !latest { Expression::Ready }
     else if stale { Expression::Asleep }
-    else if !working { Expression::Ready }
+    else if !working { Expression::Sleeping }
     else if extended { Expression::Reading }
     else { Expression::Thinking }
+}
+
+// Keep the one-shot nod separate from the breathing loop so Hush stays asleep.
+fn sleeping_hush(s: &State, id: &str, size: f32) -> El {
+    const CLOSE: &[Beat] = &[Beat::new(0.0), Beat::new(0.22), Beat::new(0.54).opacity(0.0)];
+    const NOD: &[Beat] = &[
+        Beat::new(0.0), Beat::new(0.2), Beat::new(0.74).translate(0.0, 2.0).rotate(-0.262).scale(0.96),
+        Beat::new(1.0).translate(0.0, 1.0).rotate(-0.192),
+    ];
+    const BREATHE: &[Beat] = &[Beat::new(0.0), Beat::new(1.67).scale(1.04), Beat::new(3.8)];
+    const DRIFT: &[Beat] = &[
+        Beat::new(0.0).opacity(0.0).translate(-2.0, 2.0).scale(0.62),
+        Beat::new(0.57).opacity(0.95).scale(0.72).rotate(-0.12),
+        Beat::new(1.4).translate(1.0, -6.0).scale(0.85).rotate(0.09),
+        Beat::new(2.2).translate(5.0, -11.0).opacity(0.85),
+        Beat::new(2.96).translate(9.0, -16.0).opacity(0.0).scale(1.15).rotate(-0.16),
+        Beat::new(3.8).opacity(0.0),
+    ];
+    let eyes = shell::icon(s, "Ready", size, rune::Color::WHITE).absolute(0.0, 0.0).sequence(Sequence::new(CLOSE));
+    let face = shell::icon(s, "Asleep", size, rune::Color::WHITE).key(format!("hush-body-{id}"))
+        .origin(0.5, 0.8).sequence(Sequence::new(NOD)).child(eyes);
+    let mut slot = el().size(size, size).child(el().size(size, size).origin(0.5, 0.8)
+        .sequence(Sequence::new(BREATHE).delay(1.0).repeating().fps(24.0)).child(face));
+    for (delay, color) in [(0.65, "#ffb5c9"), (1.95, "#ffdbb2")] {
+        slot = slot.child(text("Z").font(TextStyle::new(11.0, 700.0).lh(11.0)).color(crate::appearance::hex(color))
+            .absolute(size - 8.0, -5.0).sequence(Sequence::new(DRIFT).delay(delay).repeating().fps(24.0)));
+    }
+    slot
 }
 
 fn hush(s: &State, id: &str, expression: Expression, size: f32) -> El {
@@ -71,7 +99,8 @@ fn hush(s: &State, id: &str, expression: Expression, size: f32) -> El {
         Expression::Ready => ("Ready", None),
         Expression::Thinking => ("Thinking", Some(TILT)),
         Expression::Reading => ("Reading", Some(READ)),
-        Expression::Asleep => ("Asleep", None),
+        Expression::Sleeping if s.window_visible && !s.transcript_reduced_motion.get() => return sleeping_hush(s, id, size),
+        Expression::Asleep | Expression::Sleeping => ("Asleep", None),
     };
     let body = shell::icon(s, name, size, rune::Color::WHITE)
         .key(format!("hush-body-{id}")).origin(0.5, 0.8125);
@@ -152,7 +181,26 @@ mod tests {
         assert_eq!(expression(true, true, true, false), Expression::Asleep);
         assert_eq!(expression(true, false, true, false), Expression::Thinking);
         assert_eq!(expression(true, false, true, true), Expression::Reading);
-        assert_eq!(expression(true, false, false, true), Expression::Ready);
+        assert_eq!(expression(true, false, false, true), Expression::Sleeping);
+        assert_eq!(expression(true, false, false, false), Expression::Sleeping);
+        assert_eq!(expression(false, false, false, true), Expression::Ready);
+    }
+    #[test] fn sleeping_hush_settles_once_and_keeps_the_avatar_slot_fixed() {
+        for reduced in [false, true] {
+            let mut rt = rune::Runtime::new(crate::initial(), |s, cx| {
+                s.transcript_reduced_motion.set(cx.is_reduced_motion());
+                let reply = message("fixture", Some("bot"), true, "Reply");
+                el().size(100.0, 100.0).center().child(avatar(s, &reply, Expression::Sleeping))
+            }, (100.0, 100.0), rune::Env::new(true, 1.0));
+            rt.set_system_reduced_motion(reduced); rt.frame(0.0);
+            let slot = rt.presented("message-avatar-fixture").unwrap().0;
+            for _ in 0..2 {
+                for _ in 0..75 { rt.frame(1.0 / 60.0); }
+                assert_eq!(rt.presented("message-avatar-fixture").unwrap().0, slot);
+                let angle = rt.presented_pose("hush-body-fixture").unwrap().rotation();
+                assert!((angle - if reduced { 0.0 } else { -0.192 }).abs() < 0.001, "reduced={reduced}, angle={angle}");
+            }
+        }
     }
     #[test] fn working_hush_uses_source_timing_and_reduced_motion_holds_calm_pose() {
         use rune::{Env, Runtime};
