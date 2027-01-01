@@ -5,7 +5,13 @@ import { chatRequest, jsonRequest } from './api'
 
 export const draftFileSchema = chatFileSchema.extend({ available: z.boolean().optional(), size: z.number().int().nonnegative().optional() })
 const schema = z.object({ text: z.string(), anchor: z.number().int().nonnegative(), head: z.number().int().nonnegative(), revision: z.string(), files: z.array(draftFileSchema), initialModel: modelChoiceSchema.nullable().optional() })
-export type Draft = z.infer<typeof schema>
+export type Draft = z.infer<typeof schema> & { beforeScreen?: string }
+export function localScreen(file: Draft['files'][number]) { return file.id.startsWith('local-screen:') }
+// Never autosave the editable recording or submit temporary IDs to the upload lease API.
+function serialize({ beforeScreen, ...draft }: Draft) {
+  const text = beforeScreen ?? draft.text
+  return JSON.stringify({ ...draft, text, anchor: Math.min(text.length, draft.anchor), head: Math.min(text.length, draft.head), files: draft.files.filter(file => !localScreen(file)) })
+}
 const cache = new Map<string, Draft>()
 const syncedOwners = new Set<string>()
 let sync = Promise.resolve()
@@ -28,6 +34,7 @@ export function useDraft(id: string) {
   const selectionDirty = useRef(false)
   function save(patch: Partial<Draft>, force = false) {
     const next = { ...current.current, ...patch }
+    if (!next.text) delete next.beforeScreen
     if (!force && Object.entries(patch).every(([field, value]) => current.current[field as keyof Draft] === value)) return
     if (!force && next.text === current.current.text && next.files === current.current.files && next.initialModel === current.current.initialModel) {
       // The DOM/editor owns the active selection. Keep it available to submit,
@@ -42,7 +49,7 @@ export function useDraft(id: string) {
       current.current = next; setDraft(next); cache.set(key, next); setConflict(true); return
     }
     next.revision = crypto.randomUUID()
-    try { localStorage.setItem(key, JSON.stringify(next)); persisted.current = true; setStorageError(false) } catch { persisted.current = false; setStorageError(true) }
+    try { localStorage.setItem(key, serialize(next)); persisted.current = true; setStorageError(false) } catch { persisted.current = false; setStorageError(true) }
     revision.current = next.revision; current.current = next; cache.set(key, next); setDraft(next); setConflict(false)
   }
   function reload() { const next = stored(key); selectionDirty.current = false; persisted.current = true; revision.current = next.revision; current.current = next; cache.set(key, next); setDraft(next); setConflict(false) }
@@ -51,7 +58,7 @@ export function useDraft(id: string) {
       if (!selectionDirty.current || !persisted.current || stored(key).revision !== revision.current) return
       // Selection-only persistence keeps the content revision: moving the caret
       // is not a competing content edit in another window.
-      try { localStorage.setItem(key, JSON.stringify(current.current)); selectionDirty.current = false }
+      try { localStorage.setItem(key, serialize(current.current)); selectionDirty.current = false }
       catch { setStorageError(true) }
     }
     const hidden = () => { if (document.hidden) checkpoint() }

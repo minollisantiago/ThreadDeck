@@ -45,7 +45,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
   const [submitRecording, setSubmitRecording] = useState(false)
   const [recordControls, setRecordControls] = useState<HTMLSpanElement | null>(null)
   const [warningHost, setWarningHost] = useState<HTMLDivElement | null>(null)
-  const screen = useScreenPrompt(draftOwner, !enabled || recording || uploading || pending || draft.files.some(f => !!f.audioPrompt), 10 - draft.files.length)
+  const screen = useScreenPrompt(draftOwner, !enabled || recording || uploading || pending, draft, change)
   useEffect(() => { onBusyChange?.(recording || uploading || screen.busy) }, [recording, uploading, screen.busy, onBusyChange])
   const input = useRef<HTMLTextAreaElement>(null), mount = useRef<HTMLDivElement>(null), view = useRef<EditorView | null>(null), fileInput = useRef<HTMLInputElement>(null)
   const latest = useRef({ draft, change, toggle, submit }); latest.current = { draft, change, toggle, submit }
@@ -88,7 +88,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     if (picker.activeDescendant) content.setAttribute('aria-activedescendant', picker.activeDescendant); else content.removeAttribute('aria-activedescendant')
   }, [expanded, picker.controls, picker.activeDescendant])
   const sendOnly = selectedInvocation?.kind === 'skill' || selectedInvocation?.kind === 'control'
-  const ready = enabled && !selectionMenu && !pending && !uploading && !recording && !screen.busy && draft.text.length <= 50_000 && !draft.files.some(file => file.available === false) && (!draft.files.some(file => file.audioPrompt) || audioEnabled) && Boolean(screen.ready || draft.text.trim() || draft.files.length)
+  const ready = enabled && !selectionMenu && !pending && !uploading && !recording && !screen.busy && draft.text.length <= 50_000 && !draft.files.some(file => file.available === false) && (!draft.files.some(file => file.audioPrompt) || audioEnabled) && Boolean(draft.text.trim() || draft.files.length)
   useEffect(() => {
     if (!submitRecording || recording || uploading) return
     setSubmitRecording(false)
@@ -96,7 +96,7 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
     else setUploadError('Recording attached. Check the prompt and connection before sending.')
   }, [submitRecording, recording, uploading, ready, busy])
   async function uploadFiles(files: File[], recorded = false) {
-    if (!files.length) return
+    if (!files.length || screen.busy) return
     if (recording && !recorded) { setUploadError(recordingAttachmentWarning); return }
     if (uploadLock.current) { const error = new Error('Files are still uploading. Try again when they finish.'); setUploadError(error.message); if (recorded) throw error; return }
     if (!enabled) { const error = new Error('Wait for the conversation to connect before attaching files.'); setUploadError(error.message); if (recorded) throw error; return }
@@ -149,9 +149,9 @@ export function PromptComposer({ draft, draftOwner, change, expanded, toggle, en
       {dragging && <div className="chat-drop-hint" aria-hidden="true"><Paperclip size={22} /><strong>Drop files to attach</strong><span>Up to 10 files · 10 MiB each</span></div>}
       {expanded ? <div ref={mount} className="chat-editor-mount" /> : <textarea ref={input} aria-label="Write a prompt" aria-autocomplete="list" aria-controls={picker.controls} aria-activedescendant={picker.activeDescendant} value={draft.text} placeholder="Ask anything, / for commands and skills, or attach files…" onChange={event => change({ text: event.target.value, anchor: event.target.selectionStart, head: event.target.selectionEnd })} onSelect={event => { const el = event.currentTarget, anchor = el.selectionDirection === 'backward' ? el.selectionEnd : el.selectionStart, head = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd; if (anchor !== latest.current.draft.anchor || head !== latest.current.draft.head) change({ anchor, head }) }} />}
       <AttachmentPills key={draftOwner} files={draft.files} change={files => change({ files })} disabled={uploading || recording || pending} audioEnabled={audioEnabled} />
-      {audioEnabled && <AudioRecorder controls={recordControls} warningHost={warningHost} enabled={enabled && !pending && !uploading && !screen.busy && !screen.ready} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
+      {audioEnabled && <AudioRecorder controls={recordControls} warningHost={warningHost} enabled={enabled && !pending && !uploading && !screen.busy && draft.files.length < 10} attached={draft.files.some(file => Boolean(file.audioPrompt))} onBusy={setRecording} onRecord={file => uploadFiles([file], true)} onSubmit={() => setSubmitRecording(true)} submitLabel={busy ? 'Queue recording' : 'Send recording'} />}
       {draft.files.some(file => file.audioPrompt) && <p className="chat-audio-notice">Kimaki transcribes and runs your audio when you send. Recording and transcript are published to Discord.</p>}
-      <div className="chat-composer-tools"><button aria-label="Attach files" disabled={!enabled || uploading || draft.files.length >= 10} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></button><input hidden ref={fileInput} type="file" multiple onChange={async event => {
+      <div className="chat-composer-tools"><button aria-label="Attach files" disabled={!enabled || uploading || screen.busy || draft.files.length >= 10} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></button><input hidden ref={fileInput} type="file" multiple onChange={async event => {
         const files = [...(event.target.files || [])]; event.target.value = ''; await uploadFiles(files)
       }} />{selectModel ? <div className="chat-model-controls">
         <TooltipHint label={`${model ? `${model.providerID}/${model.id} — ` : ''}Change model for this session`}><button className="chat-model-select" aria-label="Change session model" aria-haspopup="dialog" disabled={!enabled || pending || uploading || recording} onClick={() => selectModel('model')}><Cpu size={13} aria-hidden="true" /><span className="chat-model-name">{model?.id || 'Select model…'}</span><ChevronDown size={11} aria-hidden="true" /></button></TooltipHint>

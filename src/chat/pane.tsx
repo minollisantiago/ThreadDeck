@@ -7,9 +7,9 @@ import { modelControls, parseInvocation, withSessionControls } from '../../share
 import { ModelPicker } from './model-picker'
 import { RenameSessionDialog } from '../components/rename-session-dialog'
 import { ChatRequestError, chatRequest, jsonRequest } from './api'
-import { draftFileSchema, useDraft } from './drafts'
+import { draftFileSchema, localScreen, useDraft } from './drafts'
 import { PromptComposer } from './composer'
-import { screenDraft, prepareScreen, clearScreen } from './screen-prompt'
+import { prepareScreen } from './screen-prompt'
 import { PublishedMessages } from './messages'
 import { HtmlPreview } from './html-preview'
 import { useConversation } from './use-conversation'
@@ -191,15 +191,14 @@ export function ConversationPane({ target, titleTabs, focusRequest, mobileSideba
     if (modelPicker && !modelChange) return
     if (inputBusy.current || forwarding || !modelChange && draft.current.current.files.some(file => file.audioPrompt) && !info?.capabilities.includes('audio-prompt')) return
     if (!info || bridgeError || conversation.error || conversation.loading || submissionLock.current || pending || preview || draft.conflict || conversation.stale) return
-    const screen = !modelChange && screenDraft(draft.owner)?.result
-    if (!modelChange && (draft.current.current.files.some(file => file.available === false) || !screen && !draft.current.current.text.trim() && !draft.current.current.files.length)) return
     let current = draft.current.current
-    if (screen) {
+    if (!modelChange && (current.text.length > 50_000 || current.files.length > 10 || current.files.some(file => file.available === false) || !current.text.trim() && !current.files.length)) return
+    if (!modelChange && current.files.some(localScreen)) {
       submissionLock.current = true
       try {
-        const patch = await prepareScreen(draft.owner, current)
+        const files = await prepareScreen(draft.owner, current)
         if (draft.current.current.revision !== current.revision) throw new Error('Draft changed. Review before sending.')
-        current = { ...current, ...patch }
+        current = { ...current, files }
       } catch (error) { setOperationError(error instanceof Error ? error.message : 'Screen upload failed'); return }
       finally { submissionLock.current = false }
     }
@@ -219,7 +218,6 @@ export function ConversationPane({ target, titleTabs, focusRequest, mobileSideba
     if (!session && current.text.trimStart().startsWith('/') && !info.capabilities.includes('initial-invocation')) { setOperationError('Update the Kimaki bridge to start a conversation with a command or skill.'); return }
     const id = crypto.randomUUID(), operation: Pending = { id, text: modelChange ? `/models ${modelText}` : current.text, files: files.map(file => file.id), attachments: files, optimistic: true, delivery, ...(modelChange && { modelChange: true }), ...(startingModels && { initialModel }) }
     try { localStorage.setItem(pendingKey, JSON.stringify(operation)) } catch { setOperationError('Cannot durably record delivery status. Enable local storage before sending.'); return }
-    if (screen) clearScreen(draft.owner)
     submissionLock.current = true; setPending(operation); setReceipt(null); setOperationError('')
     setOutgoing(previous => [...previous, { ...operation, state: 'accepted', messageIds: [] }])
     if (!modelChange) {
