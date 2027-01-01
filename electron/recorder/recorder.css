@@ -1,6 +1,8 @@
 @font-face {
-  font-family: Jet;
-  src: url(font.woff2);
+  font-family: Inter;
+  src: url(../Inter-Variable.woff2) format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
 }
 * {
   box-sizing: border-box;
@@ -16,10 +18,7 @@
 body {
   background: #17171e;
   color: #eeeef2;
-  font:
-    13px/1.5 Jet,
-    'Cascadia Code',
-    monospace;
+  font: 13px/1.5 Inter, system-ui, sans-serif;
   margin: 0;
   user-select: none;
 }
@@ -280,6 +279,37 @@ small,
 }
 #wait h1 {
   flex: none;
+  font-weight: 500;
+}
+#caption-desk {
+  width: min(336px, 100%);
+  aspect-ratio: 84 / 40;
+  overflow: hidden;
+}
+#caption-desk img {
+  display: block;
+  width: 100%;
+  image-rendering: pixelated;
+}
+/* 48 stacked frames, 110 ms each. The first frame doubles as the still. */
+@media (prefers-reduced-motion: no-preference) {
+  #caption-desk img {
+    animation: caption-desk 5.28s steps(48) infinite;
+  }
+}
+@keyframes caption-desk {
+  to { transform: translateY(-100%); }
+}
+#abort {
+  min-height: 36px;
+  padding: 0 14px;
+  color: var(--muted);
+  border: 1px solid #ffffff13;
+  background: #ffffff06;
+}
+#abort:hover {
+  background: var(--hover);
+  color: inherit;
 }
 #strip,
 #confirm {
@@ -503,6 +533,7 @@ dialog::backdrop {
   background: #101014b0;
 }
 pre {
+  font: inherit;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
