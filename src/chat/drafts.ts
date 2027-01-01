@@ -22,6 +22,7 @@ export function useDraft(id: string) {
   const key = `threaddeck:chat-draft:v1:${id}`
   const [draft, setDraft] = useState<Draft>(() => cache.get(key) || { ...stored(key), files: stored(key).files.map(file => ({ ...file, available: false })) })
   const [conflict, setConflict] = useState(false), [storageError, setStorageError] = useState(false)
+  const [attachmentSyncError, setAttachmentSyncError] = useState(false)
   const current = useRef(draft), revision = useRef(draft.revision)
   const persisted = useRef(true)
   const selectionDirty = useRef(false)
@@ -67,10 +68,22 @@ export function useDraft(id: string) {
     if (stored(key).files.length) syncedOwners.add(key)
     if (!syncedOwners.has(key)) return
     let active = true
-    const update = () => { if (persisted.current && !conflict) void syncDraft(key).catch(() => { if (active) setStorageError(true) }) }
-    update()
+    const update = async () => {
+      if (!persisted.current || conflict) return
+      try {
+        await syncDraft(key)
+        if (!active) return
+        setAttachmentSyncError(false)
+        // Once the server releases the last file, there's nothing left to refresh.
+        if (!draft.files.length) {
+          syncedOwners.delete(key)
+          clearInterval(timer)
+        }
+      } catch { if (active) setAttachmentSyncError(true) }
+    }
     const timer = setInterval(update, 30_000)
+    void update()
     return () => { active = false; clearInterval(timer) }
   }, [key, draft.files, conflict])
-  return { draft: current.current, owner: key, current, save, conflict, storageError, keep: () => save({}, true), reload }
+  return { draft: current.current, owner: key, current, save, conflict, storageError, attachmentSyncError, keep: () => save({}, true), reload }
 }

@@ -2,8 +2,9 @@ import transcribing from './voice-ui/hush-transcribing.apng'
 import transcribingStill from './voice-ui/hush-transcribing.png'
 import working from './voice-ui/hush-working.apng'
 import workingStill from './voice-ui/hush-working.png'
-import error from './voice-ui/hush-error.apng'
-import errorStill from './voice-ui/hush-error.png'
+// The first error can appear while the asset server is unreachable.
+import error from './voice-ui/hush-error.apng?inline'
+import errorStill from './voice-ui/hush-error.png?inline'
 import { X } from 'lucide-react'
 
 export function HushError({ message, dismiss }: { message: string; dismiss?: () => void }) {

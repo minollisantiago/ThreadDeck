@@ -176,6 +176,33 @@ for (const width of [320, 375, 760]) test(`mobile workspace drawer preserves con
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('draft warning renders offline and clears when attachment sync recovers', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => localStorage.setItem('threaddeck:chat-draft:v1:ses_stream', JSON.stringify({
+    text: '', anchor: 0, head: 0, revision: 'saved', files: [{ id: crypto.randomUUID(), name: 'file.txt' }],
+  })))
+  await fixture(page, 'submitted', true, undefined, 0, false)
+  await page.route('**/api/chat/files/drafts', route => route.fulfill({ json: { ok: true } }))
+  await page.locator('.chat-manager').getByRole('button', { name: 'Stream workspace', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Remove file.txt' })).toBeVisible()
+
+  await page.context().setOffline(true)
+  await page.route('**/api/chat/files/drafts', route => route.abort('internetdisconnected'), { times: 1 })
+  await page.clock.fastForward(30_000)
+  const warning = page.locator('.chat-hush-error')
+  await expect(warning).toBeVisible()
+  await expect(warning).toHaveText('Attachment sync failed.')
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    await page.emulateMedia({ reducedMotion })
+    await warning.locator('img').evaluate(async img => {
+      if (img instanceof HTMLImageElement) await img.decode()
+    })
+  }
+  await page.context().setOffline(false)
+  await page.clock.fastForward(30_000)
+  await expect(warning).toHaveCount(0)
+})
+
 for (const width of [430, 900, 1440]) test(`composer warnings match the input width at ${width}px`, async ({ page }) => {
   await fixture(page)
   await page.setViewportSize({ width, height: 1050 })
