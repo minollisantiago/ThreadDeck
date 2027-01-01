@@ -6243,38 +6243,37 @@ exit $p.ExitCode`
         'PASS: /rename routes to explicit metadata confirmation and consumes only its exact draft after acknowledgement.',
       )
       reset()
-      var [nodes, _] = await capture('project-discover', [tap(0.6, 'discover-projects'), tap(1.2, 'project-folder-0')], 2.1)
+      var project_events = [tap(0.6, 'discover-projects'), tap(1.1, 'project-existing'), tap(1.6, 'project-folder-0')]
+      var [nodes, _] = await capture('project-discover', project_events, 2.1)
       v.check(v.equal(state.project_browses, ['/srv/projects', '/srv/projects/new-repo']))
-      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-register' && v.contains(n, 'rect'))))
+      v.check(nodes.some(n => n.key === 'project-connect-current' && n.rect))
       v.check(!v.present(v.get(state, 'project_registrations')) && !v.present(state.submits))
       v.copy(path.join(root, 'project-discover/screen.png'), path.join(directory, 'projects-rust.png'))
       console.log('PASS: project discovery browses backend-machine folders without registering or starting an agent.')
       reset()
-      var project_events = [tap(0.6, 'discover-projects'), tap(1.2, 'project-folder-0'), tap(1.8, 'project-register')]
-      var [nodes, _] = await capture('project-register-cancel', project_events.concat([tap(2.4, 'project-register-cancel')]), 3)
+      var [nodes, _] = await capture('project-register-cancel', project_events.concat([tap(2.4, 'project-browser-close')]), 3)
       v.check(!v.present(v.get(state, 'project_registrations')) && !v.present(state.submits))
       console.log('PASS: cancelling explicit project registration leaves the backend unchanged.')
       reset()
       var [nodes, _] = await capture(
         'project-register-confirm',
-        project_events.concat([tap(2.4, 'project-register-confirm')]),
+        project_events.concat([tap(2.4, 'project-connect-current')]),
         3.3,
       )
       v.check(v.equal(state.project_registrations, [{ directory: '/srv/projects/new-repo', guild: '100000000000000999' }]))
-      v.check(
-        v.present(
-          Array.from(nodes).some((n) => v.get(n, 'key') === 'project-registered' && v.contains(v.get(n, 'text', ''), 'new-repo')),
-        ) && !v.present(state.submits),
-      )
+      v.check(nodes.some(n => n.key === 'composer-project:100000000000000777') && !v.present(state.submits))
       console.log('PASS: confirmed registration calls the real project endpoint once, refreshes inventory and starts no agent.')
+      reset()
+      await capture('project-new', [tap(0.6, 'discover-projects'), tap(1.1, 'project-name'), typing(1.4, 'Storyboard'), tap(2.0, 'project-register')], 3)
+      v.check(v.equal(state.project_registrations, [{ directory: '/srv/projects', newFolder: 'Storyboard', guild: '100000000000000999' }]) && !v.present(state.submits))
       reset('project-uncertain')
       var [nodes, _] = await capture(
         'project-register-reconcile',
-        project_events.concat([tap(2.4, 'project-register-confirm'), tap(3.1, 'project-browse')]),
-        4,
+        project_events.concat([tap(2.4, 'project-connect-current'), tap(3.1, 'project-reload'), tap(3.7, 'project-folder-0')]),
+        4.5,
       )
       v.check(v.size(state.project_registrations) === 1)
-      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-registered')) && !v.present(state.submits))
+      v.check(nodes.some(n => n.key === 'project-connect-current' && n.label === 'Open this project') && !v.present(state.submits))
       console.log('PASS: uncertain project registration is checked with read-only browsing, never automatically repeated.')
       reset('catalog')
       var [nodes, _] = await capture(

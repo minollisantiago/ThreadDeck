@@ -23,6 +23,7 @@ fn picker_key(s:&mut State,event:&rune::KeyEvent,tx:&mut Tx)->bool{
 pub fn open(s: &mut State, id: &str, tx: &mut Tx) {
     if s.demo || !crate::identity::valid_id(id) { return; }
     let Some(index) = s.projects.iter().position(|p| p.id == id) else { return; };
+    s.project_browser.open = false;
     s.responsive.drawer=false;
     s.choosing_project = false;
     s.schedules.visible = false;

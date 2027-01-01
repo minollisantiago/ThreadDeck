@@ -89,8 +89,9 @@ pub fn close(s: &mut State, tx: &mut Tx) {
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
     if finder::composing(s) || s.retention.removal.is_some() { return false; }
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
-    if s.pins.limit_open || s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
+    if s.pins.limit_open || s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
     if crate::responsive::input_key(s,event,tx){return true;}
+    if s.project_browser.open && s.shell.popup.is_none() { return crate::project_browser::input_key(s, event, tx); }
     if crate::attachments::is_document_preview(s){return crate::attachment_preview::input_key(s,event,tx);}
     if finder::shortcuts(s,event,tx){return true;}
     // The full-width search owns keyboard routing while it covers the document.
@@ -397,7 +398,7 @@ pub fn browser(s: &State) -> El {
             .child(text("Threads").key("threads-title").font(TextStyle::new(20.0, 730.0).lh(25.0).tracking(-0.48)).color(t.text).grow(1.0))
                 .child(sidebar_tool(s, "search-titles", "Advanced search · Ctrl+K", "SearchCode", true, finder::activate))
                 .child(sidebar_tool(s, "new-conversation", "New thread / OpenCode session", "Plus", true, crate::project_create::choose).disabled(s.demo || s.projects.iter().all(|p| !crate::identity::valid_id(&p.id))))
-                .child(sidebar_tool(s, "discover-projects", "New channel / discover projects", "FolderPlus", true, crate::project_browser::open))
+                .child(sidebar_tool(s, "discover-projects", "Add project or channel", "FolderPlus", true, crate::project_browser::open))
                 .child(options_button(s, Popup::Threads)))
         .child(el().h(16.0)).child(search).child(el().h(8.0)).child(tabs.h(43.0)).child(el().h(9.0))
         .child(if let Some(error) = &s.later.borrow().error { text(error).key("later-error").role("alert").font(font(11.0)).color(t.danger).w_full().wrap() } else { el() })

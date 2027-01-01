@@ -42,6 +42,11 @@ pub(super) fn symbol(name: &str, color: rune::Color, animated: bool) -> El {
     rune::icon(icon, 20.0).color(color).group_motion(motion(animated), motion(animated)).a11y_hidden()
 }
 fn button(s: &State, key: &str, name: &str, label: &str, selected: bool, animated: bool, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
+    let document = matches!(key, "rail-threads" | "rail-schedules" | "rail-proposals" | "rail-calendar" | "rail-moonlight" | "rail-plugins");
+    let callback = move |s: &mut State, tx: &mut Tx| {
+        if document { s.project_browser.open = false; }
+        callback(s, tx);
+    };
     let t = s.preferences.theme();
     // Electron's pressed section retains its accent through hover and focus.
     let fill = if selected { appearance::mix(t.accent, t.surface, 0.12) } else { t.surface };

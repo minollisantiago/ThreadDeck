@@ -37,7 +37,7 @@ fn keybinds(s: &State) -> El {
             ("Ctrl+K", "Find a session; press again to toggle between title search and message history"),
             ("Ctrl+N", "Choose a project for a new session"),
             ("Ctrl+Shift+N", "New session in the currently selected project"),
-            ("Ctrl+J", "New channel / discover projects"),
+            ("Ctrl+J", "Add project or channel"),
             ("Ctrl+Tab", "Open the session finder (desktop)"),
             ("Space, Space", "Find a session, outside text fields and controls"),
             ("/", "Open the session finder, outside text fields"),

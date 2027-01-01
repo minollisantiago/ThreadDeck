@@ -94,9 +94,9 @@ exit $p.ExitCode`
         var suffix = v.present(light) ? 'light' : 'dark'
         var nodes = await capture('discovery-' + suffix, [tap(0.7, 'discover-projects')], light)
         var [x, y, w, h] = rect(nodes, 'project-browser')
-        v.check(x === 370 && Math.abs(y - 75.2) < 0.1 && w === 700 && h === 660, () => [x, y, w, h])
-        v.check(rect(nodes, 'project-directory')[3] === 43.25)
-        v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-folder-0')))
+        v.check(x > 430 && w > 800 && h > 700, () => [x, y, w, h])
+        v.check(rect(nodes, 'project-name')[3] === 42)
+        v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-existing')))
         var nodes = await capture('new-session-' + suffix, [tap(0.7, 'new-conversation')], light)
         v.check(rect(nodes, 'project-create-panel')[2] === 650)
         var nodes = await capture('rename-' + suffix, [tap(0.6, 'thread-0'), tap(1.3, 'rename-session')], light)
@@ -105,11 +105,8 @@ exit $p.ExitCode`
         v.check(rect(nodes, 'stop-panel')[2] === 440)
         v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'cancel-stop' && v.present(v.get(n, 'focused')))))
       }
-      var nodes = await capture('registration-review', [tap(0.7, 'discover-projects'), tap(1.6, 'project-register')])
-      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-register-confirmation')))
-      v.check(
-        v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-register-cancel' && v.present(v.get(n, 'focused')))),
-      )
+      var nodes = await capture('registration-review', [tap(0.7, 'discover-projects'), tap(1.2, 'project-name'), typed(1.4, 'Storyboard')])
+      v.check(nodes.some(n => n.key === 'project-destination' && n.text.includes('Storyboard')))
       var nodes = await capture('new-session-empty', [tap(0.7, 'new-conversation'), typed(1.2, 'missing')])
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-create-empty')))
       var nodes = await capture('stop-cancel-keyboard', [tap(0.6, 'thread-0'), tap(1.3, 'stop-turn'), key(1.8, 'Enter')])

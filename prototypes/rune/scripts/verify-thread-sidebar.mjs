@@ -268,7 +268,7 @@ exit $p.ExitCode`
       )
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'text') === 'Choose a conversation')))
       var nodes = await capture('discover', [tap(0.7, 'discover-projects')])
-      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-browser-dialog')))
+      v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'project-browser')))
       Handler.unread = true
       var nodes = await capture('mark-project-read', [tap(0.7, 'project-unread-ThreadDeck')])
       v.check(v.present(Array.from(nodes).some((n) => v.get(n, 'key') === 'thread-2')))

@@ -27,7 +27,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .on_physical_input(crate::voice_call::shortcut)
         .on_layout_tx(crate::responsive::observe)
         .on_any_press(|s:&mut State,_,_,_|s.finder.space_prefix=None)
-        .child(body).child(crate::session_controls::modal(s)).child(crate::project_browser::modal(s,viewport)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
+        .child(body).child(crate::session_controls::modal(s)).child(crate::rename::modal(s)).child(crate::project_create::modal(s,viewport))
         .child(crate::schedule_editor::modal(s,viewport)).child(crate::proposal_actions::modal(s,viewport)).child(crate::proposal_launch::modal(s,viewport))
         .child(crate::proposals::empty::modal(s,viewport))
         .child(crate::retention::settings_dialog(s, viewport))
@@ -177,6 +177,8 @@ fn workspace(s: &State, window_size: (f32, f32), reduced_motion: bool) -> El {
     let overlay = if crate::attachments::is_document_preview(s) {
         Some(col().key("attachment-preview-document").w_full().h_full().radius(14.0).clip_rounded(14.0).fill(t.surface).border(1.0,t.rule)
             .child(crate::chat_header::view(s)).child(crate::attachment_preview::view(s)))
+    } else if s.project_browser.open {
+        Some(crate::project_browser::view(s, window_size))
     } else if s.finder.active {
         Some(crate::search_workspace::view(s))
     } else {

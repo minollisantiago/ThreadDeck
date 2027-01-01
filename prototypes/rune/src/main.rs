@@ -189,7 +189,7 @@ struct State {
 
 impl State {
     fn conversation_visible(&self) -> bool {
-        self.moonlight.is_none() && !self.catch_up.visible && !self.plugins.visible && !self.proposals.visible && !self.schedules.visible && !self.retention.open
+        !self.project_browser.open && self.moonlight.is_none() && !self.catch_up.visible && !self.plugins.visible && !self.proposals.visible && !self.schedules.visible && !self.retention.open
     }
     fn draft_key(&self) -> Option<&String> { self.project_draft.as_ref().or(self.thread.as_ref()) }
     fn composer_stale(&self) -> bool { if self.project_draft.is_some() { !self.chat_header.connected() } else { self.transcript_stale } }
@@ -229,6 +229,7 @@ fn request_history(s: &mut State) {
 }
 
 fn open_thread(s: &mut State, session: Session, tx: &mut Tx) {
+    s.project_browser.open = false;
     let Some(id) = session.thread_id.as_ref() else { return; };
     if !(17..=20).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_digit()) { return; }
     if !s.detached && !s.demo { s.startup_navigation.remember(&session.id); }
@@ -465,7 +466,7 @@ fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= s.choices.poll(&s.messages);
     changed |= model_picker::poll(s);
     changed |= command_picker::poll(s, now);
-    changed |= project_browser::poll(s);
+    changed |= project_browser::poll(s, tx);
     changed |= rename::poll(s, tx);
     changed |= retention::poll(s, now, tx);
     changed |= upload_storage::poll(s);

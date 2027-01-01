@@ -1,18 +1,25 @@
 import { execFile } from 'node:child_process'
-import { opendir, realpath, stat } from 'node:fs/promises'
+import { mkdir, opendir, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { registerProjectSchema, type ProjectBrowse } from '../shared/projects.ts'
+import { projectFolderName, registerProjectSchema, type ProjectBrowse } from '../shared/projects.ts'
 import { source, type Registration } from './source.ts'
 import { trustedRequest } from './http.ts'
 
 const exec = promisify(execFile)
 const toProject = (registration: Registration) => ({ id: registration.channelId, name: path.basename(registration.directory), directory: registration.directory, sessions: [] })
+class MissingFolder extends Error {
+  constructor(readonly directory: string) { super('Folder not found. Check the path or choose another folder.') }
+}
+
 async function directoryPath(input: string) {
   if (!path.isAbsolute(input) || input.includes('\0')) throw new Error('Enter an absolute folder path on the machine running Kimaki.')
-  const directory = await realpath(input)
+  const directory = await realpath(input).catch(error => {
+    if (error.code === 'ENOENT') throw new MissingFolder(input)
+    throw error
+  })
   if (!(await stat(directory)).isDirectory()) throw new Error('Choose a folder, not a file.')
   return directory
 }
@@ -42,20 +49,37 @@ export function projectService(registrations = () => source.projects(), add = as
       return { directory, parent: path.dirname(directory) === directory ? null : path.dirname(directory), entries, registered: byDirectory.get(directory) || null, locations, guilds: [...new Set(projects.flatMap(p => p.guildId ? [p.guildId] : []))] }
     },
     async register(input: unknown) {
-      const value = registerProjectSchema.parse(input), directory = await directoryPath(value.directory)
-      if (pending.has(directory)) return pending.get(directory)!
+      const value = registerProjectSchema.parse(input), base = await directoryPath(value.directory)
+      const directory = value.newFolder ? path.join(base, value.newFolder) : base
+      if (pending.has(directory)) {
+        if (value.newFolder) throw new Error('This project is already being added.')
+        return pending.get(directory)!
+      }
       const task = (async () => {
         const projects = await registrations()
         const existing = await Promise.all(projects.map(async p => ({ project: p, directory: await realpath(p.directory).catch(() => p.directory) })))
         const known = existing.find(p => p.directory === directory)
-        if (known) return toProject(known.project)
+        if (known && !value.newFolder) return toProject(known.project)
         const guilds = [...new Set(projects.flatMap(p => p.guildId ? [p.guildId] : []))]
         if (value.guild && !guilds.includes(value.guild)) throw new Error('Choose a server already used by your Kimaki projects.')
         if (guilds.length > 1 && !value.guild) throw new Error('Choose a Discord server for the new project.')
-        await add(directory, value.guild || guilds[0])
-        const added = (await registrations()).find(p => path.resolve(p.directory) === directory)
-        if (!added) throw new Error('Registration could not be confirmed. Refresh projects before trying again.')
-        return toProject(added)
+        if (value.newFolder) {
+          if (known) throw new Error('A project already uses this path. Choose another name.')
+          // Exclusive, single-level creation: never adopt an existing folder or symlink.
+          await mkdir(directory).catch(error => {
+            if (error.code === 'EEXIST') throw new Error('That name is taken. Choose another name or use Existing folder.')
+            throw new Error('Could not create the folder. Check the name and write permissions.')
+          })
+        }
+        try {
+          await add(directory, value.guild || guilds[0])
+          const added = (await registrations()).find(p => path.resolve(p.directory) === directory)
+          if (!added) throw new Error('Registration could not be confirmed. Refresh projects before trying again.')
+          return toProject(added)
+        } catch (error) {
+          if (value.newFolder) throw new Error('Folder created, but Kimaki could not confirm the channel. Open it under Existing folder to retry.')
+          throw error
+        }
       })()
       pending.set(directory, task)
       try { return await task } finally { pending.delete(directory) }
@@ -84,6 +108,13 @@ export function projectHandler(port: number, service = projectService()) {
       }
       json(405, { error: 'Method not allowed' })
     })().catch(error => {
+      if (error instanceof MissingFolder) {
+        const name = path.basename(error.directory)
+        const missing = request.method === 'GET' && projectFolderName.safeParse(name).success
+          ? { directory: path.dirname(error.directory), name } : undefined
+        return json(404, { error: error.message, missing })
+      }
+      if (error instanceof Error && error.name === 'ZodError') return json(400, { error: 'Check the folder name, path and server.' })
       const message = error instanceof Error && !('code' in error) && error.name !== 'ZodError' ? error.message : 'Could not access or register this folder. Check the path, folder permissions and Kimaki connection, then refresh before retrying.'
       json(400, { error: message })
     })
