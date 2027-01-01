@@ -105,6 +105,27 @@ test('narrow window accepts clicks across the workspace close button outside nat
   }
 })
 
+test('review title tabs return to the draft and close without losing the conversation', async ({ page }) => {
+  await fixture(page)
+  const composer = page.getByRole('textbox', { name: 'Write a prompt' })
+  await composer.fill('Keep this draft')
+  await page.locator('.workspace-rail .catch-up-trigger').click()
+  const tabs = page.getByRole('navigation', { name: 'Workspace tabs' })
+  const conversation = tabs.getByRole('button', { name: 'Stream workspace' })
+  const summary = tabs.getByRole('button', { name: 'Review summary', exact: true })
+  await expect(summary).toHaveAttribute('aria-pressed', 'true')
+  await conversation.click()
+  await expect(composer).toHaveValue('Keep this draft')
+  await expect(conversation).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.chat-pane-header .chat-thread-title')).toHaveCount(1)
+  await page.setViewportSize({ width: 320, height: 850 })
+  await expect(tabs.getByRole('button', { name: 'Close review summary tab' })).toBeInViewport({ ratio: 1 })
+  await summary.click()
+  await tabs.getByRole('button', { name: 'Close review summary tab' }).click()
+  await expect(tabs).toHaveCount(0)
+  await expect(composer).toHaveValue('Keep this draft')
+})
+
 test('mobile navigation stays hidden until requested and opens a separate full-width thread browser', async ({ page }) => {
   await page.setViewportSize({ width: 430, height: 1050 })
   await fixture(page, 'submitted', true, undefined, 0, false)

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Newspaper, Plus, Search, X } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import { BrandLogo } from '../components/brand-logo'
 import { RecoveryHush } from '../components/recovery-hush'
 import { WorkspaceEmpty } from './conversation-empty'
@@ -289,6 +289,16 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     else revealSidebar()
   }
   const selectedId = documentSection && section !== 'management' ? null : active?.id || null
+  const threadTitle = selected?.session?.title || 'New conversation'
+  const titleTabs = catchUp.tabOpen && <nav className="catch-up-tabs" aria-label="Workspace tabs">
+    {selected && <button className="catch-up-session-tab" onClick={catchUp.leave} aria-pressed={!summaryVisible} title={threadTitle}>
+      <strong className="chat-thread-title">{threadTitle}</strong>
+    </button>}
+    <div className="catch-up-tab" data-active={summaryVisible}>
+      <button onClick={showCatchUp} aria-pressed={summaryVisible}>Review summary</button>
+      <button onClick={closeCatchUp} aria-label="Close review summary tab" title="Close review summary tab"><X size={14} /></button>
+    </div>
+  </nav>
   function deleted(id: string) {
     try { if (localStorage.getItem(lastSessionKey) === id) localStorage.removeItem(lastSessionKey) } catch { /* optional navigation preference */ }
     if (current.current.target?.session?.id !== id) return
@@ -321,10 +331,13 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {section === 'plugins' && <Suspense fallback={<main className="chat-pane"><p role="status">Loading Plugins…</p></main>}><PluginManager /></Suspense>}
     {section.startsWith('plugin:') && <PluginWorkspace section={section} projects={projects} open={open} sidebarHost={pluginSidebarHost} />}
     {section === 'threads' && hasPane && <div className="catch-up-workspace">
-    {catchUp.tabOpen && <nav className="catch-up-tabs" aria-label="Workspace tabs"><div className="catch-up-tab" data-active={summaryVisible}><button onClick={showCatchUp} aria-pressed={summaryVisible}><Newspaper size={13} />Review summary</button><button onClick={closeCatchUp} aria-label="Close review summary tab"><X size={12} /></button></div>{target && <button className="catch-up-session-tab" onClick={() => catchUp.leave()} aria-pressed={!summaryVisible}>{target.session?.title || 'New thread'}</button>}</nav>}
+    {summaryVisible && <header className="chat-pane-header">
+      {selected && <div><span className="chat-channel-name" title={selected.project.name}><span className="channel-hash" aria-hidden="true">#</span> {selected.project.name}</span></div>}
+      {titleTabs}
+    </header>}
     {summaryPreparing && <main className="chat-pane review-preparing"><SidebarToggle open={sidebarOpen} toggle={toggleSidebar} /><p role="status">Preparing review summary…</p></main>}
     {summaryVisible && <CatchUpPane entries={catchUp.entries} open={open} connected={snapshot?.health === 'connected'} cache={summaryCache} />}
-    {!documentSection && selected && <Suspense fallback={<main className="chat-pane"><div className="chat-transcript"><ConversationSkeleton /></div></main>}><ConversationPane key={selected.session?.id || `new:${selected.project.id}`} target={selected} focusRequest={focusRequest} mobileSidebar={!detached && narrow} sidebarOpen={sidebarOpen} sidebar={toggleSidebar} created={(session, project) => { if (!detached) rememberSession(session); setTarget({ session, project }); setFocusRequest(value => value + 1) }} unread={Boolean(selected.session && unread.has(selected.session.id))} markRead={markRead} markUnread={markUnread} /></Suspense>}
+    {!documentSection && selected && <Suspense fallback={<main className="chat-pane"><div className="chat-transcript"><ConversationSkeleton /></div></main>}><ConversationPane key={selected.session?.id || `new:${selected.project.id}`} target={selected} titleTabs={titleTabs} focusRequest={focusRequest} mobileSidebar={!detached && narrow} sidebarOpen={sidebarOpen} sidebar={toggleSidebar} created={(session, project) => { if (!detached) rememberSession(session); setTarget({ session, project }); setFocusRequest(value => value + 1) }} unread={Boolean(selected.session && unread.has(selected.session.id))} markRead={markRead} markUnread={markUnread} /></Suspense>}
     </div>}
     {!hasPane && detached && <main className="chat-pane chat-empty-workspace detached-thread-empty"><div>
       {missingSession ? <RecoveryHush scene="lost-thread" /> : <BrandLogo size={36} aria-hidden="true" />}

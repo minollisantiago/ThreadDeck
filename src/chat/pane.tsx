@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { z } from 'zod'
 import { ArrowDown } from 'lucide-react'
 import { discordLinks, type Project, type Session } from '../../shared/model'
@@ -35,7 +35,8 @@ const replyContent = (message: PublishedMessage) => JSON.stringify([message.cont
 function scrollCheckpoint(top: number, messages: PublishedMessage[]): ScrollCheckpoint {
   return { top, lastId: messages.at(-1)?.id, replies: new Map(messages.filter(message => message.author.bot && !localOperatorPrompt(message)).map(message => [message.id, replyContent(message)])) }
 }
-export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarOpen, sidebar, created, unread, markRead, markUnread }: {
+export function ConversationPane({ target, titleTabs, focusRequest, mobileSidebar, sidebarOpen, sidebar, created, unread, markRead, markUnread }: {
+  titleTabs?: ReactNode
   target: ChatTarget; focusRequest: number; mobileSidebar: boolean; sidebarOpen: boolean; sidebar: () => void; created: (session: Session, project: Project) => void
   unread?: boolean; markRead: (session: Session) => void; markUnread?: (session: Session) => void
 }) {
@@ -335,11 +336,12 @@ export function ConversationPane({ target, focusRequest, mobileSidebar, sidebarO
   return <main className="chat-pane" data-chat-ready>
     <header className="chat-pane-header">
       {mobileSidebar && !workspace?.railHost && <SidebarToggle open={sidebarOpen} toggle={sidebar} />}
-      <div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint><strong className="chat-thread-title">{session?.title || 'New conversation'}</strong></div>
+      <div><TooltipHint label={`# ${project.name}`}><span className="chat-channel-name"><span className="channel-hash" aria-hidden="true">#</span> {project.name}</span></TooltipHint>{!titleTabs && <strong className="chat-thread-title">{session?.title || 'New conversation'}</strong>}</div>
       {session && <>
         {(!workspace?.sessionStatusVerified || session.status !== 'idle') && <SessionStatus session={session} verified={Boolean(workspace?.sessionStatusVerified)} className="chat-thread-status" />}
         <SessionActions session={session} unread={unread} markRead={markRead} markUnread={markUnread} rename={() => setRenamePicker({ title: session.title })} />
       </>}
+      {titleTabs}
     </header>
     {renamePicker && session && <RenameSessionDialog session={session} initialTitle={renamePicker.title} close={() => {
       setRenamePicker(null)
