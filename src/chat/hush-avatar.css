@@ -1,0 +1,55 @@
+/* Keep the avatar rail fixed while the latest reply's face settles. */
+.chat-hush-avatar[data-expression=sleeping] { position: relative; pointer-events: none; }
+.chat-hush-sleep-face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: url('../assets/hush/asleep.png') center / contain no-repeat;
+  transform-origin: 50% 80%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-hush-sleep-face {
+    animation: chat-hush-nod 1s ease-in-out forwards, chat-hush-breathe 3.8s 1s ease-in-out infinite;
+  }
+  .chat-hush-sleep-face::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: url('../assets/hush/ready.png') center / contain no-repeat;
+    animation: chat-hush-close .32s .22s ease-in-out forwards;
+  }
+  .chat-hush-avatar[data-expression=sleeping]::before,
+  .chat-hush-avatar[data-expression=sleeping]::after {
+    content: 'Z';
+    position: absolute;
+    top: -5px;
+    right: 0;
+    font: 700 11px/1 Inter, sans-serif;
+    color: #ffb5c9;
+    opacity: 0;
+    animation: chat-hush-drift 3.8s .65s linear infinite;
+  }
+  .chat-hush-avatar[data-expression=sleeping]::after { animation-delay: 1.95s; color: #ffdbb2; }
+}
+
+@keyframes chat-hush-close {
+  from { clip-path: inset(0); }
+  to { clip-path: inset(65% 0 35%); }
+}
+@keyframes chat-hush-nod {
+  0%, 20% { transform: none; }
+  74% { transform: translateY(2px) rotate(-15deg) scaleY(.93); }
+  100% { transform: translateY(1px) rotate(-11deg); }
+}
+@keyframes chat-hush-breathe {
+  0%, 100% { scale: 1; }
+  44% { scale: 1.02 1.052; }
+}
+@keyframes chat-hush-drift {
+  0% { transform: translate(-2px, 2px) rotate(-12deg) scale(.62); }
+  15% { opacity: .95; }
+  37% { transform: translate(1px, -6px) rotate(5deg) scale(.85); }
+  58% { opacity: .85; }
+  78%, 100% { transform: translate(9px, -16px) rotate(-9deg) scale(1.15); opacity: 0; }
+}

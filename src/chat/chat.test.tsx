@@ -39,7 +39,7 @@ it('uses the resting Hush mark for past responses while keeping user initials', 
   expect(avatar.querySelector('img')?.dataset.expression).toBe('ready')
   expect(container.querySelector('.user .chat-avatar')?.textContent).toBe('S')
 })
-it('animates only the current response while busy and restores its timestamp when complete', () => {
+it('puts only the latest reply to sleep on completion and wakes it when work resumes', () => {
   const prompt = { ...message, id: '100000000000000003', author: { id: 'human', username: 'Sam' }, content: 'Next question' }
   const reply = { ...message, id: '100000000000000004', content: 'Working through it' }
   const props = { threadId: message.channel_id, preview: () => {} }
@@ -57,10 +57,14 @@ it('animates only the current response while busy and restores its timestamp whe
   expect(container.querySelectorAll('.chat-hush-avatar[data-working="true"]')).toHaveLength(1)
   expect(screen.getAllByText('Working…')).toHaveLength(1)
   rerender(<PublishedMessages {...props} messages={[message, prompt, reply, continuation]} />)
-  expect(expressions()).toEqual(['ready', 'ready'])
+  expect(expressions()).toEqual(['ready', 'sleeping'])
   expect(container.querySelectorAll('.chat-hush-avatar[data-working="true"]')).toHaveLength(0)
   expect(screen.queryByText('Working…')).toBeNull()
   expect(groups()[1].querySelector('.chat-message-meta time')?.getAttribute('datetime')).toBe(reply.timestamp)
+  rerender(<PublishedMessages {...props} messages={[message, prompt, reply, continuation]} busy />)
+  expect(expressions()).toEqual(['ready', 'reading'])
+  rerender(<PublishedMessages {...props} messages={[message, prompt, reply, continuation, { ...prompt, id: '100000000000000006' }]} />)
+  expect(expressions()).toEqual(['ready', 'ready'])
 })
 it('does not animate a previous response while waiting for a new reply or when the connection is stale', () => {
   const prompt = { ...message, id: '100000000000000003', content: '**ThreadDeck · local operator**\n\nAnother question' }

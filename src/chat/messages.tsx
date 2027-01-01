@@ -127,7 +127,7 @@ const GroupCopy = memo(function GroupCopy({ messages }: { messages: PublishedMes
 function expressionFor(group: PublishedMessageGroup, latest: boolean, busy: boolean, stale: boolean): HushExpression {
   if (!latest || group.role !== 'assistant') return 'ready'
   if (stale) return 'asleep'
-  if (!busy) return 'ready'
+  if (!busy) return 'sleeping'
   // Once a live response is being edited or extended, show Hush reading along.
   return group.messages.length > 1 || group.messages[0].edited_timestamp ? 'reading' : 'thinking'
 }

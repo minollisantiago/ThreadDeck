@@ -2,11 +2,17 @@ import ready from '../assets/hush/ready.png'
 import asleep from '../assets/hush/asleep.png'
 import reading from '../assets/hush/reading.png'
 import thinking from '../assets/hush/thinking.png'
+import './hush-avatar.css'
 
 const expressions = { ready, asleep, reading, thinking }
-export type HushExpression = keyof typeof expressions
+export type HushExpression = keyof typeof expressions | 'sleeping'
 
 export function ChatHush({ expression }: { expression: HushExpression }) {
+  if (expression === 'sleeping') {
+    return <span className="chat-hush-avatar" data-expression="sleeping" data-working="false" aria-hidden="true">
+      <span className="chat-hush-sleep-face" />
+    </span>
+  }
   return <img src={expressions[expression]} alt="" draggable={false} className="chat-hush-avatar"
     data-expression={expression} data-working={expression === 'reading' || expression === 'thinking'} />
 }
