@@ -26,6 +26,9 @@ export const SessionRow = memo(function SessionRow({ session, verified, now, unr
   const row = useRef<HTMLDivElement>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState(false)
+  // Chromium can carry :focus-visible from the dialog back to the row even
+  // after a click. Capture the closing gesture through the React portals.
+  const [pointerReturn, setPointerReturn] = useState(false)
   const closeMenu = useCallback((restoreFocus = false) => {
     setMenu(null)
     if (restoreFocus) row.current?.focus()
@@ -35,7 +38,12 @@ export const SessionRow = memo(function SessionRow({ session, verified, now, unr
   const flags = useRef<HTMLDivElement>(null)
   useChangeMotion(flags, `${status}:${unread}:${unread ? session.responseAt ?? '' : ''}`, 120, 2)
   const Icon = status === 'working' ? LoaderCircle : status === 'idle' ? CirclePause : status === 'permission' ? ShieldQuestion : CircleAlert
-  return <TooltipHint followCursor disabled={Boolean(menu)} label={<div className="session-tooltip"><strong>{session.title}</strong><span>Updated {relativeTime(session.updatedAt, now)}</span><time dateTime={new Date(session.updatedAt).toISOString()}>{new Date(session.updatedAt).toLocaleString()}</time></div>}><div ref={row} tabIndex={0} aria-haspopup="menu" className={`session-row ${attention || unread ? 'session-attention' : ''} ${unread ? 'session-unread' : ''} ${graphical ? 'session-tile' : ''}`} data-session-id={session.id} data-state={status} data-selected={selected} onContextMenu={event => {
+  return <TooltipHint followCursor disabled={Boolean(menu)} label={<div className="session-tooltip"><strong>{session.title}</strong><span>Updated {relativeTime(session.updatedAt, now)}</span><time dateTime={new Date(session.updatedAt).toISOString()}>{new Date(session.updatedAt).toLocaleString()}</time></div>}><div ref={row} tabIndex={0} aria-haspopup="menu" className={`session-row ${attention || unread ? 'session-attention' : ''} ${unread ? 'session-unread' : ''} ${graphical ? 'session-tile' : ''}`} data-session-id={session.id} data-state={status} data-selected={selected}
+    data-pointer-return={pointerReturn || undefined}
+    onClickCapture={event => { if (menu || renaming) setPointerReturn(event.detail > 0) }}
+    onKeyDownCapture={() => setPointerReturn(false)}
+    onBlur={event => { if (event.target === event.currentTarget) setPointerReturn(false) }}
+    onContextMenu={event => {
     event.preventDefault()
     event.stopPropagation()
     setMenu({ x: event.clientX, y: event.clientY })

@@ -222,6 +222,10 @@ h1 { font-size: 29px; letter-spacing: -1.3px; line-height: 1.25; margin: 0; font
 .status-unread:hover { background: color-mix(in srgb, var(--accent) 20%, var(--surface)); }
 .project-sessions { margin: 0 23px 0 68px; padding-bottom: 16px; }
 .session-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto 30px; align-items: center; gap: 12px; min-height: 42px; padding: 5px 8px; border-radius: 7px; }
+.session-row[data-session-id]:focus-visible, .session-row[data-session-id] button.session-title:focus-visible {
+  outline: 1px solid var(--muted); outline-offset: -1px;
+}
+.session-row[data-pointer-return]:focus { outline: none; }
 .session-row::before, .session-row::after { content: ''; position: absolute; left: -14px; border-left: 1px solid var(--subtle); opacity: .4; pointer-events: none; }
 .session-row::before { top: 0; height: 100%; }
 .session-row::after { top: 0; height: 50%; width: 10px; border-bottom: 1px solid var(--subtle); border-bottom-left-radius: 5px; }
