@@ -21,10 +21,17 @@ export default function PluginManager() {
         </section>
       })}
       {voice && <section className="plugin-card" aria-labelledby="plugin-voice"><div className="plugin-card-heading">
-        <AudioLines size={22} /><div><h3 id="plugin-voice">Voice Hub</h3><span>First-party · v1</span></div>
-        <label className="plugin-enable"><input type="checkbox" checked={voice.enabled} disabled={host?.busy} onChange={event => void host?.enable('voice', event.target.checked)} />Enable Voice</label>
-      </div><p>Talk to ThreadDeck and direct coding sessions with your ChatGPT subscription. Use the waveform button on the far-left rail or press Ctrl+Shift+Space to start or end a call.</p>
-      <p className="plugin-capabilities">Access during a call: microphone audio sent to OpenAI · read and prompt linked sessions</p>
+        <AudioLines size={22} /><div><h3 id="plugin-voice">Voice Assistant</h3><span>First-party · v1</span></div>
+        <label className="plugin-enable"><input type="checkbox" checked={voice.enabled} disabled={host?.busy} onChange={event => void host?.enable('voice', event.target.checked)} />Enable Voice Assistant</label>
+      </div><p>Use your ChatGPT subscription to direct work by voice. Select Voice Assistant in the sidebar or press <kbd>Ctrl+Shift+Space</kbd> to start or end a call.</p>
+      <dl className="voice-capabilities">
+        <dt>Projects</dt><dd>List projects, create a new project or link an existing folder. Kimaki creates a Discord channel for each new project.</dd>
+        <dt>Threads</dt><dd>Start a thread with a task, send a follow-up or queue work for a busy thread.</dd>
+        <dt>Updates</dt><dd>Find a thread, check what’s running or hear the latest agent report.</dd>
+        <dt>Limits</dt><dd>Voice uses your projects directory (<code>~/projects</code> by default). Use <strong>Add project or channel</strong> for other locations or to choose a Discord server. Handle permission requests, attachments and slash commands in chat.</dd>
+      </dl>
+      <p className="voice-example"><strong>Try saying</strong> “Create a project called Orchard and start building a landing page.”</p>
+      <p className="plugin-capabilities">During a call, OpenAI receives microphone audio and relevant workspace context. Clear requests take effect immediately. Ending the call doesn’t stop accepted work.</p>
       {voice.reason && <p className="plugin-error">{voice.reason}</p>}
       </section>}
       <p className="plugin-footnote">Trusted first-party plugins only. This host does not install or sandbox third-party code.</p>

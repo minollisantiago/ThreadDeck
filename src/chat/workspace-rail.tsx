@@ -21,7 +21,7 @@ export function WorkspaceRail({ navigation, sidebarOpen, toggleSidebar, review, 
   const preview = window.threaddeckDesktop?.openAppPreview
   const plugins = usePlugins()
   const voice = useContext(VoiceControls)
-  const voiceLabel = voice?.calling ? 'End voice call' : 'Voice Hub'
+  const voiceLabel = voice?.calling ? 'End voice call' : 'Voice Assistant'
   const [mobile, setMobile] = useState(() => innerWidth <= 760), [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null), id = useId(), titleId = useId()
   useEffect(() => {

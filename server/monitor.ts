@@ -229,6 +229,13 @@ export class Monitor {
     return this.pending
   }
 
+  async refreshProjects() {
+    // An in-flight project listing may have started before registration.
+    if (this.pending) await this.pending
+    this.registrationTime = -Infinity
+    return this.refresh(true)
+  }
+
   refreshSession(id: string) {
     this.changed.add(id)
     return this.pending ? this.pending.then(() => this.refresh()) : this.refresh()

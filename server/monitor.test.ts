@@ -84,6 +84,14 @@ function fixture() {
 }
 
 describe('monitor refresh', () => {
+  it('publishes new channels immediately even when a refresh was already in flight', async () => {
+    const { monitor, source } = fixture()
+    const first = monitor.refresh()
+    vi.mocked(source.projects).mockResolvedValue([project, { ...project, channelId: 'new', directory: '/projects/Orchard' }])
+    await monitor.refreshProjects()
+    await first
+    expect(monitor.read().projects.some(p => p.name === 'Orchard')).toBe(true)
+  })
   it('bounds cleanup inbox requests and gradually verifies unknown conversations', async () => {
     const { monitor, source, connection, advance } = fixture()
     advance(100 * 86_400_000)

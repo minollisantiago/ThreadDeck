@@ -1,6 +1,6 @@
-# Voice Hub · desktop pilot
+# Voice Assistant · desktop pilot
 
-Use **Plugins → Voice Hub → Enable Voice**. Enabling only saves the setting. Start, cancel or end with the sidebar control or **Ctrl+Shift+Space**. Mute leaves playback on. Hang up before recording an audio note. A dropped connection never redials.
+Use **Plugins → Voice Assistant → Enable Voice Assistant**. Enabling only saves the setting. Start, cancel or end with the sidebar control or **Ctrl+Shift+Space**. Mute leaves playback on. Hang up before recording an audio note. A dropped connection never redials.
 
 ## Setup
 
@@ -9,6 +9,13 @@ Use **Plugins → Voice Hub → Enable Voice**. Enabling only saves the setting.
 - Calls use Kimaki's private ChatGPT subscription integration. Availability, limits and entitlement can change. There is no API key or alternate voice route. A connected call is not a billing statement. Audio goes to OpenAI during calls; linked titles, short report excerpts and requests can enter the conversation. Voice stores no audio files or local conversation transcripts. Confirmed coding prompts are ordinary published, durable linked work.
 
 ## Try it
+
+- “Create a project called Orchard.” Creates a new folder and registers its Discord channel with Kimaki.
+- “Link the existing folder Orchard.” Registers that folder without creating a new one.
+- “Create a project called Orchard and build a landing page.” Registers the project, then starts a thread with the requested task. If the task is blocked, the project still exists.
+- “Start another thread in Orchard to research competitors.” Starts a thread in an existing project. An unknown project name never creates a folder implicitly.
+
+Voice creates and links visible folders directly under `~/projects` on the Kimaki host. Set `THREADDECK_VOICE_PROJECTS_DIR` to an absolute directory before launching the backend to change this location. For linking, say the exact folder name. Voice skips symbolic links and refuses to register subfolders of existing projects. If multiple Discord servers are configured or you need a different location, use **Add project or channel** (Ctrl+J). If registration is uncertain, check the folder and Discord channel before trying again.
 
 Ask “What is running?” or “What did the search thread last report?” Say “this” for the selected thread and “that” for the previously resolved one. Clear instructions like “Ask this thread to check cold starts” or “Start a session in ThreadDeck to investigate search” submit immediately. If the target is unclear, answer the follow-up in your own words. Busy targets use the queue. Resolve pending input or permissions manually. The target label opens the linked thread once it appears in inventory.
 

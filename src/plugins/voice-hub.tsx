@@ -74,7 +74,7 @@ export function VoiceHub({ reveal, thread, open, toggleRef, calling, setCalling 
   const hush = !view.ready || (output > .04 ? output >= mic : !view.muted && mic <= .04)
   const status = !view.ready ? 'Connecting…' : Math.max(mic, output) > .04 ? 'Speaking' : view.muted ? 'Muted' : 'Listening'
   const speaker = hush ? 'Hush' : 'You'
-  return <section className="voice-hub" aria-label="Voice Hub" data-speaker={speaker}>
+  return <section className="voice-hub" aria-label="Voice Assistant" data-speaker={speaker}>
     <div className="voice-controls">
       {!view.ready ? <div className="voice-avatar voice-beacon" aria-hidden="true"><i /><i /><i /></div>
         : <div className="voice-avatar">{hush ? <ChatHush expression="ready" /> : <UserPromptAvatar />}</div>}

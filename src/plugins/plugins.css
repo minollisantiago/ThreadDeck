@@ -9,6 +9,14 @@
 .plugin-card-heading span, .plugin-footnote { font-size: 11px; color: var(--muted); }
 .plugin-enable { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .plugin-enable input { width: 16px; height: 16px; accent-color: var(--accent); }
+.voice-capabilities { display: grid; grid-template-columns: auto 1fr; gap: 10px 20px; margin: 16px 0; padding-block: 16px; border-block: 1px solid var(--rule); font-size: 13px; line-height: 1.6; }
+.voice-capabilities dt, .voice-example strong { font-weight: 600; color: var(--text); }
+.voice-capabilities dd { margin: 0; color: var(--muted); }
+.voice-example strong { margin-right: 6px; color: var(--accent-ink); }
+@media (max-width: 560px) {
+  .voice-capabilities { grid-template-columns: 1fr; gap: 3px; }
+  .voice-capabilities dt:not(:first-child) { margin-top: 8px; }
+}
 .plugin-document .plugin-error { color: var(--text); padding: 12px; border: 1px solid var(--rule); border-radius: 8px; }
 .plugin-document a { text-decoration: underline; }
 .plugin-document :is(button, input, a):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
