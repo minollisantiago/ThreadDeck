@@ -30,6 +30,13 @@ impl Navigation {
 
     pub fn missing(&self) -> bool { self.phase == Phase::Missing }
 
+    pub fn forget(&mut self, id: &str) {
+        if self.saved.as_deref() != Some(id) { return; }
+        self.saved = None;
+        self.phase = Phase::Done;
+        if let Some(path) = &self.path { let _ = fs::remove_file(path); }
+    }
+
     // Retry a missing ID once per new inventory, not on every animation tick.
     pub fn inventory_updated(&mut self) {
         if self.missing() { self.phase = Phase::Waiting; }

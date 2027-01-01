@@ -31,6 +31,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(crate::schedule_editor::modal(s,viewport)).child(crate::proposal_actions::modal(s,viewport)).child(crate::proposal_launch::modal(s,viewport))
         .child(crate::proposals::empty::modal(s,viewport))
         .child(crate::retention::settings_dialog(s, viewport))
+        .child(crate::retention::removal::dialog(s, viewport))
         .child(crate::attachment_preview::permission(s))
         .child(crate::keyboard_reference::view(s, viewport))
         .child(crate::attachments::image_dialog(s,viewport).unwrap_or_else(el)).child(crate::pins::modal(s));

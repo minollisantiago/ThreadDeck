@@ -30,6 +30,25 @@ pub fn checkpoint(s: &mut State) {
     if s.routes.restoring || s.replay_mode { return; }
     let place = capture(s); push(&mut s.routes.back, place); s.routes.forward.clear();
 }
+fn clear_conversation(s: &mut State, tx: &mut Tx) {
+    crate::reading::leave(s, tx); s.thread = None; s.project_draft = None; s.messages.clear(); s.cursor.clear();
+    s.generation += 1; s.busy = false; s.loading_older = false; s.before = None;
+    s.navigation = Default::default(); s.preview.close(); s.composer.expanded = false;
+    s.controls.stop_thread = None; s.models.open = false; s.commands.open = false;
+    s.unread = Default::default();
+    s.title = "Threads".into();
+}
+pub fn removed(s: &mut State, id: &str, thread: &str, tx: &mut Tx) {
+    for stack in [&mut s.routes.back, &mut s.routes.forward] {
+        stack.retain(|place| place.session.as_ref().is_none_or(|x| x.id != id && x.thread_id.as_deref() != Some(thread)));
+    }
+    s.startup_navigation.forget(id);
+    if s.thread.as_deref() == Some(thread) {
+        clear_conversation(s, tx);
+        s.history_error = None; s.older_error = None;
+        if s.detached { tx.set_title("ThreadDeck Rust"); }
+    }
+}
 pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
     let place = if forward { s.routes.forward.pop() } else { s.routes.back.pop() };
     let Some(place) = place else { return; };
@@ -39,13 +58,8 @@ pub fn go(s: &mut State, forward: bool, tx: &mut Tx) {
     if let Some(id) = place.project_draft.as_deref().and_then(|key| key.strip_prefix("project:")) { crate::project_create::open(s, id, tx); }
     else if let Some(session) = place.session { crate::open_thread(s, session, tx); }
     else if s.thread.is_some() || s.project_draft.is_some() {
-        crate::reading::leave(s, tx); s.thread = None; s.project_draft = None; s.messages.clear(); s.cursor.clear();
-        s.generation += 1; s.busy = false; s.loading_older = false; s.before = None;
-        s.navigation = Default::default(); s.preview.close(); s.composer.expanded = false;
-        s.controls.stop_thread = None; s.models.open = false; s.commands.open = false;
+        clear_conversation(s, tx);
         s.catch_up.visible = false;
-        s.unread = Default::default();
-        s.title = "Threads".into();
     }
     if place.project_draft.is_none() { s.project = place.project.min(s.projects.len().saturating_sub(1)); }
     s.navigation = Default::default();

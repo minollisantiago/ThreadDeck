@@ -10,8 +10,10 @@ use serde_json::{Value, json};
 use std::{cell::OnceCell, collections::HashSet, time::Duration};
 
 type Position = (usize, usize);
+pub mod removal;
 
 pub struct Manager {
+    pub removal: Option<removal::Review>,
     pub worker: Latest<(String, Result<Value, String>)>,
     busy: bool,
     pub open: bool,
@@ -41,6 +43,7 @@ pub struct Manager {
 impl Manager {
     pub fn new() -> Self {
         Self {
+            removal: None,
             worker: Latest::default(),
             busy: false,
             open: false,
@@ -163,16 +166,23 @@ fn sync(s: &State) -> Value {
     json!({"action":"sync","profile":"ecf06487-8dcd-4edd-84e0-7c3735c3144f","window":s.desktop_id,"selected":s.thread,"protected":protected,"detached":s.detached})
 }
 fn request(s: &mut State, jobs: Vec<Value>) {
+    dispatch(s, jobs, None);
+}
+fn dispatch(s: &mut State, jobs: Vec<Value>, direct_thread: Option<String>) {
     if s.demo || s.retention.busy || jobs.is_empty() {
         return;
     }
     s.retention.busy = true;
-    s.retention.worker.request((s.port, jobs), |(port, jobs)| {
-        let action = jobs[0]["action"].as_str().unwrap_or_default().to_owned();
+    s.retention.worker.request((s.port, jobs, direct_thread), |(port, jobs, direct_thread)| {
+        let direct = direct_thread.is_some();
+        let action = if direct { "thread".to_owned() } else { jobs[0]["action"].as_str().unwrap_or_default().to_owned() };
         let mut results = vec![];
         for mut job in jobs {
-            if action == "sync" {
+            if job["action"] == "sync" {
                 match crate::draft_store::Store::protected_drafts() {
+                    Ok(drafts) if direct_thread.as_ref().is_some_and(|t| drafts.contains(t)) => {
+                        return (action, Err("Clear the saved draft before deleting this thread.".into()));
+                    }
                     Ok(drafts) => job["protected"]
                         .as_array_mut()
                         .unwrap()
@@ -188,6 +198,7 @@ fn request(s: &mut State, jobs: Vec<Value>) {
             match client::post_timeout(port, "/api/retention", &job, Duration::from_secs(180)) {
                 Ok(value) => results.push(value),
                 Err(e) => {
+                    if direct { return (action, Err(e)); }
                     return (
                         action,
                         Err(format!("{} confirmed. Stopped: {e}", results.len())),
@@ -208,6 +219,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     if let Some((action, result)) = s.retention.worker.take() {
         changed = true;
+        if action == "thread" {
+            s.retention.busy = false;
+            removal::finish(s, result, tx);
+            tx.request_poll();
+            return true;
+        }
         let m = &mut s.retention;
         m.busy = false;
         if action == "delete" {
@@ -262,6 +279,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    if !s.retention.busy && removal::start_preview(s) { return true; }
     if !s.retention.busy
         && now >= s.retention.next
         && s.chat_header.connected()

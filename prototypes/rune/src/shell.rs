@@ -40,6 +40,7 @@ impl Shell {
         icon!("CalendarDays");
         icon!("FileCode2"); icon!("ShieldCheck"); icon!("ArrowUpRight"); icon!("MessageSquare");
         icon!("CalendarRange"); icon!("ChevronLeft"); icon!("SlidersHorizontal");
+        icon!("Layers"); icon!("GitCompareArrows"); icon!("FlaskConical");
         self.cache = Some(cache);
     }
 }
@@ -86,7 +87,7 @@ pub fn close(s: &mut State, tx: &mut Tx) {
     s.shell.popup = None; tx.focus(trigger, ring);
 }
 pub fn input_key(s: &mut State, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
-    if finder::composing(s) { return false; }
+    if finder::composing(s) || s.retention.removal.is_some() { return false; }
     if s.startup.configured { let status = s.startup.status(); if !status.ready || status.error.is_some() { return false; } }
     if s.pins.limit_open || s.controls.stop_thread.is_some() || s.models.open || s.commands.open || s.project_browser.open || s.rename.open || s.choosing_project || s.schedules.editor.is_some() || s.schedules.confirmation.is_some() || crate::workspace_rail::modal_open(s) { return false; }
     if crate::responsive::input_key(s,event,tx){return true;}

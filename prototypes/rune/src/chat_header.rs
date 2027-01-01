@@ -98,7 +98,7 @@ pub fn actions(s: &State, session: &Session) -> Vec<Action> {
     let saved = crate::later::contains(s, id);
     let pinned = s.pins.ids.contains(id);
     let linked = discord_link(session).is_some();
-    let mut items = Vec::with_capacity(9);
+    let mut items = Vec::with_capacity(10);
     items.push(Action::new("mark-read", "mark-read", "Mark as read", "CheckCheck", |s, session, _| crate::read_actions::mark(s, session, false)).enabled(unread));
     items.push(Action::new("mark-unread", "mark-unread", "Mark as unread", "Mail", |s, session, _| crate::read_actions::mark(s, session, true)).enabled(!unread));
     items.push(Action::new("later", "save-later", if saved { "Remove from Later" } else { "Save for later" }, "Bookmark", |s, session, _| {
@@ -114,7 +114,8 @@ pub fn actions(s: &State, session: &Session) -> Vec<Action> {
     }).checked(pinned));
     if linked { items.push(Action::new("discord", "open-thread-discord", "Open in Discord", "ExternalLink", open_discord)); }
     if !s.demo { items.push(Action::new("new-window", "detach-session", "Open thread in a separate window", "AppWindow", |s, session, _| crate::detach(s, session.clone()))); }
-    if crate::rename::available_for(s, session) { items.push(Action::new("rename-session", "rename-session", "Rename…", "Pencil", crate::rename::open)); }
+    let linked_session = crate::rename::available_for(s, session);
+    if linked_session { items.push(Action::new("rename-session", "rename-session", "Rename…", "Pencil", crate::rename::open)); }
     items.push(Action::new("find-conversation", "find-conversation", "Find in conversation · Ctrl+F", "Search", |s, session, tx| {
         if s.thread != session.thread_id || crate::responsive::is_open(s) || s.catch_up.visible || s.finder.active {
             crate::open_thread(s, session.clone(), tx);
@@ -122,6 +123,9 @@ pub fn actions(s: &State, session: &Session) -> Vec<Action> {
         } else { s.navigation.open = !s.navigation.open; }
         if s.navigation.open { tx.focus("message-find", true); }
     }));
+    if linked_session {
+        items.push(Action::new("delete-thread", "delete-thread", "Delete thread…", "Trash2", crate::retention::removal::open));
+    }
     items
 }
 
@@ -157,11 +161,12 @@ fn open_discord(s: &mut State, session: &Session, tx: &mut Tx) {
 fn action(s: &State, key: &str, label: &str, icon: &str, callback: impl Fn(&mut State, &mut Tx) + 'static) -> El {
     let t = s.preferences.theme();
     let glyph = match icon {
+        "Trash2" => crate::inline_audio::icon("Trash2", 15.0, t.danger),
         "Mail" => rune::icon(&rune::Icon { name: "Mail", view: 24.0, body: r#"<g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 6l10 7 10-7"/></g>"# }, 15.0).color(t.muted).a11y_hidden(),
         "Bookmark" => rune::icon(&rune::Icon { name: "Bookmark", view: 24.0, body: r#"<path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4z"/>"# }, 15.0).color(t.muted).a11y_hidden(),
         _ => shell::icon(s, icon, 15.0, t.muted),
     };
-    let width = if s.responsive.width < 400.0 { ((s.responsive.width - 40.0) / 9.0).clamp(28.0, 36.0) } else { 36.0 };
+    let width = if s.responsive.width < 440.0 { ((s.responsive.width - 40.0) / 10.0).clamp(28.0, 36.0) } else { 36.0 };
     el().key(key).role("button").label(label).help(label).focusable(true).size(width, 36.0).min_w(width).min_h(36.0).radius(8.0).center()
         .hover_fill(t.row).focus_ring(2.0, 3.0, t.ink).child(glyph).on_press(callback)
 }
@@ -186,7 +191,7 @@ pub fn view(s: &State) -> El {
     let mut top = if stacked {
         row().w_full().gap(8.0).center_y().child(heading)
     } else {
-        row().gap(16.0).center_y().child(navigation()).child(heading)
+        row().gap(12.0).center_y().child(navigation()).child(heading)
     };
     if let Some((_, session, verified)) = current.filter(|(_, session, verified)| !verified || session.status != "idle") {
         let (label, state) = status_label(&session.status, verified);
@@ -203,7 +208,7 @@ pub fn view(s: &State) -> El {
     header = header.key("chat-header").label("Conversation header").w_full().px(if small{12.0}else{24.0}).py(if small{14.0}else{18.0})
         .border_sides([0.0, 0.0, 1.0, 0.0], t.rule);
     if let Some((_, session, _)) = current {
-        let mut controls = row().key("chat-session-actions").gap(if s.responsive.width < 400.0 { 0.0 } else { 4.0 }).center_y();
+        let mut controls = row().key("chat-session-actions").gap(if s.responsive.width < 440.0 { 0.0 } else { 4.0 }).center_y();
         for item in actions(s, session) {
             let copied = item.key == "copy-session-link" && s.chat_header.copy == CopyState::Copied;
             let (label, icon) = if copied { ("Session link copied", "Check") } else { (item.label, item.icon) };
@@ -262,10 +267,10 @@ mod tests {
                 assert!(title[2] > 60.0 && status[2] >= 123.0, "{width}: {title:?} {status:?}");
                 assert!(status[0] >= title[0] + title[2]);
                 let mut edge = if stacked { 0.0 } else { status[0] + status[2] };
-                for key in ["mark-read", "mark-unread", "save-later", "copy-session-link", "pin-session", "open-thread-discord", "detach-session", "rename-session", "find-conversation"] {
+                for key in ["mark-read", "mark-unread", "save-later", "copy-session-link", "pin-session", "open-thread-discord", "detach-session", "rename-session", "find-conversation", "delete-thread"] {
                     let r = rect(key);
                     assert_eq!(r[1] > title[1] + title[3], stacked);
-                    assert!(r[0] + 0.01 >= edge && r[2] >= 30.0 && r[0] + r[2] <= pane, "{width}: {key} {r:?}");
+                    assert!(r[0] + 0.01 >= edge && r[2] >= if width == 320.0 { 28.0 } else { 30.0 } && r[0] + r[2] <= pane, "{width}: {key} {r:?}");
                     edge = r[0] + r[2];
                 }
             }

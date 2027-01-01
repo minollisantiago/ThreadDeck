@@ -36,12 +36,18 @@ pub fn menu(s: &mut State, session: Session, anchor: String, tx: &mut Tx) {
     let actions = crate::chat_header::actions(s, &session);
     let mut menu = PopupMenu::new();
     for action in &actions {
-        menu = menu.item(PopupItem::new(action.menu_id, action.label).enabled(action.enabled));
+        let mut item = PopupItem::new(action.menu_id, action.label).enabled(action.enabled);
+        if action.menu_id == "delete-thread" {
+            menu = menu.separator();
+            item = item.symbol("trash");
+        }
+        menu = menu.item(item);
     }
     tx.popup_menu(menu, anchor, move |s: &mut State, picked, tx| {
         if let Some(action) = actions.iter().find(|a| a.enabled && Some(a.menu_id) == picked) {
             (action.run)(s, &session, tx);
             if s.rename.open { s.rename.from_sidebar = true; }
+            if let Some(review) = &mut s.retention.removal { review.from_sidebar = true; }
         }
     });
 }

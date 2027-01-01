@@ -51,6 +51,12 @@ copied. HTML files still open as inert source until isolated rendering is added.
 
 ## Conversation management
 
+Right-click a thread and choose **Delete thread…**, or use the red trash button
+in its header. Check the title and child session count before confirming. The
+shared main-branch server exports the transcript before removing the OpenCode
+session and its children. Discord messages stay. Close other windows displaying
+the same thread and resolve any pending work or protections first.
+
 Choose **Threads → Manage** with the updated main-branch ThreadDeck server and
 Kimaki bridge. Browse the full inventory, select conversations to hide, keep or
 restore, and choose a project for bulk removal. **Retention settings** defaults
