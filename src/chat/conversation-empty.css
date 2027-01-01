@@ -15,12 +15,19 @@
 }
 .chat-empty-copy > p { margin: 0 0 25px; font-size: 12px; line-height: 1.9; color: var(--muted); overflow-wrap: anywhere; }
 .chat-empty-prompts { display: flex; flex-direction: column; gap: 10px; }
-.chat-empty-label { color: var(--subtle); font-size: 11px; margin-bottom: 3px; }
 .chat-empty-prompts button { width: 100%; min-height: 36px; border: 1px solid var(--rule); border-radius: 6px; padding: 8px 12px; text-align: left; color: var(--muted); font: 11px/1.6 var(--font); }
 .chat-empty-prompts button:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: color-mix(in srgb, var(--accent) 40%, var(--rule)); }
-.chat-empty-prompts button:focus-visible, .chat-empty-motion:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-.chat-empty-prompts button:disabled { opacity: .5; cursor: default; }
-.chat-empty-draft-hint { display: block; margin-top: 12px; font-size: 10px; line-height: 1.7; color: var(--subtle); }
+.chat-empty button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.chat-empty button:disabled { opacity: .5; cursor: default; }
+.chat-transcript-empty .chat-empty-copy { width: min(100%, 320px); }
+.chat-empty-project { margin: 23px 0 10px; font: 630 13px/1.45 var(--font); text-transform: uppercase; letter-spacing: .12em; color: var(--accent-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-empty-copy h2 { margin: 0 0 20px; font: 610 clamp(29px, 5cqi, 36px)/1.2 var(--font); letter-spacing: -.04em; }
+.chat-empty .chat-empty-suggestions button { display: flex; align-items: center; gap: 13px; width: 100%; padding: 16px 0; border-radius: 0; text-align: left; font: 500 16px/1.45 var(--font); letter-spacing: -.015em; color: var(--text); }
+.chat-empty-suggestions button + button { border-top: 1px solid var(--rule); }
+.chat-empty-suggestions svg { flex: none; color: var(--accent-ink); }
+.chat-empty-suggestions svg:last-child { margin-left: auto; color: var(--subtle); }
+.chat-empty-suggestions button:hover:not(:disabled) { background: var(--hover); }
+.chat-empty-draft-hint { display: block; margin-top: 12px; font: 400 13px/1.5 var(--font); color: var(--muted); }
 .chat-empty-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; mask-image: linear-gradient(90deg, transparent 48%, black 60%); }
 .chat-empty[data-engine=webgl] .chat-empty-canvas { opacity: 1; }
 .chat-empty-weave { position: absolute; left: 57%; right: 0; top: 0; bottom: 0; pointer-events: none; mask-image: radial-gradient(ellipse, black 15%, transparent 70%); }
@@ -35,5 +42,11 @@
   .chat-empty-canvas { mask-image: linear-gradient(90deg, transparent 65%, black 78%); }
   .chat-empty-weave { left: 70%; }
   .chat-empty-motion { right: 0; bottom: 0; }
+}
+.chat-transcript-empty .chat-empty-canvas { mask-image: linear-gradient(90deg, transparent 320px, black calc(320px + 16%)); }
+.chat-transcript-empty .chat-empty-weave { left: max(320px, 57%); }
+@container (max-width: 420px) {
+  .chat-transcript-empty .chat-empty { justify-content: center; padding-block: 12px; }
+  .chat-transcript-empty :is(.chat-empty-canvas, .chat-empty-weave, .chat-empty-motion) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .chat-empty-motion { display: none; } }

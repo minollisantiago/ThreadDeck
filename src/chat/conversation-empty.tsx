@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pause, Play } from 'lucide-react'
+import { ArrowUpRight, FlaskConical, GitCompareArrows, Layers, Pause, Play } from 'lucide-react'
+import { BrandLogo } from '../components/brand-logo'
 import { RecoveryHush } from '../components/recovery-hush'
 import './conversation-empty.css'
 
-const suggestions = ['Explain the architecture', 'Review uncommitted changes', 'Find missing tests']
+const suggestions = [
+  { text: 'Explain the architecture', Icon: Layers },
+  { text: 'Review uncommitted changes', Icon: GitCompareArrows },
+  { text: 'Find missing tests', Icon: FlaskConical },
+]
 const weave = Array.from({ length: 26 }, (_, index) => Array.from({ length: 41 }, (_, step) => {
   const along = step * 10, wave = Math.sin(along / 68) * 18 + Math.sin(along / 31) * 6
   return index < 18 ? `${index * 18 + wave},${along}` : `${along},${(index - 18) * 50 + wave * .2}`
@@ -53,10 +58,15 @@ export function WorkspaceEmpty({ missing, find, create, connect }: { missing: bo
 
 export function ConversationEmpty({ projectName, disabled, hasDraft, choose }: { projectName: string; disabled: boolean; hasDraft: boolean; choose: (text: string) => void }) {
   return <LoomFrame label="New conversation">
-    <p>Your first prompt creates a linked Kimaki session and Discord thread in {projectName}.</p>
-    <div className="chat-empty-prompts" role="group" aria-label="Suggested prompts">
-      <span className="chat-empty-label">Suggested prompts</span>
-      {suggestions.map(text => <button key={text} type="button" disabled={disabled || hasDraft} onClick={() => choose(text)}>{text}</button>)}
+    <BrandLogo size={49} aria-hidden="true" />
+    <div className="chat-empty-project" title={projectName}>{projectName}</div>
+    <h2>Start a thread</h2>
+    <div className="chat-empty-suggestions" role="group" aria-label="Suggested prompts">
+      {suggestions.map(({ text, Icon }) => <button key={text} type="button" disabled={disabled || hasDraft} onClick={() => choose(text)}>
+        <Icon size={19} strokeWidth={1.7} aria-hidden="true" />
+        {text}
+        <ArrowUpRight size={17} strokeWidth={1.7} aria-hidden="true" />
+      </button>)}
     </div>
     <span className="chat-empty-draft-hint" style={{ visibility: hasDraft ? 'visible' : 'hidden' }}>Clear your draft to use a suggestion.</span>
   </LoomFrame>

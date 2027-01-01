@@ -9,12 +9,12 @@ const renderer = vi.hoisted(() => ({ pause: vi.fn(), dispose: vi.fn(), mount: vi
 vi.mock('../plugins/calendar/loom', () => ({ mountCalendarLoom: renderer.mount }))
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
-it('retains the original explanation, exposes task buttons, and cleans up the shared renderer', async () => {
+it('identifies the project, exposes task buttons, and cleans up the shared renderer', async () => {
   renderer.mount.mockImplementation((_canvas, mode) => { mode('webgl'); return renderer })
   const choose = vi.fn()
   const view = render(<ConversationEmpty projectName="My project" disabled={false} hasDraft={false} choose={choose} />)
-  expect(screen.getByText('Your first prompt creates a linked Kimaki session and Discord thread in My project.')).toBeTruthy()
-  expect(screen.queryByRole('heading')).toBeNull()
+  expect(screen.getByText('My project')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Start a thread' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Explain the architecture' }))
   expect(choose).toHaveBeenCalledExactlyOnceWith('Explain the architecture')
   fireEvent.click(await screen.findByRole('button', { name: 'Pause loom animation' }))
