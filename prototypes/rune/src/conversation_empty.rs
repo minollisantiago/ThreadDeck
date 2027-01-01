@@ -1,9 +1,10 @@
-//! Native port of main's conversation-empty.tsx/CSS (6e5595e). Suggestions only
+//! Native port of main's conversation-empty.tsx/CSS. Suggestions only
 //! edit the current project draft; session/thread creation remains receipt-driven.
-use crate::{State,loading_loom};
+use crate::{State,loading_loom,shell};
 use rune::{El,Icon,TextStyle,Tx,col,el,text};
 
 const PROMPTS:[&str;3]=["Explain the architecture","Review uncommitted changes","Find missing tests"];
+const PROMPT_WIDTH: f32 = 320.0;
 pub struct Empty {pub loom:loading_loom::Motion,pub artwork:crate::ui::recovery::Artwork,width:f32,height:f32}
 impl Default for Empty{fn default()->Self{Self{loom:Default::default(),artwork:Default::default(),width:800.0,height:320.0}}}
 pub fn visible(s:&State)->bool{
@@ -46,23 +47,37 @@ fn workspace_actions(s: &State, width: f32) -> El {
     copy
 }
 
-fn project_prompts(s:&State,width:f32,narrow:bool)->El{
+fn project_prompts(s:&State,width:f32)->El{
     let t=s.preferences.theme();
     let name=s.project_draft.as_deref().and_then(|key|key.strip_prefix("project:")).and_then(|id|s.projects.iter().find(|p|p.id==id)).map_or("this project",|p|p.name.as_str());
     let draft=has_draft(s);let disabled=draft||blocked(s);
-    let mut prompts=col().key("conversation-suggestions").role("group").label("Suggested prompts").w_full().gap(10.0)
-        .child(text("Suggested prompts").font(TextStyle::new(11.0,400.0).lh(17.6)).color(t.subtle).mb(3.0));
-    for(index,prompt)in PROMPTS.iter().enumerate(){
-        prompts=prompts.child(crate::dialogs::press(el().key(format!("conversation-suggestion-{index}")).role("button").label(*prompt).focusable(true).disabled(disabled)
-            .w_full().min_h(36.0).px(12.0).py(8.0).radius(6.0).border(1.0,t.rule).hover_fill(t.hover).hover_motion(rune::Anim::INSTANT,rune::Anim::INSTANT)
-            .focus_ring(2.0,4.0,t.accent).opacity(if disabled{0.5}else{1.0})
-            .child(text(*prompt).font(TextStyle::new(11.0,400.0).lh(17.6)).color(t.muted).w_full().wrap()),move|s,tx|choose(s,index,tx)));
+    let mut prompts = col().key("conversation-suggestions").role("group").label("Suggested prompts").w_full();
+    let icons = ["Layers", "GitCompareArrows", "FlaskConical"];
+    for (index, prompt) in PROMPTS.iter().enumerate() {
+        let mut button = rune::row().key(format!("conversation-suggestion-{index}"))
+            .role("button").label(*prompt).focusable(true).disabled(disabled)
+            .w_full().center_y().gap(13.0).py(16.0).hover_fill(t.hover)
+            .focus_ring(2.0, 4.0, t.accent).opacity(if disabled { 0.5 } else { 1.0 })
+            .child(shell::icon(s, icons[index], 19.0, t.ink))
+            .child(text(*prompt).font(TextStyle::new(16.0, 500.0).lh(23.2).tracking(-0.24))
+                .color(t.text).grow(1.0).min_w(0.0).wrap())
+            .child(shell::icon(s, "ArrowUpRight", 17.0, t.subtle));
+        if index > 0 { button = button.border_sides([1.0, 0.0, 0.0, 0.0], t.rule); }
+        prompts = prompts.child(crate::dialogs::press(button, move |s, tx| choose(s, index, tx)));
     }
-    let mut copy=col().key("conversation-empty-copy").w(width*if narrow{0.65}else{0.48}).min_w(0.0)
-        .child(text(format!("Your first prompt creates a linked Kimaki session and Discord thread in {name}.")).key("conversation-empty-context")
-            .font(TextStyle::new(if narrow{11.0}else{12.0},400.0).lh(if narrow{20.9}else{22.8})).color(t.muted).w_full().wrap().mb(25.0))
+    let title = (width * 0.05).clamp(29.0, 36.0);
+    let mut copy = col().key("conversation-empty-copy").w(width.min(PROMPT_WIDTH)).min_w(0.0)
+        .child(shell::icon(s, "Brand", 49.0, t.ink).mb(23.0))
+        .child(text(name.to_uppercase()).key("conversation-empty-project").w_full().truncate().help_when_truncated(name)
+            .font(TextStyle::new(13.0, 630.0).lh(19.0).tracking(1.56)).color(t.ink).mb(10.0))
+        .child(text("Start a thread").key("conversation-empty-title").role("heading").w_full().wrap()
+            .font(TextStyle::new(title, 610.0).lh(title * 1.2).tracking(-title * 0.04)).color(t.text).mb(20.0))
         .child(prompts);
-    if draft{copy=copy.child(text("Clear your draft to use a suggestion.").key("conversation-empty-draft-hint").font(TextStyle::new(10.0,400.0).lh(17.0)).color(t.subtle).mt(12.0).w_full().wrap());}
+    // Reserve the hint line so choosing a prompt doesn't shift the list.
+    copy = copy.child(if draft {
+        text("Clear your draft to use a suggestion.").key("conversation-empty-draft-hint")
+            .font(TextStyle::new(13.0, 400.0).lh(19.5)).color(t.muted).mt(12.0).w_full().wrap()
+    } else { el().h(31.5) });
     if s.composer_stale(){copy=copy.child(crate::session_controls::button(s,"reconnect-project-create","Refresh project connection",|s,_|{crate::refresh(s);crate::session_controls::refresh(s);} ).mt(12.0));}
     copy
 }
@@ -72,7 +87,7 @@ pub fn view(s:&State,reduced:bool)->El{
     let mask=if narrow{(0.65,0.78)}else{(0.48,0.60)};
     let missing = s.project_draft.is_none() && s.startup_navigation.missing();
     let (key,label,copy) = if s.project_draft.is_some() {
-        ("project-create-welcome", "New conversation", project_prompts(s,width,narrow))
+        ("project-create-welcome", "New conversation", project_prompts(s,width))
     } else {
         ("workspace-empty", "Conversation actions", workspace_actions(s,if narrow && missing {width} else {width*mask.0}))
     };
@@ -84,6 +99,11 @@ pub fn view(s:&State,reduced:bool)->El{
         if narrow { return view.items_center().gap(16.0).child(art).child(copy); }
         return view.child(rune::row().w_full().center_y().child(copy).child(el().grow(1.0).min_w(0.0).center().child(art)));
     }
+    let mask = if s.project_draft.is_some() {
+        if width <= 420.0 { return view.py(12.0).items_center().child(copy); }
+        let start = PROMPT_WIDTH / width;
+        (start, start + 0.16)
+    } else { mask };
     view=view.child(loading_loom::calendar_background(s,&s.conversation_empty.loom,reduced,"conversation-empty-loom",mask)).child(copy);
     if !reduced{
         let paused=s.conversation_empty.loom.paused();let label=if paused{"Resume loom animation"}else{"Pause loom animation"};
@@ -109,8 +129,10 @@ pub fn view(s:&State,reduced:bool)->El{
         s.composer.drafts.insert(KEY.into(),Default::default());
         let mut rt=rune::Runtime::new(s,|s,cx|view(s,cx.is_reduced_motion()),(width,420.0),rune::Env::new(true,1.0));rt.set_system_reduced_motion(reduced);for _ in 0..3{rt.frame(0.016);}rt
     }
-    #[test]fn task_labels_and_context_match_the_electron_reference(){
-        let rt=runtime(800.0,false);assert!(rt.find("conversation-empty-context").is_some());
+    #[test]fn task_labels_and_project_heading_match_the_electron_reference(){
+        let rt=runtime(800.0,false);
+        assert!(rt.find("conversation-empty-project").is_some());
+        assert!(rt.find("conversation-empty-title").is_some());
         for i in 0..3{assert!(rt.find(&format!("conversation-suggestion-{i}")).is_some());}
         assert!(rt.state.composer.outgoing.is_empty());
     }
@@ -161,7 +183,7 @@ pub fn view(s:&State,reduced:bool)->El{
     }
     #[test]fn narrow_layout_and_reduced_motion_keep_all_controls_in_bounds(){
         let rt=runtime(420.0,true);assert!(rt.find("conversation-empty-pause").is_none());
-        let rect=rt.presented("conversation-empty-copy").unwrap().0;assert!((rect[2]-273.0).abs()<1.0);
+        let rect=rt.presented("conversation-empty-copy").unwrap().0;assert!((rect[2]-320.0).abs()<1.0);
     }
     #[test]fn reduced_motion_and_pause_stop_the_loom_clock(){
         let mut rt=runtime(800.0,true);for _ in 0..60{rt.frame(0.016);}assert!(!rt.animating());

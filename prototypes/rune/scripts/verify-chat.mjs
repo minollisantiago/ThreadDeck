@@ -2874,7 +2874,8 @@ exit $p.ExitCode`
         var composer = `composer-project:${PROJECT}`
         var [nodes, _] = await capture('conversation-empty-dark', create, 3)
         for (var key of [
-          'conversation-empty-context',
+          'conversation-empty-project',
+          'conversation-empty-title',
           'conversation-empty-loom',
           'conversation-empty-pause',
           'conversation-suggestions',
@@ -2963,7 +2964,7 @@ exit $p.ExitCode`
             .filter((n) => v.get(n, 'key') === 'project-create-welcome' && v.contains(n, 'rect'))
             .map((n) => n.rect),
         )
-        v.check(Math.abs(copy[2] / outer[2] - 0.65) < 0.01, () => [copy, outer])
+        v.check(Math.abs(copy[2] - Math.min(outer[2], 320)) < 1, () => [copy, outer])
         v.check(!v.present(state.submits) && !v.present(state.uploads) && !v.present(v.get(state, 'histories')))
         console.log(
           'PASS: Electron-matched loom empty state in dark/light/narrow layouts; suggestions focus and durably save only an empty composer; draft hint, restart and pause preserve safety; no prompts, uploads or history mutations.',
