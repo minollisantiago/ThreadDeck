@@ -41,6 +41,7 @@ pub fn menu(s: &mut State, session: Session, anchor: String, tx: &mut Tx) {
     tx.popup_menu(menu, anchor, move |s: &mut State, picked, tx| {
         if let Some(action) = actions.iter().find(|a| a.enabled && Some(a.menu_id) == picked) {
             (action.run)(s, &session, tx);
+            if s.rename.open { s.rename.from_sidebar = true; }
         }
     });
 }

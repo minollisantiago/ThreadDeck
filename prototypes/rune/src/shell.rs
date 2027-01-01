@@ -275,7 +275,7 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
     if session.thread_id.as_ref().is_some_and(|id| crate::later::contains(s, id)) { flags = flags.child(status(s, "Later", "idle")); }
     if session.status != "idle" { flags = flags.child(status(s, label, &session.status)); }
     let body = row().key(format!("thread-{flat}")).role("button").label(format!("Open conversation {} · {label}{}", session.title, if is_unread { " · Unread response" } else { "" }))
-        .focusable(true).focus_ring(2.0, 3.0, t.ink).grow(1.0).min_w(0.0).h(HEIGHT).gap(10.0).center_y()
+        .focusable(true).no_focus_ring().grow(1.0).min_w(0.0).h(HEIGHT).gap(10.0).center_y()
         .child(col().grow(1.0).min_w(0.0)
             .child(text(session.title.clone()).key(format!("thread-title-{flat}")).font(TextStyle::new(14.0, if attention { 560.0 } else { 460.0 }).lh(22.0))
                 .color(if selected || attention { t.text } else { t.muted })
@@ -284,7 +284,8 @@ fn thread_row(s: &State, project: usize, index: usize, flat: usize, last: bool, 
         .on_secondary_press_local_handler(rune::PointerHandler::new(move |s: &mut State, _, tx| crate::thread_windows::menu(s, menu_session.clone(), menu_anchor.clone(), tx)))
         .on_press(move |s: &mut State, tx: &mut Tx| { open_thread(s, session.clone(), tx); s.project = project; });
     let branch = tree_branch(s, "thread", flat, HEIGHT, selected, last, continues);
-    let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(HEIGHT).gap(10.0).pl(8.0).center_y().radius(7.0);
+    let content = row().key(format!("thread-content-{flat}")).hover_group().grow(1.0).min_w(0.0).h(HEIGHT).gap(10.0).pl(8.0).center_y().radius(7.0)
+        .focus_visible_within_ring(1.0, -1.0, t.muted).focus_within_ring_except(format!("thread-pin-{flat}"));
     let content = match selection {
         Some(card) => content.fill(card.selection).border(1.0, card.neutral_edge),
         None => content.fill(if selected { t.row } else { t.surface }),
