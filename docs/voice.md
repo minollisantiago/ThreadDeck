@@ -23,4 +23,6 @@ Voice requires the project's OpenAI OAuth integration to resolve to the ChatGPT 
 
 ## Troubleshooting and rollback
 
+For failed handoffs, `voice-actions.json` in the ThreadDeck data directory records the last 100 routing events from the current backend runtime, with timestamps, operation names and outcomes only. It does not contain audio, transcripts, prompts, project names or thread titles. An uncertain submission blocks resending to that destination until reconciled, but a separate request can still reach another thread. Voice accepts the same 50,000-character prompt limit as chat.
+
 If setup fails, check desktop microphone permissions and device selection, then refresh the ChatGPT sign-in. For unavailable status, check ThreadDeck's connection and inventory freshness. For missing submissions verify the active bridge version and selected model. To roll back, disable Voice in Plugins, close the client and remove the optional `threaddeck-voice.exe` if desired. Keep the shared WebView2 loader, Calendar, recording helper and Kimaki installation. Voice requires no Discord voice participant; ordinary linked chat still uses the Discord bridge.
