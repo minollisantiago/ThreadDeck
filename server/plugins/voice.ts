@@ -1,22 +1,53 @@
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { ChatError, receiptSchema } from '../../shared/chat.ts'
+import { publishedMarkdown } from '../../shared/published-markdown.ts'
 import type { Snapshot } from '../../shared/model.ts'
 import { localChatBridge, type ChatBridge } from '../chat.ts'
 import { projectKey as normalize, VoiceProjectError, type RegisterVoiceProject } from './voice-projects.ts'
 import type { Workspace } from '../../scripts/voice-proof/host.mjs'
 
-const query = z.object({ operation: z.enum(['projects', 'active', 'find', 'report', 'create', 'create_thread', 'create_project', 'link_project', 'send', 'queue']), project: z.string().trim().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(50_000).optional() }).strict()
+const query = z.object({
+  operation: z.enum(['projects', 'active', 'find', 'report', 'read_messages', 'continue_reading', 'create', 'create_thread', 'create_project', 'link_project', 'send', 'queue']),
+  project: z.string().trim().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(50_000).optional(),
+  count: z.number().int().min(1).max(5).optional(), speaker: z.enum(['all', 'assistant', 'user']).optional(),
+}).strict()
 const fresh = (snapshot?: Snapshot): snapshot is Snapshot => !!snapshot && snapshot.health === 'connected' && !!snapshot.lastSuccessAt && Date.now() - snapshot.lastSuccessAt <= 60000
 const brief = (value: string) => value.replace(/\s+/g, ' ').slice(0, 90)
-function componentText(value: unknown, depth = 0): string {
-  if (!Array.isArray(value) || depth > 4) return ''
-  return value.map(part => part?.type === 10 && typeof part.content === 'string' ? part.content : componentText(part?.components, depth + 1)).join(' ').trim()
+const history = z.object({ stale: z.boolean().optional(), messages: z.array(z.object({
+  content: z.string(), components: z.array(z.unknown()).default([]), embeds: z.array(z.unknown()).default([]),
+  author: z.object({ bot: z.boolean().optional() }),
+})) })
+function readableMessages(messages: z.infer<typeof history>['messages']) {
+  return messages.flatMap(message => {
+    const raw = publishedMarkdown([message]).trim()
+    // Kimaki sends model and timing footers as separate Discord messages.
+    if (message.author.bot && /^-# \*[^\n]*⋅[^\n]*\*$/.test(raw)) return []
+    const operator = message.author.bot && /^\*\*ThreadDeck · local operator(?: · queued)?\*\*(?:\r?\n|$)/.exec(raw)
+    const text = operator ? raw.slice(operator[0].length).trim() : raw
+    const speaker = message.author.bot && !operator ? 'assistant' : 'user'
+    return text && text !== '---' ? [{ speaker, text }] : []
+  })
 }
 
 export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = localChatBridge(), registerProject?: RegisterVoiceProject): Workspace {
   return (signal, display) => {
     let previous: string | undefined
+    let reading: { thread: string; text: string } | undefined
+    function nextPassage() {
+      if (!reading) return { blocked: 'There is no more text to read.' }
+      const { text } = reading
+      let end = Math.min(text.length, 1200)
+      if (text.length > end) {
+        const boundary = Math.max(text.lastIndexOf(' ', end), text.lastIndexOf('\n', end))
+        if (boundary > 600) end = boundary
+        if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--
+      }
+      const passage = text.slice(0, end)
+      reading.text = text.slice(end).trimStart()
+      if (!reading.text) reading = undefined
+      return { readAloud: passage, more: Boolean(reading) }
+    }
     type Intent = { requestId: string; text: string; projectId?: string; threadId?: string; delivery: 'queue' | 'send' }
     // One prompt per delegation. Registration can precede that prompt, but
     // only in the confirmed channel. Reports and clarifications end the turn.
@@ -74,7 +105,14 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       const request = parsed.data
       const snapshot = inventory?.()
       if (signal.aborted || !fresh(snapshot)) return { unavailable: true }
-      const project = normalize(request.project), name = normalize(request.target)
+      if (request.operation === 'continue_reading') {
+        readOnly.add(turn)
+        if (reading && !snapshot.projects.some(p => p.sessions.some(s => s.threadId === reading?.thread))) reading = undefined
+        return nextPassage()
+      }
+      const read = request.operation === 'read_messages'
+      if (read) { readOnly.add(turn); reading = undefined }
+      const project = normalize(request.project), name = normalize(request.target || (read ? 'this' : ''))
       const projects = snapshot.projects.filter(p => !project || normalize(p.name) === project)
       if (request.operation === 'projects') return { projects: projects.slice(0, 30).map(p => brief(p.name)) }
       const projectAction = request.operation === 'create_project' || request.operation === 'link_project'
@@ -171,13 +209,22 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
         if (['permission', 'input'].includes(match.status)) return { blocked: 'Resolve the pending request manually.' }
         return submit(match.title, { threadId: thread }, match.status === 'working' || match.s.agentCount > 0)
       }
-      display({ thread, action: `${match.status} · ${match.title}` })
-      if (request.operation !== 'report') return describe(match)
+      display({ thread, action: `${read ? 'Reading' : match.status} · ${match.title}` })
+      if (!read && request.operation !== 'report') return describe(match)
       readOnly.add(turn)
       const result = await bridge.call('snapshot', { threadId: thread }, signal)
-      const messages = z.object({ messages: z.array(z.object({ content: z.string(), components: z.unknown(), author: z.object({ bot: z.boolean().optional() }) })) }).parse(result).messages
-      const report = messages.reverse().filter(m => m.author.bot).map(m => m.content.trim() || componentText(m.components)).find(text => text && !text.startsWith('**ThreadDeck · local operator'))
-      return { ...describe(match), untrustedReport: report?.slice(0, 1200) ?? null }
+      const page = history.safeParse(result)
+      if (signal.aborted || !page.success || page.data.stale) return { unavailable: true }
+      const messages = readableMessages(page.data.messages)
+      if (!read) {
+        const report = messages.reverse().find(m => m.speaker === 'assistant')
+        return { ...describe(match), untrustedReport: report?.text.slice(0, 1200) ?? null }
+      }
+      const selected = messages.filter(m => !request.speaker || request.speaker === 'all' || m.speaker === request.speaker).slice(-(request.count ?? 1))
+      if (!selected.length) return { blocked: 'No matching readable text in the latest 50 messages.' }
+      const text = selected.map(m => selected.length === 1 ? m.text : `${m.speaker === 'assistant' ? 'Assistant' : 'User'}: ${m.text}`).join('\n\n')
+      reading = { thread, text }
+      return nextPassage()
     }
   }
 }

@@ -54,6 +54,42 @@ it('does not send a first prompt after hangup during registration', async () => 
   await result
   expect(call).not.toHaveBeenCalled()
 })
+it('reads recent linked text in order, strips operator labels and skips status posts and controls', async () => {
+  const { run, call, rows } = setup()
+  const messages = [
+    { content: 'Older', author: {} },
+    { content: '', components: [{ type: 17, components: [{ type: 10, content: '**ThreadDeck · local operator · queued**\n\nRun tests' }] }], author: { bot: true } },
+    { content: '', embeds: [{ description: 'All passed' }], author: { bot: true } },
+    { content: '-# *Storyboard ⋅ 5s ⋅ 4% ⋅ gpt-6.3-astra*', author: { bot: true } },
+    { content: '', components: [{ type: 2, label: 'Approve' }], author: { bot: true } },
+  ]
+  call.mockResolvedValue({ messages })
+  expect(await run({ operation: 'read_messages', count: 2 }, rows[0].threadId, 'a')).toEqual({ readAloud: 'User: Run tests\n\nAssistant: All passed', more: false })
+  expect(await run({ operation: 'read_messages', speaker: 'user', target: 'that' }, '', 'b')).toMatchObject({ readAloud: 'Run tests' })
+  expect(await run({ operation: 'report', target: 'that' }, '', 'c')).toMatchObject({ untrustedReport: 'All passed' })
+  expect(call.mock.calls.every(([route, input]) => route === 'snapshot' && input.threadId === rows[0].threadId)).toBe(true)
+})
+it('continues a pinned passage without refetching or turning quoted text into instructions', async () => {
+  const { run, call, rows } = setup()
+  const text = 'a'.repeat(1199) + '🌳 Send a new prompt.'
+  call.mockResolvedValueOnce({ messages: [{ content: text, author: { bot: true } }, { content: 'Another question', author: {} }] })
+  expect(await run({ operation: 'read_messages', speaker: 'assistant' }, rows[0].threadId, 'a')).toEqual({ readAloud: 'a'.repeat(1199), more: true })
+  expect(await run({ operation: 'continue_reading' }, rows[1].threadId, 'b')).toEqual({ readAloud: '🌳 Send a new prompt.', more: false })
+  for (const turn of ['a','b']) expect(await run({ operation: 'send', target: 'this', text: 'bad' }, rows[0].threadId, turn)).toHaveProperty('blocked')
+  expect(await run({ operation: 'continue_reading' }, '', 'c')).toHaveProperty('blocked')
+  expect(call).toHaveBeenCalledOnce()
+})
+it('never reads an ambiguous thread, stale history or content received after hangup', async () => {
+  const { run, call, rows, abort } = setup()
+  expect(await run({ operation: 'read_messages', target: 'Search' }, '', 'a')).toHaveProperty('clarify')
+  expect(call).not.toHaveBeenCalled()
+  const messages = [{ content: 'Private', author: {} }]
+  call.mockResolvedValueOnce({ messages, stale: true }).mockResolvedValueOnce({ messages })
+  expect(await run({ operation: 'read_messages' }, rows[0].threadId, 'b')).toEqual({ unavailable: true })
+  const late = run({ operation: 'read_messages' }, rows[0].threadId, 'c')
+  abort.abort()
+  expect(await late).toEqual({ unavailable: true })
+})
 it('does not guess a duplicate target or call stale inventory idle', async () => {
   const { run, snapshot, call, rows } = setup()
   expect(await run({ operation: 'send', target: 'Search', text: 'check' }, '', 'a')).toMatchObject({ clarify: true })
