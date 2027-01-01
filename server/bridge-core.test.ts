@@ -5,6 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createClientBridge, type BridgeAdapter } from '../integrations/kimaki/bridge-core'
 import { historySchema } from '../shared/chat'
+import { voiceTools } from './plugins/voice.ts'
 
 const id = '100000000000000001', mid = '100000000000000002'
 const message = { id: mid, channel_id: id, content: 'Published Discord text', timestamp: '2026-10-24T00:00:00Z', author: { id: 'bot', username: 'Kimaki', bot: true }, components: [{ type: 17, components: [{ type: 10, content: 'A real callout' }] }] }
@@ -25,6 +26,31 @@ it('blocks unverifiable voice routes before publication and keeps manual chat us
   expect(await call('voice-submit', input)).toMatchObject({ data: { ok: false, error: { code: 'model_unavailable' } } })
   expect(adapter.publish).not.toHaveBeenCalled()
   expect(await call('submit', input)).toMatchObject({ data: { ok: true } })
+})
+it('dispatches a voice handoff to a new project then accepts a named follow-up through the real receipt queue', async () => {
+  const projectId = '100000000000000003'
+  const { call, adapter } = await setup({
+    subscription: async () => true,
+    initialModels: { list: async () => [{ providerID: 'openai', id: 'gpt-6.3-astra', name: 'Astra', variants: [] }], apply: async () => {} },
+  })
+  const controller = new AbortController()
+  const run = voiceTools(() => ({ health: 'connected', lastSuccessAt: Date.now(), checkedAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null,
+    projects: [{ name: 'Storyboard', id: projectId, directory: '/fixture', sessions: [
+      { id: 'ses_new', threadId: id, projectId, title: 'Voice assistant', updatedAt: 0, status: 'idle', agentCount: 0, guildId: null },
+    ] }],
+  }), { call: async (route, input) => {
+    const response = await call(route, input)
+    if (!response.data.ok) throw new Error('Bridge rejected request')
+    return response.data.value
+  } })(controller.signal, () => {})
+  try {
+    const text = 'Project requirements. '.repeat(260).trim()
+    expect(await run({ operation: 'create_thread', project: 'Storyboard', text }, '', 'new')).toMatchObject({ state: 'accepted' })
+    await vi.waitFor(() => expect(adapter.dispatch).toHaveBeenCalledWith(expect.objectContaining({ projectId, text }), id, mid))
+    expect(await run({ operation: 'send', target: 'Voice assistant', text: 'Check progress' }, '', 'follow')).toMatchObject({ state: 'accepted' })
+    await vi.waitFor(() => expect(adapter.dispatch).toHaveBeenCalledWith(expect.objectContaining({ threadId: id, text: 'Check progress' }), id, mid))
+    expect(adapter.publish).toHaveBeenCalledTimes(2)
+  } finally { controller.abort() }
 })
 it('returns the published payload including Components V2, never a harness transcript', async () => {
   const { call } = await setup()

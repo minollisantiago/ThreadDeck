@@ -1,6 +1,6 @@
 import { fork, execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -18,6 +18,16 @@ const files = new Map(await Promise.all(['index.html', 'client.js', 'audio.js'].
 ])))
 
 export async function startProof(desktop = false, workspace) {
+  // Keep only bounded, allowlisted routing facts. Never log arguments, titles,
+  // provider errors, transcripts, credentials, or message bodies.
+  const events = []
+  let saving = Promise.resolve()
+  function trace(operation, outcome) {
+    if (!desktop || !workspace) return
+    events.push({ at: new Date().toISOString(), operation, outcome })
+    if (events.length > 100) events.shift()
+    saving = saving.then(() => writeFile(path.join(data, 'voice-actions.json'), JSON.stringify(events), { mode: 0o600 })).catch(() => {})
+  }
   let capability = randomBytes(32).toString('hex')
   let origin, validUntil = 0, disposed = false
   if (desktop) {
@@ -89,9 +99,17 @@ export async function startProof(desktop = false, workspace) {
       })
       child.on('message', message => {
         if (stopped || ws.readyState !== ws.OPEN) return
-        if (message.capture) { selections.set(message.capture, selection); return }
+        if (message.capture) { selections.set(message.capture, selection); trace('delegation', selection ? 'selected' : 'no_selection'); return }
         if (message.rpc && tools) {
-          const reply = result => { if (!stopped && child.connected) child.send({ rpc: message.rpc, result }) }
+          const op = message.input?.operation
+          const operation = ['projects','active','find','report','create_project','link_project','create_thread','create','send','queue'].includes(op) ? op : 'invalid'
+          const reply = result => {
+            const status = result.thread && typeof result.thread === 'object' ? result.thread : result
+            const code = ['model_unavailable','invalid','unsupported','unlinked','busy','bridge_required','configuration'].includes(status.code) ? status.code : null
+            const outcome = ['created','linked','accepted','submitted','failed','unknown'].includes(status.state) ? status.state : null
+            trace(operation, code ?? outcome ?? (status.unknown ? 'uncertain' : status.unavailable ? 'unavailable' : status.blocked ? 'blocked' : status.clarify ? 'clarify' : 'ok'))
+            if (!stopped && child.connected) child.send({ rpc: message.rpc, result })
+          }
           void tools(message.input, selections.get(message.turnId) ?? '', message.turnId).then(reply, () => reply({ unavailable: true }))
           return
         }

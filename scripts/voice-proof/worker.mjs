@@ -17,11 +17,12 @@ function workspace(input, turnId) {
   return new Promise(resolve => {
     const rpc = ++sequence
     // Registration can include a 60s Kimaki add, inventory refresh and first prompt.
-    const registration = ['create_project', 'link_project'].includes(input.operation)
+    const registration = ['create_project', 'link_project'].includes(input?.operation)
+    const write = registration || ['create_thread', 'create', 'send', 'queue'].includes(input?.operation)
     const timer = setTimeout(() => {
       pending.delete(rpc)
-      resolve(registration ? { unknown: true, instruction: 'Check Discord manually. Never retry automatically.' } : { unavailable: true })
-    }, registration ? 150000 : 15000)
+      resolve(write ? { unknown: true, instruction: 'Check this destination manually. Never retry automatically. Other threads are available.' } : { unavailable: true })
+    }, registration ? 150000 : 35000) // The local bridge itself has a 30s timeout.
     pending.set(rpc, value => { clearTimeout(timer); resolve(value) })
     process.send({ rpc, input, turnId })
   })

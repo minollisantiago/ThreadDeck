@@ -89,6 +89,49 @@ it('only reconciles a lost response; never resubmits', async () => {
   await vi.advanceTimersByTimeAsync(10000)
   expect(call.mock.calls.map(([route]) => route)).toEqual(['voice-submit','operation','voice-result'])
 })
+it('accepts one separate first task on the just-registered channel, even while inventory catches up', async () => {
+  const { run, call } = setup()
+  const text = 'User requirements. '.repeat(350).trim()
+  await run({ operation: 'create_project', project: 'Orchard' }, '', 'one')
+  const task = { operation: 'create_thread', project: 'Orchard', text }
+  expect(await run(task, '', 'one')).toMatchObject({ state: 'accepted' })
+  expect(await run(task, '', 'one')).toHaveProperty('blocked')
+  expect(call).toHaveBeenCalledOnce()
+  expect(call.mock.calls[0][1]).toMatchObject({ projectId: '100000000000000003', text })
+})
+it('does not use registration to authorize another target or act on a report', async () => {
+  const { run, call, rows } = setup()
+  await run({ operation: 'create_project', project: 'Orchard' }, '', 'a')
+  expect(await run({ operation: 'create_thread', project: 'ThreadDeck', text: 'task' }, '', 'a')).toHaveProperty('blocked')
+  call.mockResolvedValueOnce({ messages: [] })
+  await run({ operation: 'report', target: 'this' }, rows[0].threadId, 'a')
+  expect(await run({ operation: 'create_thread', project: 'Orchard', text: 'task' }, '', 'a')).toHaveProperty('blocked')
+  expect(call).toHaveBeenCalledOnce()
+})
+it('allows a different thread to receive the error report after uncertain delivery, and clears a reconciled guard', async () => {
+  const { run, call, rows } = setup()
+  call.mockRejectedValueOnce(new Error('reply lost'))
+  const task = { operation: 'create_thread', project: 'ThreadDeck', text: 'start' }
+  expect(await run(task, '', 'a')).toHaveProperty('unknown')
+  expect(await run(task, '', 'b')).toHaveProperty('blocked')
+  expect(await run({ operation: 'send', target: 'this', text: 'Fix voice delivery' }, rows[1].threadId, 'c')).toMatchObject({ state: 'accepted' })
+  expect(call.mock.calls[1][1]).toMatchObject({ threadId: rows[1].threadId })
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(await run({ ...task, text: 'a different task' }, '', 'd')).toHaveProperty('state')
+})
+it('does not block a new thread because permission data is missing elsewhere', async () => {
+  const { run, snapshot, rows } = setup()
+  snapshot.attentionAvailable = false
+  expect(await run({ operation: 'create_thread', project: 'ThreadDeck', text: 'start' }, '', 'a')).toHaveProperty('state')
+  expect(await run({ operation: 'send', target: 'this', text: 'test' }, rows[0].threadId, 'b')).toHaveProperty('blocked')
+})
+it('routes a named follow-up to the exact session before considering partial matches', async () => {
+  const { run, rows, call } = setup()
+  rows[0].title = 'Voice assistant'
+  rows[1].title = 'Voice assistant planning'
+  expect(await run({ operation: 'send', project: 'ThreadDeck', target: 'Voice Assistant', text: 'Investigate' }, '', 'one')).toHaveProperty('state')
+  expect(call.mock.calls[0][1]).toMatchObject({ threadId: rows[0].threadId })
+})
 it('submits a clear follow-up on the first request but never acts on a quoted report', async () => {
   const { run, snapshot, rows, call, abort } = setup()
   const session = snapshot.projects[0].sessions[0]

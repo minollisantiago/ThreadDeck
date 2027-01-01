@@ -6,7 +6,7 @@ import { localChatBridge, type ChatBridge } from '../chat.ts'
 import { projectKey as normalize, VoiceProjectError, type RegisterVoiceProject } from './voice-projects.ts'
 import type { Workspace } from '../../scripts/voice-proof/host.mjs'
 
-const query = z.object({ operation: z.enum(['projects', 'active', 'find', 'report', 'create', 'create_thread', 'create_project', 'link_project', 'send', 'queue']), project: z.string().trim().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(4000).optional() }).strict()
+const query = z.object({ operation: z.enum(['projects', 'active', 'find', 'report', 'create', 'create_thread', 'create_project', 'link_project', 'send', 'queue']), project: z.string().trim().max(150).optional(), target: z.string().max(200).optional(), text: z.string().trim().max(50_000).optional() }).strict()
 const fresh = (snapshot?: Snapshot): snapshot is Snapshot => !!snapshot && snapshot.health === 'connected' && !!snapshot.lastSuccessAt && Date.now() - snapshot.lastSuccessAt <= 60000
 const brief = (value: string) => value.replace(/\s+/g, ' ').slice(0, 90)
 function componentText(value: unknown, depth = 0): string {
@@ -18,13 +18,16 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
   return (signal, display) => {
     let previous: string | undefined
     type Intent = { requestId: string; text: string; projectId?: string; threadId?: string; delivery: 'queue' | 'send' }
-    // One submission per delegation. A clarification or report needs a fresh
-    // user request before it can lead to work, never a guess by the tool loop.
+    // One prompt per delegation. Registration can precede that prompt, but
+    // only in the confirmed channel. Reports and clarifications end the turn.
     const readOnly = new Set<string>()
-    let unknown = false
+    let firstTask: { turn: string; id: string; name: string } | undefined
+    const uncertain = new Map<string, string>()
+    const uncertainRegistrations = new Set<string>()
     let latest: string | undefined
     function watch(intent: Intent, label: string) {
       const id = intent.requestId
+      const destination = intent.threadId ?? intent.projectId!
       let last = '', thread = intent.threadId, timer: NodeJS.Timeout
       const cancel = () => clearTimeout(timer)
       signal.addEventListener('abort', cancel, { once: true })
@@ -49,7 +52,8 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
             if (state === 'running' && session && snapshot?.health === 'connected' && ['input', 'permission'].includes(session.status)) state = 'waiting'
           }
           const final = ['failed','completed','unknown'].includes(state)
-          if (state === 'unknown') unknown = true
+          if (state === 'unknown') uncertain.set(destination, id)
+          else if ((final || receipt.state === 'submitted') && uncertain.get(destination) === id) uncertain.delete(destination)
           const action = `${state} · ${label}`
           if (last !== action || final) display({ action, thread, ...(final && { announce: `${action}. ${state === 'unknown' ? 'Inspect delivery manually.' : summary}` }) })
           last = action
@@ -63,22 +67,28 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       timer = setTimeout(check, 500)
     }
     return async (input, selection, turn) => {
-      const request = query.parse(input)
+      const parsed = query.safeParse(input)
+      if (!parsed.success) return { blocked: parsed.error.issues.some(i => i.path[0] === 'text' && i.code === 'too_big')
+        ? 'The prompt exceeds 50,000 characters. Ask how to shorten it. Nothing was sent.'
+        : 'Invalid workspace arguments. Use a project name, thread target and plain text as appropriate.' }
+      const request = parsed.data
       const snapshot = inventory?.()
       if (signal.aborted || !fresh(snapshot)) return { unavailable: true }
       const project = normalize(request.project), name = normalize(request.target)
       const projects = snapshot.projects.filter(p => !project || normalize(p.name) === project)
       if (request.operation === 'projects') return { projects: projects.slice(0, 30).map(p => brief(p.name)) }
       const projectAction = request.operation === 'create_project' || request.operation === 'link_project'
-      if (projectAction || ['create', 'create_thread', 'send', 'queue'].includes(request.operation)) {
-        if (!turn || readOnly.has(turn)) return { blocked: 'Wait for a new user request. Do not retry.' }
-        if (unknown) return { blocked: 'Check delivery manually first.' }
+      const start = request.operation === 'create' || request.operation === 'create_thread'
+      const registeredHere = firstTask?.turn === turn ? firstTask : undefined
+      if (projectAction || start || request.operation === 'send' || request.operation === 'queue') {
+        if (!turn || readOnly.has(turn) || (registeredHere && !(start && normalize(registeredHere.name) === project))) return { blocked: 'Wait for a new user request. Do not retry.' }
         readOnly.add(turn)
-        if (!snapshot.attentionAvailable) return { blocked: 'Cannot verify pending session permissions.' }
         if (request.text?.startsWith('/')) return { blocked: 'Plain coding prompts only.' }
       }
       const submit = async (label: string, target: { threadId?: string; projectId?: string }, busy = false) => {
         if (!request.text) return { blocked: 'Specify a coding task.' }
+        const destination = target.threadId ?? target.projectId!
+        if (uncertain.has(destination)) return { blocked: 'Check the previous delivery to this destination before resending. Other destinations are available.' }
         const delivery = busy || request.operation === 'queue' ? 'queue' : 'send'
         const intent: Intent = { ...target, requestId: randomUUID(), text: request.text, delivery }
         latest = intent.requestId
@@ -91,15 +101,19 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
           watch(intent, label)
           return { state: receipt.state, label, delivery: intent.delivery }
         } catch (error) {
-          if (error instanceof ChatError && ['unsupported', 'model_unavailable', 'invalid', 'unlinked'].includes(error.code)) return { blocked: 'Cannot verify a supported ChatGPT subscription route and linked target. Check the prepared fork and model in manual chat.' }
-          unknown = true
+          if (error instanceof ChatError && ['unsupported', 'model_unavailable', 'invalid', 'unlinked', 'bridge_required', 'busy', 'configuration'].includes(error.code)) {
+            display({ action: `Blocked · ${error.code}` })
+            return { blocked: error.message, code: error.code }
+          }
+          uncertain.set(destination, intent.requestId)
           if (!signal.aborted) watch(intent, label)
-          return { unknown: true, instruction: 'Inspect manual chat before resending. Never retry automatically.' }
+          return { unknown: true, instruction: 'Inspect this destination before resending. Do not retry automatically. Other threads are still available.' }
         }
       }
       if (projectAction) {
         if (!registerProject) return { blocked: 'Project registration is unavailable.' }
         if (!project || !request.project || request.target) return { clarify: true, reason: 'Specify one project folder name.' }
+        if (uncertainRegistrations.has(project)) return { blocked: 'Check the previous registration of this project in Discord.' }
         if (projects.length) return { clarify: true, reason: 'That project already exists. Ask whether to start a thread there.' }
         const create = request.operation === 'create_project'
         display({ action: `${create ? 'Creating' : 'Linking'} · ${brief(request.project)}` })
@@ -110,20 +124,25 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
           if (signal.aborted) return { ended: true }
           display({ action: `Check project · ${brief(request.project)}` })
           if (error instanceof VoiceProjectError) return { blocked: error.message }
-          unknown = true
+          uncertainRegistrations.add(project)
           return { unknown: true, instruction: 'Check the folder and Discord channel manually. No thread was started. Never retry automatically.' }
         }
         if (signal.aborted) return { ended: true }
         const result = { project: brief(registered.name), state: create ? 'created' : 'linked' }
         display({ action: `${result.state} · ${result.project}` })
-        if (!request.text) return result
+        if (!request.text) {
+          firstTask = { turn, id: registered.id, name: registered.name }
+          readOnly.delete(turn)
+          return result
+        }
         const current = inventory?.()
-        const thread = fresh(current) && current.attentionAvailable && !unknown
+        const thread = fresh(current)
           ? await submit(result.project, { projectId: registered.id })
           : { blocked: 'Cannot verify workspace status. No thread started.' }
         return { ...result, thread }
       }
-      if (request.operation === 'create' || request.operation === 'create_thread') {
+      if (start) {
+        if (registeredHere) return submit(brief(registeredHere.name), { projectId: registeredHere.id })
         if (!project || projects.length !== 1) {
           return { clarify: true, projects: projects.slice(0, 10).map(p => brief(p.name)) }
         }
@@ -137,7 +156,8 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
         if (first) display({ thread: first.s.threadId, action: `${first.status} · ${first.title}` })
         return { count: active.length, limited: snapshot.inventoryLimited, attentionAvailable: snapshot.attentionAvailable, sessions: active.slice(0, 10).map(describe) }
       }
-      const matches = rows.filter(({ s }) => name === 'this' ? selection === s.threadId : name === 'that' ? previous === s.threadId : !!name && normalize(s.title).includes(name))
+      const exact = name && name !== 'this' && name !== 'that' ? rows.filter(({ s }) => normalize(s.title) === name) : []
+      const matches = exact.length ? exact : rows.filter(({ s }) => name === 'this' ? selection === s.threadId : name === 'that' ? previous === s.threadId : !!name && normalize(s.title).includes(name))
       if (matches.length !== 1) {
         readOnly.add(turn)
         previous = undefined
@@ -147,6 +167,7 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       latest = undefined
       previous = thread
       if (request.operation === 'send' || request.operation === 'queue') {
+        if (!snapshot.attentionAvailable) return { blocked: 'Cannot verify pending session permissions.' }
         if (['permission', 'input'].includes(match.status)) return { blocked: 'Resolve the pending request manually.' }
         return submit(match.title, { threadId: thread }, match.status === 'working' || match.s.agentCount > 0)
       }
