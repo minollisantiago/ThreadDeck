@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, mkdir, writeFile, symlink, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, symlink, rm, readdir } from 'node:fs/promises'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -29,6 +29,31 @@ it('discovers immediate folders, prioritizes git repositories, and excludes depe
   expect(result.entries.map(entry => [entry.name, entry.repository])).toEqual([['repo with spaces', true], ['plain', false]])
   expect((await service.browse(repo)).entries).toEqual([])
   expect(result.locations).toContain(directory)
+})
+it('creates an empty project under the selected folder and registers only that child', async () => {
+  const { service, directory, add } = await fixture()
+  const created = await service.register({ directory, newFolder: ' Story board ' })
+  expect(created.directory).toBe(path.join(directory, 'Story board'))
+  expect(await readdir(created.directory)).toEqual([])
+  expect(add).toHaveBeenCalledExactlyOnceWith(created.directory, undefined)
+})
+it('rejects unsafe names, existing paths and invalid guilds without creating or registering anything', async () => {
+  const { service, directory, repo, add } = await fixture()
+  await symlink(repo, path.join(directory, 'alias'))
+  const before = await readdir(directory)
+  for (const newFolder of [' ', '.', '..', '../out', 'a/b', 'a\\b', '/tmp', 'plain', 'alias', 'a\0b']) {
+    await expect(service.register({ directory, newFolder })).rejects.toThrow()
+  }
+  await expect(service.register({ directory, newFolder: 'example', guild: '45678901234567890' })).rejects.toThrow('already used')
+  expect(await readdir(directory)).toEqual(before)
+  expect(add).not.toHaveBeenCalled()
+})
+it('allows recovery through existing folder after a channel failure', async () => {
+  const { service, directory, add } = await fixture()
+  add.mockRejectedValueOnce(new Error('offline'))
+  await expect(service.register({ directory, newFolder: 'example' })).rejects.toThrow('Folder created')
+  const child = path.join(directory, 'example')
+  expect((await service.register({ directory: child })).directory).toBe(child)
 })
 it('registers canonical paths once and reuses existing registrations through symlinks', async () => {
   const { service, repo, directory, add } = await fixture()
@@ -66,6 +91,8 @@ it('protects discovery and registration from cross-origin access and validates m
   expect((await fetch(`${base}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: 'x'.repeat(9000) })).status).toBe(413)
   expect(add).not.toHaveBeenCalled()
   const browse = await fetch(`${base}/browse`); expect(browse.status).toBe(200); expect(browse.headers.get('cache-control')).toBe('no-store')
+  const missing = await fetch(`${base}/browse?directory=${encodeURIComponent(path.join(repo, 'Storyboard'))}`)
+  expect(missing.status).toBe(404); expect((await missing.json()).missing).toEqual({ directory: repo, name: 'Storyboard' })
   const response = await fetch(`${base}/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ directory: repo }) })
   expect(response.status).toBe(200); expect((await response.json()).directory).toBe(repo)
 })

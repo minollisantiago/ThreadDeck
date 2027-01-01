@@ -69,11 +69,6 @@ export function SessionFinder({ sessions, projects, select, create, close, histo
     <footer className="chat-finder-keybindings"><span><Kbd>↑ ↓</Kbd> navigate</span><span><Kbd>Enter</Kbd> {newThread ? 'create' : 'open'}</span><span><Kbd>Esc</Kbd> exit</span></footer>
   </dialog>
 }
-function ProjectDiscovery({ close, create }: { close: () => void; create: (project: Project) => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => { const previous = document.activeElement, panel = dialog.current; panel?.showModal(); return () => { panel?.close(); if (previous instanceof HTMLElement && previous.isConnected) previous.focus() } }, [])
-  return <dialog ref={dialog} className="chat-session-finder conversation-finder-frame" aria-label="Discover / add project" onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === dialog.current) close() }}><ProjectBrowser close={close} create={create} /></dialog>
-}
 export function ChatWorkspace({ snapshot, children, detachedSession, transportError = false }: { snapshot: Snapshot | null; children?: ReactNode; detachedSession?: string; transportError?: boolean }) {
   const pins = usePinned(snapshot?.projects || [])
   const later = useLater(snapshot?.projects || [])
@@ -115,7 +110,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const cancelSummaryPreparation = useCallback(() => { navigationVersion.current++; setSummaryPreparing(false) }, [])
   const summaryVisible = catchUp.visible && section === 'threads'
-  const documentSection = section !== 'threads' || summaryVisible
+  const documentSection = section !== 'threads' || summaryVisible || discovering
   const leaveCatchUp = useRef(catchUp.leave); leaveCatchUp.current = catchUp.leave
   const showCatchUp = () => { cancelSummaryPreparation(); restored.current = true; setSection('threads'); catchUp.open(); setFinder(false); setNewThread(false); setHistoryOpen(false); setDiscovering(false); setDrawer(false) }
   const current = useRef({ target, sessions, projects, documentSection }); current.current = { target, sessions, projects, documentSection }
@@ -127,7 +122,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   }, [cancelSummaryPreparation, detached])
   const find = useCallback(() => { cancelSummaryPreparation(); setNewThread(false); setDiscovering(false); setHistoryOpen(false); setFinder(true) }, [cancelSummaryPreparation])
   const newSession = useCallback(() => { cancelSummaryPreparation(); setFinder(false); setHistoryOpen(false); setDiscovering(false); setNewThread(true) }, [cancelSummaryPreparation])
-  const discover = useCallback(() => { cancelSummaryPreparation(); setFinder(false); setNewThread(false); setHistoryOpen(false); setDiscovering(true) }, [cancelSummaryPreparation])
+  const discover = useCallback(() => { cancelSummaryPreparation(); setDrawer(false); setSection('threads'); setFinder(false); setNewThread(false); setHistoryOpen(false); setDiscovering(true) }, [cancelSummaryPreparation])
   useEffect(() => window.threaddeckDesktop?.onOpenSession?.(setDesktopSession), [])
   useEffect(() => {
     if (!desktopSession) return
@@ -281,6 +276,7 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
   const selectProposal = useCallback((id: string) => { proposals.select(id); setDrawer(false) }, [proposals.select])
   const sessionStatusVerified = useSnapshotVerified(snapshot, transportError)
   const navigateSection = (value: WorkspaceSection) => {
+    setDiscovering(false)
     setSection(value)
     if (value === 'management' || section === 'management' && value === 'threads') { setDrawer(false); return }
     // Settings must be reachable behind the narrow drawer. Never persist a
@@ -330,7 +326,8 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     {section === 'proposals' && <ProposalPane projects={projects} open={open} sidebar={toggleSidebar} sidebarOpen={sidebarOpen} narrow={narrow} />}
     {section === 'plugins' && <Suspense fallback={<main className="chat-pane"><p role="status">Loading Plugins…</p></main>}><PluginManager /></Suspense>}
     {section.startsWith('plugin:') && <PluginWorkspace section={section} projects={projects} open={open} sidebarHost={pluginSidebarHost} />}
-    {section === 'threads' && hasPane && <div className="catch-up-workspace">
+    {discovering && <ProjectBrowser toggle={toggleSidebar} sidebarOpen={sidebarOpen} close={() => { setDiscovering(false); setFocusRequest(value => value + 1) }} create={start} />}
+    {!discovering && section === 'threads' && hasPane && <div className="catch-up-workspace">
     {summaryVisible && <header className="chat-pane-header">
       {selected && <div><span className="chat-channel-name" title={selected.project.name}><span className="channel-hash" aria-hidden="true">#</span> {selected.project.name}</span></div>}
       {titleTabs}
@@ -347,7 +344,6 @@ function Workspace({ snapshot, children, detachedSession, transportError }: { sn
     <ScheduleDialogs projects={projects} />
     {finder && <SessionFinder currentProject={target?.project} sessions={sessions} projects={projects} select={open} create={start} close={() => setFinder(false)} newSession={newSession} history={() => { setFinder(false); setHistoryOpen(true) }} />}
     {newThread && <SessionFinder initialNewThread currentProject={target?.project} sessions={sessions} projects={projects} select={open} create={start} close={() => setNewThread(false)} history={() => {}} />}
-    {discovering && <ProjectDiscovery close={() => setDiscovering(false)} create={start} />}
     {historyOpen && <ConversationSearch close={() => setHistoryOpen(false)} titleSearch={find} onSelect={hit => {
       const known = sessions.find(session => session.id === hit.id || session.threadId === hit.threadId)
       if (known) { open(known); return true }

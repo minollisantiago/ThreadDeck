@@ -2,48 +2,48 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ProjectBrowser } from './project-browser'
-import type { ProjectBrowse } from '../../shared/projects'
+import { TooltipProvider } from '../components/ui/tooltip'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
-const listing: ProjectBrowse = { directory: '/home/me/projects', parent: '/home/me', registered: null, locations: ['/home/me/projects'], guilds: [], entries: [{ name: 'new-repo', directory: '/home/me/projects/new-repo', repository: true, registered: null }] }
-const project = { id: 'channel', name: 'new-repo', directory: listing.entries[0].directory, sessions: [] }
-it('browses an unregistered repository, registers it explicitly, then opens its session draft', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(listing)).mockResolvedValueOnce(Response.json({ ...listing, directory: project.directory, entries: [] })).mockResolvedValueOnce(Response.json(project))
+const project = { id: 'channel', name: 'repo', directory: '/home/me/projects/repo', sessions: [] }
+const listing = { directory: '/home/me/projects', parent: '/home/me', registered: null, locations: ['/home/me/projects'], guilds: [], entries: [{ ...project, repository: true, registered: null }] }
+function setup(...responses: Response[]) {
+  const fetcher = vi.fn(), create = vi.fn()
+  for (const response of responses) fetcher.mockResolvedValueOnce(response)
   vi.stubGlobal('fetch', fetcher)
-  const create = vi.fn(); render(<ProjectBrowser back={vi.fn()} close={vi.fn()} create={create} />)
-  fireEvent.click(await screen.findByRole('button', { name: /new-repo.*Git repository/ }))
-  await waitFor(() => expect((screen.getByRole('textbox', { name: 'Folder path' }) as HTMLInputElement).value).toBe(project.directory))
-  fireEvent.click(screen.getByRole('button', { name: 'Add project & start session' }))
+  render(<TooltipProvider><ProjectBrowser toggle={vi.fn()} sidebarOpen close={vi.fn()} create={create} /></TooltipProvider>)
+  return { fetcher, create }
+}
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+it('rejects duplicate or unsafe names, then registers only the new child', async () => {
+  const { create, fetcher } = setup(Response.json(listing), Response.json(project))
+  await screen.findByText(listing.directory)
+  for (const value of ['repo', '../out', '  ']) {
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value } })
+    expect(screen.getByRole('button', { name: 'Create project' })).toHaveProperty('disabled', true)
+  }
+  fireEvent.change(screen.getByLabelText('Project name'), { target: { value: ' Storyboard ' } })
+  click('Create project')
   await waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith(project))
-  expect(fetcher.mock.calls[2]).toEqual(['/api/projects/register', expect.objectContaining({ method: 'POST', body: JSON.stringify({ directory: project.directory }) })])
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ directory: listing.directory, newFolder: 'Storyboard' })
 })
-it('starts in a registered folder without a mutation', async () => {
-  const fetcher = vi.fn().mockResolvedValue(Response.json({ ...listing, registered: project })); vi.stubGlobal('fetch', fetcher)
-  const create = vi.fn(); render(<ProjectBrowser back={vi.fn()} close={vi.fn()} create={create} />)
-  const button = await screen.findByRole('button', { name: 'Start session here' })
-  fireEvent.click(button); expect(create).toHaveBeenCalledWith(project); expect(fetcher).toHaveBeenCalledOnce()
+it('opens an already connected child without registering again', async () => {
+  const { fetcher, create } = setup(Response.json({ ...listing, entries: [{ ...listing.entries[0], registered: project }] }))
+  click('Existing folder'); fireEvent.click(await screen.findByRole('button', { name: 'Open repo' }))
+  expect(create).toHaveBeenCalledWith(project); expect(fetcher).toHaveBeenCalledOnce()
 })
-it('shows registration failure without automatically retrying and refreshes to recover', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(listing)).mockResolvedValueOnce(Response.json({ error: 'Kimaki unavailable' }, { status: 503 })).mockResolvedValueOnce(Response.json({ ...listing, registered: project }))
-  vi.stubGlobal('fetch', fetcher)
-  const create = vi.fn(); render(<ProjectBrowser back={vi.fn()} close={vi.fn()} create={create} />)
-  await waitFor(() => expect((screen.getByRole('button', { name: 'Add project & start session' }) as HTMLButtonElement).disabled).toBe(false))
-  fireEvent.click(screen.getByRole('button', { name: 'Add project & start session' }))
-  expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'Kimaki unavailable')
+it('requires a server for new projects when multiple guilds exist', async () => {
+  setup(Response.json({ ...listing, guilds: ['12345678901234567', '23456789012345678'] }))
+  await screen.findByRole('button', { name: 'Discord server' })
+  fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Storyboard' } })
+  expect(screen.getByRole('button', { name: 'Create project' })).toHaveProperty('disabled', true)
+})
+it('refreshes after a registration failure without automatically repeating a mutation', async () => {
+  const { fetcher, create } = setup(Response.json(listing), Response.json({ error: 'Kimaki unavailable' }, { status: 503 }), Response.json({ ...listing, registered: project }))
+  click('Existing folder'); fireEvent.click(await screen.findByRole('button', { name: 'Connect repo' }))
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('Kimaki unavailable'))
+  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ directory: project.directory })
   expect(create).not.toHaveBeenCalled(); expect(fetcher).toHaveBeenCalledTimes(2)
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh folders' }))
-  expect(await screen.findByRole('button', { name: 'Start session here' })).toBeTruthy()
-})
-it('requires an explicit server selection when registered projects span multiple guilds', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ ...listing, guilds: ['12345678901234567', '23456789012345678'] })).mockResolvedValueOnce(Response.json(project))
-  vi.stubGlobal('fetch', fetcher)
-  render(<ProjectBrowser back={vi.fn()} close={vi.fn()} create={vi.fn()} />)
-  const servers = await screen.findByRole('combobox', { name: 'Discord server' })
-  const start = screen.getByRole('button', { name: 'Add project & start session' }) as HTMLButtonElement
-  expect(start.disabled).toBe(true)
-  fireEvent.change(servers, { target: { value: '23456789012345678' } })
-  expect(start.disabled).toBe(false)
-  fireEvent.click(start)
-  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
-  expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual({ directory: listing.directory, guild: '23456789012345678' })
+  click('Refresh folders'); await screen.findByRole('button', { name: 'Open this project' })
+  expect(fetcher).toHaveBeenCalledTimes(3)
 })
