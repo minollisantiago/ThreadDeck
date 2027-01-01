@@ -32,6 +32,7 @@
 }
 @keyframes chat-audio-sending { to { transform: rotate(360deg) } }
 .chat-capture { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px; border: 0; border-radius: 24px; background: var(--row); }
+:root[data-appearance=light] .chat-capture { background: color-mix(in srgb, var(--text) 4%, var(--row)); }
 .chat-capture > button { display: grid; place-items: center; flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: 0; background: transparent; color: var(--muted); }
 .chat-capture > button:hover:not(:disabled) { color: var(--text); background: var(--hover); }
 .chat-capture .chat-capture-submit { background: var(--accent); color: var(--ground); border-radius: 50%; }
