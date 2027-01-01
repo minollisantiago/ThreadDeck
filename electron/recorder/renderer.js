@@ -181,7 +181,8 @@ async function playback(ms, row, play) {
     $('#notice').textContent = 'Could not play recording.'
   }
 }
-function progress(text) {
+function progress(text, { captionDesk = false } = {}) {
+  $('#caption-desk').hidden = !captionDesk
   show('wait')
   $('#progress').textContent = text
 }
@@ -365,7 +366,7 @@ function screenshot() {
 async function processClip(c) {
   release()
   await api.restore(true)
-  progress('Transcribing locally…')
+  progress('Transcribing locally…', { captionDesk: true })
   const blob = new Blob(c.parts, { type: 'video/webm' })
   c.parts = []
   let phrases = []
@@ -375,7 +376,7 @@ async function processClip(c) {
   } catch {
     $('#notice').textContent = 'Transcription unavailable. Add context below.'
   }
-  progress('Choosing screenshots…')
+  progress('Choosing screenshots…', { captionDesk: true })
   const frames = select(c.samples, options.slots, phrases)
   c.samples = []
   const loaded = waitVideo('loadeddata')

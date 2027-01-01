@@ -31,7 +31,7 @@ export async function windowsRuntime() {
   await copyFile(path.join(root, 'electron/startup-loom.js'), path.join(directory, 'startup-loom.js'))
   await copyFile(path.join(root, 'electron/screen-prompt.cjs'), path.join(directory, 'screen-prompt.cjs'))
   await cp(path.join(root, 'electron/recorder'), path.join(directory, 'recorder'), { recursive: true })
-  await copyFile(path.join(root, 'public/fonts/JetBrainsMono-Regular.woff2'), path.join(directory, 'recorder/font.woff2'))
+  for (const file of ['Inter-Variable.woff2', 'Inter-OFL.txt']) await copyFile(path.join(root, 'public/fonts', file), path.join(directory, file))
   await writeFile(path.join(directory, '../recorder-runtime.txt'), path.basename(directory))
   for (const file of ['app-chrome.css', 'app-preview.cjs', 'preview-history.cjs', 'app-preview-preload.cjs', 'app-preview.html', 'app-preview.css', 'app-preview-ui.js']) await copyFile(path.join(root, 'electron', file), path.join(directory, file))
   await copyFile(path.join(root, 'electron/review-summary.cjs'), path.join(directory, 'review-summary.cjs'))

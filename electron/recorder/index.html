@@ -3,7 +3,7 @@
   <meta charset="utf-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; media-src blob:; font-src 'self'; base-uri 'none'; form-action 'none'"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src blob:; font-src 'self'; base-uri 'none'; form-action 'none'"
   />
   <title>Record screen · ThreadDeck</title>
   <link rel="stylesheet" href="recorder.css" />
@@ -25,6 +25,9 @@
       </footer>
     </section>
     <section id="wait" hidden>
+      <div id="caption-desk" hidden aria-hidden="true">
+        <img src="hush-caption-desk.png" alt="" draggable="false" />
+      </div>
       <h1 role="status" id="progress"></h1>
       <button id="abort">Cancel</button>
     </section>
