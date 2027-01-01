@@ -16,7 +16,12 @@ let sequence = 0
 function workspace(input, turnId) {
   return new Promise(resolve => {
     const rpc = ++sequence
-    const timer = setTimeout(() => { pending.delete(rpc); resolve({ unavailable: true }) }, 15000)
+    // Registration can include a 60s Kimaki add, inventory refresh and first prompt.
+    const registration = ['create_project', 'link_project'].includes(input.operation)
+    const timer = setTimeout(() => {
+      pending.delete(rpc)
+      resolve(registration ? { unknown: true, instruction: 'Check Discord manually. Never retry automatically.' } : { unavailable: true })
+    }, registration ? 150000 : 15000)
     pending.set(rpc, value => { clearTimeout(timer); resolve(value) })
     process.send({ rpc, input, turnId })
   })

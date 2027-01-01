@@ -63,6 +63,14 @@ function fixture() {
 }
 
 describe('monitor refresh', () => {
+  it('publishes new channels immediately even when a refresh was already in flight', async () => {
+    const { monitor, source } = fixture()
+    const first = monitor.refresh()
+    vi.mocked(source.projects).mockResolvedValue([project, { ...project, channelId: 'new', directory: '/projects/Orchard' }])
+    await monitor.refreshProjects()
+    await first
+    expect(monitor.read().projects.some(p => p.name === 'Orchard')).toBe(true)
+  })
   it('uses authoritative Kimaki links for legacy sessions without OpenCode metadata, including after hydration', async () => {
     const { monitor, source, connection, advance } = fixture()
     const legacy = raw({ metadata: undefined })

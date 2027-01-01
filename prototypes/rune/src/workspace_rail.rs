@@ -112,7 +112,7 @@ pub fn view(s: &State, viewport: (f32, f32)) -> El {
     }
     if voice {
         let active = s.voice_call.active();
-        let label = if active { "End voice call · Ctrl+Shift+Space" } else { "Voice Hub · Ctrl+Shift+Space" };
+        let label = if active { "End voice call · Ctrl+Shift+Space" } else { "Voice Assistant · Ctrl+Shift+Space" };
         sections = sections.child(button(s, "rail-voice", "AudioLines", label, active, false, crate::voice_call::toggle));
     }
     sections = sections.child(button(s, "rail-moonlight", "Hush", "Scenes", s.moonlight.is_some(), false, crate::moonlight::toggle)

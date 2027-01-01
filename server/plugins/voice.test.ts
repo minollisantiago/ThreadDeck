@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { Snapshot } from '../../shared/model.ts'
 import { voiceTools } from './voice.ts'
+import { ChatError } from '../../shared/chat.ts'
 
 afterEach(() => { vi.useRealTimers() })
 function setup() {
@@ -9,9 +10,50 @@ function setup() {
   const snapshot: Snapshot = { projects: [{ id: rows[0].projectId, name: 'ThreadDeck', directory: '/', sessions: rows }], health: 'connected', lastSuccessAt: Date.now(), checkedAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null }
   const abort = new AbortController(), display = vi.fn()
   const call = vi.fn(async (route: string, input: Record<string, unknown>): Promise<unknown> => route === 'voice-result' ? { state: 'completed', summary: 'Tests passed' } : { id: input.requestId ?? input.id, state: route === 'operation' ? 'submitted' : 'accepted', threadId: rows[0].threadId, updatedAt: Date.now(), messageIds: [] })
-  const run = voiceTools(() => snapshot, { call })(abort.signal, display)
-  return { rows, snapshot, display, call, run, abort }
+  const register = vi.fn(async () => ({ id: '100000000000000003', name: 'Orchard' }))
+  const run = voiceTools(() => snapshot, { call }, register)(abort.signal, display)
+  return { rows, snapshot, display, call, run, abort, register }
 }
+it('registers a project and starts its first thread once, even before inventory catches up', async () => {
+  const { run, register, call, abort } = setup()
+  const request = { operation: 'create_project', project: 'Orchard', text: 'Build a landing page' }
+  const first = run(request, '', 'a')
+  expect(await run(request, '', 'a')).toHaveProperty('blocked')
+  expect(await first).toMatchObject({ project: 'Orchard', state: 'created', thread: { state: 'accepted' } })
+  expect(register).toHaveBeenCalledExactlyOnceWith('create_project', 'Orchard', abort.signal)
+  expect(call).toHaveBeenCalledExactlyOnceWith('voice-submit', expect.objectContaining({ projectId: '100000000000000003', text: request.text }), abort.signal)
+})
+it('supports linking without a prompt and distinguishes a registered channel from a rejected thread', async () => {
+  const { run, call } = setup()
+  expect(await run({ operation: 'link_project', project: 'Orchard' }, '', 'a')).toEqual({ project: 'Orchard', state: 'linked' })
+  expect(call).not.toHaveBeenCalled()
+  call.mockRejectedValueOnce(new ChatError('model_unavailable', 'no model'))
+  expect(await run({ operation: 'create_project', project: 'Orchard', text: 'Start' }, '', 'b')).toMatchObject({ state: 'created', thread: { blocked: expect.any(String) } })
+})
+it('does not register projects by guessing, acting on reports, or retrying uncertain delivery', async () => {
+  const { run, register, call, rows } = setup()
+  const request = { operation: 'create_project', project: 'Orchard' }
+  expect(await run({ ...request, operation: 'create_thread', text: 'build' }, '', 'a')).toHaveProperty('clarify')
+  expect(await run(request, '', 'a')).toHaveProperty('blocked')
+  expect(await run({ ...request, text: '/deploy' }, '', 'b')).toHaveProperty('blocked')
+  expect(await run({ ...request, project: 'thread deck' }, '', 'c')).toHaveProperty('clarify')
+  call.mockResolvedValueOnce({ messages: [] })
+  await run({ operation: 'report', target: 'this' }, rows[0].threadId, 'd')
+  expect(await run(request, '', 'd')).toHaveProperty('blocked')
+  expect(register).not.toHaveBeenCalled()
+  register.mockRejectedValueOnce(new Error('private details'))
+  expect(await run(request, '', 'e')).toMatchObject({ unknown: true })
+  expect(await run(request, '', 'f')).toHaveProperty('blocked')
+  expect(register).toHaveBeenCalledOnce()
+  expect(call).toHaveBeenCalledOnce()
+})
+it('does not send a first prompt after hangup during registration', async () => {
+  const { run, call, abort } = setup()
+  const result = run({ operation: 'create_project', project: 'Orchard', text: 'Start' }, '', 'a')
+  abort.abort()
+  await result
+  expect(call).not.toHaveBeenCalled()
+})
 it('does not guess a duplicate target or call stale inventory idle', async () => {
   const { run, snapshot, call, rows } = setup()
   expect(await run({ operation: 'send', target: 'Search', text: 'check' }, '', 'a')).toMatchObject({ clarify: true })
@@ -35,7 +77,7 @@ it('rejects pending permissions and cancels tracking at hangup', async () => {
   const { run, snapshot, rows, call, abort } = setup()
   snapshot.projects[0].sessions[0].status = 'permission'
   expect(await run({ operation: 'send', target: 'this', text: 'check' }, rows[0].threadId, 'a')).toHaveProperty('blocked')
-  expect(await run({ operation: 'create', project: 'ThreadDeck', text: 'check' }, '', 'b')).toMatchObject({ state: 'accepted', delivery: 'send' })
+  expect(await run({ operation: 'create_thread', project: 'ThreadDeck', text: 'check' }, '', 'b')).toMatchObject({ state: 'accepted', delivery: 'send' })
   abort.abort()
   await vi.advanceTimersByTimeAsync(10000)
   expect(call).toHaveBeenCalledOnce()

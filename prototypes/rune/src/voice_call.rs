@@ -180,7 +180,7 @@ pub fn sidebar(s:&State,content:El)->El {
     let c=&s.voice_call;let t=s.preferences.theme();
     // Electron queries the manager's content width, not the window width.
     let compact = crate::responsive::mobile(s) && s.responsive.width - 14.0 - 2.0 <= 380.0;
-    let mut hub=col().key("voice-hub").role("region").label("Voice Hub").w_full();
+    let mut hub=col().key("voice-hub").role("region").label("Voice Assistant").w_full();
     if !c.active(){
         hub=row().key("voice-error").w_full().center_y().gap(9.0)
             .child(text(c.error.as_deref().unwrap_or_default()).role("alert").grow(1.0).min_w(0.0).wrap().font(TextStyle::new(12.0,400.0).mono()).color(t.ink))

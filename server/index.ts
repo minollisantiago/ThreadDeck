@@ -7,7 +7,7 @@ import { source } from './source.ts'
 import { apiHandler } from './http.ts'
 import { createSearch } from './search-worker.ts'
 import { chatHandler } from './chat.ts'
-import { projectHandler } from './projects.ts'
+import { projectHandler, projectService } from './projects.ts'
 import { sessionHandler } from './sessions.ts'
 import { scheduleHandler } from './schedules.ts'
 import { ProposalStore } from './proposal-store.ts'
@@ -15,6 +15,7 @@ import { proposalHandler } from './proposals.ts'
 import { UploadStore } from './upload-store.ts'
 import { homedir } from 'node:os'
 import { createPluginHost } from './plugins/index.ts'
+import { voiceProjects } from './plugins/voice-projects.ts'
 import { pluginHandler } from './plugins/http.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -30,12 +31,13 @@ const cleanUploads = () => { try { uploadStore.status(true) } catch (error) { co
 cleanUploads()
 const uploadCleanup = setInterval(cleanUploads, 60 * 60 * 1000)
 uploadCleanup.unref()
-const projects = projectHandler(port)
+const projectStore = projectService()
+const projects = projectHandler(port, projectStore)
 const sessions = sessionHandler(port, monitor)
 const schedules = scheduleHandler(port)
 const proposalStore = new ProposalStore()
 const proposals = proposalHandler(port, proposalStore, monitor)
-const pluginHost = createPluginHost(undefined, () => monitor.read())
+const pluginHost = createPluginHost(undefined, () => monitor.read(), voiceProjects(projectStore, () => monitor.refreshProjects()))
 const plugins = pluginHandler(port, pluginHost)
 const vite = production ? null : await (await import('vite')).createServer({
   root, server: { middlewareMode: true, hmr: { port: port + 1, host: '127.0.0.1' } }, appType: 'spa',

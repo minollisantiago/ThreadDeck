@@ -155,15 +155,24 @@ pub fn view_with_motion(s: &State, reduced: bool) -> El {
         .child(crate::proposals::copy(s, "Trusted first-party plugins only. This host does not install or sandbox third-party code."));
     if let Some(p) = w.voice() {
         let mut card = col().key("plugin-voice-card").w_full().padding(20.0).gap(12.0).radius(12.0).border(1.0,t.rule)
-            .child(crate::proposals::copy(s,"Voice Hub · First-party · v1").font(TextStyle::new(16.0,500.0)))
-            .child(crate::proposals::copy(s,"Talk to ThreadDeck with Ctrl+Shift+Space. During calls, audio goes to OpenAI through Kimaki’s ChatGPT sign-in. Voice can read and prompt linked sessions."))
-            .child(button(s,"plugin-voice-toggle",if p.enabled {"Disable Voice"} else {"Enable Voice"},|s,_| {
+            .child(crate::proposals::copy(s,"Voice Assistant · First-party · v1").font(TextStyle::new(16.0,500.0)))
+            .child(crate::proposals::copy(s,"Use your ChatGPT subscription to direct work by voice. Select Voice Assistant on the left rail or press Ctrl+Shift+Space to start or end a call."))
+            .child(button(s,"plugin-voice-toggle",if p.enabled {"Disable Voice Assistant"} else {"Enable Voice Assistant"},|s,_| {
                 if let Some(enabled) = s.plugins.voice().map(|p| p.enabled) { change(s,"voice",enabled,!enabled); }
             }).checked(p.enabled).disabled(!w.writable() || w.review.is_some()));
         if let Some(reason) = &p.reason { card = card.child(crate::proposals::copy(s,reason)); }
-        if p.enabled {
-            card = card.child(crate::proposals::copy(s,"Use the waveform button on the far-left rail to start or end a call."));
+        for (key, heading, detail) in [
+            ("voice-projects", "Projects", "List projects, create a new project or link an existing folder. Kimaki creates a Discord channel for each new project."),
+            ("voice-threads", "Threads", "Start a thread with a task, send a follow-up or queue work for a busy thread."),
+            ("voice-updates", "Updates", "Find a thread, check what’s running or hear the latest agent report."),
+            ("voice-limits", "Limits", "Voice uses your projects directory (~/projects by default). Use the project browser for other locations or to choose a Discord server. Handle permission requests, attachments and slash commands in chat."),
+            ("voice-example", "Try saying", "“Create a project called Orchard and start building a landing page.”"),
+        ] {
+            card = card.child(col().key(key).w_full().gap(4.0)
+                .child(crate::proposals::copy(s, heading).font(TextStyle::new(13.0, 500.0)))
+                .child(crate::proposals::copy(s, detail).color(t.subtle)));
         }
+        card = card.child(crate::proposals::copy(s,"During a call, OpenAI receives microphone audio and relevant workspace context. Clear requests take effect immediately. Ending the call doesn’t stop accepted work."));
         body = body.child(card);
     }
     col().key("plugins-workspace").grow(1.0).min_w(0.0).h_full().fill(t.surface).radius(14.0).border(1.0, t.rule)
@@ -190,11 +199,13 @@ pub fn view_with_motion(s: &State, reduced: bool) -> El {
     }
     #[test] fn native_plugin_card_preserves_reason_and_report_retention_in_both_themes() {
         for light in [false, true] {
-            let mut s = crate::initial(); s.demo = true; s.plugins.visible = true; s.plugins.data = Some(decode(fixture()).unwrap());
+            let mut settings = fixture();
+            settings["plugins"].as_array_mut().unwrap().push(json!({"id":"voice","enabled":false,"available":true,"reason":null,"timezone":"UTC"}));
+            let mut s = crate::initial(); s.demo = true; s.plugins.visible = true; s.plugins.data = Some(decode(settings).unwrap());
             if light { s.preferences.mode = crate::appearance::Mode::Light; }
             let mut rt = rune::Runtime::new(s, |s, _| view(s), (1080.0, 800.0), rune::Env::new(!light, 1.0));
             for _ in 0..3 { rt.frame(0.016); }
-            for key in ["plugins-workspace", "plugin-calendar-state", "plugin-calendar-reason", "plugin-calendar-toggle"] { assert!(rt.find(key).is_some()); }
+            for key in ["plugins-workspace", "plugin-calendar-state", "plugin-calendar-reason", "plugin-calendar-toggle", "plugin-voice-toggle", "voice-projects", "voice-threads", "voice-updates", "voice-limits", "voice-example"] { assert!(rt.find(key).is_some(), "missing {key}"); }
             assert!(rt.state.composer.outgoing.is_empty());
         }
     }
