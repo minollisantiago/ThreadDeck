@@ -10,6 +10,8 @@ Use **Plugins → Voice Assistant → Enable Voice Assistant**. Enabling only sa
 
 ## Try it
 
+- “Read the last three messages in this thread aloud.” Reads recent messages in chronological order. Say “Read the latest assistant reply in the Search thread” or “Read my last prompt” to filter by speaker. Say “Continue reading” for the next part of a long passage.
+- Read-aloud uses the existing OpenAI voice call. Requested text is sent to the voice provider, which may vary pronunciation or phrasing. It reads up to five text messages from the latest 50 Discord posts per request, skipping Kimaki status footers and attachment-only posts. Remaining text stays in memory for the call. Use “summarize” for a brief report instead.
 - “Create a project called Orchard.” Creates a new folder and registers its Discord channel with Kimaki.
 - “Link the existing folder Orchard.” Registers that folder without creating a new one.
 - “Create a project called Orchard and build a landing page.” Registers the project, then starts a thread with the requested task. If the task is blocked, the project still exists.

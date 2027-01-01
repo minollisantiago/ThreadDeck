@@ -102,7 +102,7 @@ export async function startProof(desktop = false, workspace) {
         if (message.capture) { selections.set(message.capture, selection); trace('delegation', selection ? 'selected' : 'no_selection'); return }
         if (message.rpc && tools) {
           const op = message.input?.operation
-          const operation = ['projects','active','find','report','create_project','link_project','create_thread','create','send','queue'].includes(op) ? op : 'invalid'
+          const operation = ['projects','active','find','report','read_messages','continue_reading','create_project','link_project','create_thread','create','send','queue'].includes(op) ? op : 'invalid'
           const reply = result => {
             const status = result.thread && typeof result.thread === 'object' ? result.thread : result
             const code = ['model_unavailable','invalid','unsupported','unlinked','busy','bridge_required','configuration'].includes(status.code) ? status.code : null
