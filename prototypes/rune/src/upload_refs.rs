@@ -69,7 +69,7 @@ fn upload_at(root: &Path, work: impl FnOnce(&str) -> Result<serde_json::Value, S
     guard.id = Some(id.into()); atomic(&path, &guard)?; Ok(value)
 }
 pub fn removed(s: &mut State, id: &str) -> bool {
-    if s.demo { return true; }
+    if s.demo || crate::screen_prompt::local(id) { return true; }
     if uuid::Uuid::parse_str(id).is_err() { return false; }
     let root = crate::appearance::state_directory().join("upload-references/discarded");
     match private_dir(&root).and_then(|_| atomic(&root.join(format!("{id}.json")), &true)) {

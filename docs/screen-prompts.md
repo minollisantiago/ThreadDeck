@@ -18,14 +18,16 @@ With the speech assets unavailable, you can still select images and type narrati
    include notifications. A window selection never falls back to a whole display.
 3. Click any screenshot to enlarge it, or a speech timestamp to play from that point.
    Seek and choose **Use current frame** to replace or add a screenshot. The × on
-   each row excludes only its image. **Add to prompt** returns the
-   reviewed text and JPEGs to the original draft. Send or Queue explicitly.
+   each row excludes only its image. **Add to prompt** appends editable timestamped
+   text to the original prompt and adds each selected JPEG as a removable attachment.
+   Edit the draft, add files or record a voice prompt, then explicitly Send or Queue.
 
 MediaRecorder keeps the clip in memory (120 seconds active, 128 MiB, up to
 1920×1080 at 15 fps). The offline CLI receives mono PCM over stdin and returns
 timed text over stdout. No recording, audio track or transcript file is written.
-Closing review releases the media. The reviewed draft is in memory until sent
-or removed. Up to eight images fit within the ten-file prompt budget, with
+Closing review releases the media. The transcript, further text edits and unsent
+screenshots stay in memory; autosave retains the pre-recording text until you
+send or clear the text. Up to eight images fit within the ten-file prompt budget, with
 10 MiB per image and 50,000 UTF-16 units of text.
 
 Run `node --test electron/recorder.test.mjs` for timing, frame selection and

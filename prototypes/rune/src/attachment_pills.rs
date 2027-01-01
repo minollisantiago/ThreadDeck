@@ -12,6 +12,7 @@ pub struct Pills {
     pub outgoing: outgoing::Media,
     pub cache: Option<ImageCache>,
     images: HashMap<String, Image>,
+    pub screenshots: HashMap<String, std::sync::Arc<Vec<u8>>>,
     decoding: Vec<String>,
     width: f32,
     resized: bool,
@@ -62,6 +63,7 @@ pub fn poll_pills(s: &mut State, tx: &mut Tx) -> bool {
         || pills.undo.as_ref().is_some_and(|u| u.files.iter().any(|f| &f.id == id))
         || outgoing.iter().any(|o| o.files.iter().any(|f| &f.id == id) && visible(o));
     pills.images.retain(|id, _| retain(id));
+    pills.screenshots.retain(|id, _| retain(id));
     pills.outgoing.recordings.retain(|id, _| retain(id));
     changed |= pills.outgoing.dismiss_stale(|id| outgoing.iter().any(|item| item.id == id && Some(&item.thread) == owner.as_ref() && visible(item)));
     pills.decoding.retain(|id| {

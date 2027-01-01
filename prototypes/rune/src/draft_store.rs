@@ -8,10 +8,15 @@ use std::{collections::HashMap, fs, io::{Read, Write}, path::{Path, PathBuf}, ti
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Data { pub text: String, pub anchor: usize, pub head: usize, pub files: Vec<File>, #[serde(default)] pub starting: crate::model_picker::Starting }
 impl Data {
-    fn capture(draft: &Draft) -> Self { Self { text: draft.text.text.clone(), anchor: draft.text.anchor, head: draft.text.focus, files: draft.files.clone(), starting: draft.starting.clone() } }
+    fn capture(draft: &Draft) -> Self {
+        // The editable screen transcript and local-only images live in memory until Send.
+        let text = draft.before_screen.as_ref().unwrap_or(&draft.text.text).clone();
+        let files = draft.files.iter().filter(|f| !crate::screen_prompt::local(&f.id)).cloned().collect();
+        Self { anchor: draft.text.anchor.min(text.len()), head: draft.text.focus.min(text.len()), text, files, starting: draft.starting.clone() }
+    }
     fn draft(mut self, restored: bool) -> Draft {
         if restored { for file in &mut self.files { file.available = false; } }
-        let mut text = TextEdit::new(self.text); text.set_selection(self.anchor, self.head); Draft { text, files: self.files, starting: self.starting }
+        let mut text = TextEdit::new(self.text); text.set_selection(self.anchor, self.head); Draft { text, files: self.files, starting: self.starting, before_screen: None }
     }
 }
 #[derive(Clone, Default, Serialize, Deserialize)]

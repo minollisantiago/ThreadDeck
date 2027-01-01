@@ -9,6 +9,7 @@ default-run = "threaddeck-rune-prototype"
 members = ["native-windows", "html-windows"]
 
 [dependencies]
+base64 = "0.23"
 rune = { git = "https://github.com/anomalyco/rune", rev = "f9a9ae8529d7eea8ac55142365184d08aee92413", default-features = false, features = ["embedded-fonts", "woff2", "x11", "accessibility", "tooling", "native-file-dialog"] }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "f9a9ae8529d7eea8ac55142365184d08aee92413", default-features = false, features = ["markdown", "syntax"] }
 percent-encoding = "2"
@@ -42,7 +43,6 @@ codegen-units = 16
 debug = 0
 
 [target."cfg(windows)".dependencies]
-base64 = "0.23"
 wry = { version = "0.58.2", default-features = false, features = ["devtools"] }
 threaddeck-html-windows = { path = "html-windows" }
 tao = { version = "0.35", default-features = false, features = ["rwh_06"] }

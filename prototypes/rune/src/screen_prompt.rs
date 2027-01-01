@@ -15,29 +15,27 @@ struct ResultData {
 }
 enum Event {
     Reviewed(Result<Option<ResultData>, String>),
-    Uploaded(Vec<File>, Vec<Image>, Result<(), String>, String, String),
+    Uploaded {
+        completed: Vec<(String, File)>,
+        status: Result<(), String>,
+        text: String,
+        files: Vec<File>,
+        delivery: String,
+    },
 }
 #[derive(Default)]
 pub struct Session {
     pub key: String,
     pub failed_draft: Option<String>,
-    result: Option<ResultData>,
-    uploaded: Vec<File>,
     events: Option<mpsc::Receiver<Event>>,
-    lifeline: Option<mpsc::Sender<()>>,
+    _lifeline: Option<mpsc::Sender<()>>,
 }
 impl Session {
     pub fn active(&self) -> bool {
         self.events.is_some()
     }
-    pub fn ready(&self, key: &str) -> bool {
-        self.key == key && self.result.is_some()
-    }
     pub fn blocks(&self, key: &str) -> bool {
         self.key == key && self.active()
-    }
-    pub fn count(&self) -> usize {
-        self.result.as_ref().map_or(0, |r| r.files.len())
     }
 }
 fn root() -> Option<PathBuf> {
@@ -63,14 +61,7 @@ pub fn enabled(s: &State) -> bool {
         && !s.composer.recording.pending()
         && s.composer.screen.key.is_empty()
         && crate::composer::can_attach(s)
-        && s.draft_key().is_some_and(|k| {
-            !s.composer.blocked(k)
-                && !s
-                    .composer
-                    .drafts
-                    .get(k)
-                    .is_some_and(|d| d.files.iter().any(|f| f.audio_prompt))
-        })
+        && s.draft_key().is_some_and(|k| !s.composer.blocked(k))
 }
 pub fn start(s: &mut State, tx: &mut rune::Tx) {
     if !enabled(s) {
@@ -190,13 +181,25 @@ fn launch(root: PathBuf, key: String, options: serde_json::Value) -> std::io::Re
     Ok(Session {
         key,
         events: Some(receive),
-        lifeline: Some(input),
+        _lifeline: Some(input),
         ..Default::default()
     })
 }
-fn upload(port: u16, image: Image) -> Result<File, String> {
-    #[cfg(windows)]
-    {
+pub fn local(id: &str) -> bool {
+    id.starts_with("local-screen:")
+}
+
+fn stage(
+    composer: &mut crate::composer::Composer,
+    key: &str,
+    result: ResultData,
+) -> Result<(), String> {
+    let draft = composer.drafts.entry(key.into()).or_default();
+    if draft.files.len() + result.files.len() > 10 {
+        return Err("Attach at most 10 files.".into());
+    }
+    let mut images = Vec::new();
+    for image in result.files {
         use base64::prelude::*;
         let bytes = BASE64_STANDARD
             .decode(image.data)
@@ -209,76 +212,133 @@ fn upload(port: u16, image: Image) -> Result<File, String> {
         {
             return Err("Invalid screenshot".into());
         }
-        let result = crate::upload_refs::upload(|owner| {
-            crate::client::upload_bytes(port, &image.name, &bytes, owner)
-        })?;
-        let mut file: File = serde_json::from_value(result).map_err(|e| e.to_string())?;
-        if !file.available || file.name != image.name || uuid::Uuid::parse_str(&file.id).is_err() {
-            return Err("Invalid screenshot receipt".into());
-        }
-        file.size = Some(bytes.len() as u64);
-        file.audio_prompt = false;
-        Ok(file)
+        images.push((image.name, bytes));
     }
-    #[cfg(not(windows))]
-    {
-        let _ = (port, image);
-        Err("Screen prompts require Windows".into())
+    let mut text = draft.text.text.clone();
+    draft.before_screen.get_or_insert_with(|| text.clone());
+    if !text.is_empty() {
+        text.push_str("\n\n");
     }
+    text.push_str(&result.text);
+    draft.text = rune::TextEdit::new(text);
+    for (name, bytes) in images {
+        let id = format!("local-screen:{}", uuid::Uuid::new_v4());
+        let size = Some(bytes.len() as u64);
+        composer.pills.load(&id, bytes.clone());
+        composer.pills.screenshots.insert(id.clone(), bytes.into());
+        draft.files.push(File {
+            id,
+            name,
+            available: true,
+            audio_prompt: false,
+            size,
+        });
+    }
+    Ok(())
+}
+
+fn upload(port: u16, name: &str, bytes: &[u8]) -> Result<File, String> {
+    let result =
+        crate::upload_refs::upload(|owner| crate::client::upload_bytes(port, name, bytes, owner))?;
+    let mut file: File = serde_json::from_value(result).map_err(|e| e.to_string())?;
+    if !file.available || file.name != name || uuid::Uuid::parse_str(&file.id).is_err() {
+        return Err("Invalid screenshot receipt".into());
+    }
+    file.size = Some(bytes.len() as u64);
+    file.audio_prompt = false;
+    Ok(file)
 }
 pub fn prepare(s: &mut State, tx: &mut rune::Tx, key: &str, delivery: &str) -> bool {
-    if !s.composer.screen.ready(key) {
+    let draft = &s.composer.drafts[key];
+    if !draft.files.iter().any(|f| local(&f.id)) {
         return false;
     }
-    let draft = s.composer.drafts.entry(key.into()).or_default();
-    let original = draft.text.text.clone();
-    let session = &mut s.composer.screen;
-    let result = session.result.as_ref().unwrap();
-    if original.trim_start().starts_with('/')
-        || draft.files.iter().any(|f| f.audio_prompt)
-        || draft.files.len() + result.files.len() + session.uploaded.len() > 10
-        || original.encode_utf16().count() + result.text.encode_utf16().count() + 2 > 50_000
-    {
-        s.composer.error = Some(
-            "Remove commands or audio and check prompt/attachment limits before sending.".into(),
-        );
+    if s.composer.screen.active() || draft.text.text.trim_start().starts_with('/') {
+        s.composer.error =
+            Some("Finish recording and send screenshots separately from commands.".into());
         return true;
     }
-    let files = std::mem::take(&mut session.result.as_mut().unwrap().files);
+    let files = draft.files.clone();
+    let text = draft.text.text.clone();
+    let mut pending = Vec::new();
+    for file in files.iter().filter(|f| local(&f.id)) {
+        let Some(bytes) = s.composer.pills.screenshots.get(&file.id) else {
+            s.composer.error = Some("Reattach the missing screenshot.".into());
+            return true;
+        };
+        pending.push((file.id.clone(), file.name.clone(), bytes.clone()));
+    }
     let (send, receive) = mpsc::channel();
-    session.events = Some(receive);
+    s.composer.screen = Session {
+        key: key.into(),
+        events: Some(receive),
+        ..Default::default()
+    };
     let port = s.port;
     let delivery = delivery.to_string();
     std::thread::spawn(move || {
         let mut completed = Vec::new();
-        let mut files = files.into_iter();
-        let mut pending = Vec::new();
-        let mut status = Ok(());
-        while let Some(file) = files.next() {
-            match upload(
-                port,
-                Image {
-                    name: file.name.clone(),
-                    data: file.data.clone(),
-                },
-            ) {
-                Ok(f) => completed.push(f),
-                Err(e) => {
-                    pending.push(file);
-                    pending.extend(files);
-                    status = Err(e);
-                    break;
-                }
-            }
-        }
-        let _ = send.send(Event::Uploaded(
-            completed, pending, status, original, delivery,
-        ));
+        let status = pending.into_iter().try_for_each(|(id, name, bytes)| {
+            completed.push((id, upload(port, &name, &bytes)?));
+            Ok(())
+        });
+        let _ = send.send(Event::Uploaded {
+            completed,
+            status,
+            text,
+            files,
+            delivery,
+        });
     });
     tx.wake_after(Duration::from_millis(100));
     true
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn review_merges_into_the_original_editor_with_audio_and_local_images() {
+        let mut composer = crate::composer::Composer::new(true);
+        let draft = composer.drafts.entry("a".into()).or_default();
+        draft.text = rune::TextEdit::new("Fix café");
+        draft.files.push(File {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: "voice.ogg".into(),
+            audio_prompt: true,
+            available: true,
+            size: None,
+        });
+        let result = |data: &str| ResultData {
+            v: 1,
+            text: "Screen recording\n[00:01.200] Hover".into(),
+            files: vec![Image {
+                name: "screen-01-001200ms.jpg".into(),
+                data: data.into(),
+            }],
+        };
+        assert!(stage(&mut composer, "a", result("bad")).is_err());
+        assert_eq!(composer.drafts["a"].text.text, "Fix café");
+        stage(&mut composer, "a", result("/9j/2Q==")).unwrap();
+        let draft = &composer.drafts["a"];
+        assert_eq!(
+            draft.text.text,
+            "Fix café\n\nScreen recording\n[00:01.200] Hover"
+        );
+        assert_eq!(draft.files.len(), 2);
+        assert!(draft.files[0].audio_prompt);
+        assert!(composer.pills.screenshots.contains_key(&draft.files[1].id));
+        assert!(crate::audio_prompt::problem(&draft.text.text, &draft.files, true).is_none());
+        assert!(composer.outgoing.is_empty());
+    }
+}
 pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
+    for draft in s.composer.drafts.values_mut() {
+        if draft.text.text.is_empty() {
+            draft.before_screen = None;
+        }
+    }
     let session = &mut s.composer.screen;
     let Some(events) = &session.events else {
         return false;
@@ -291,43 +351,55 @@ pub fn poll(s: &mut State, tx: &mut rune::Tx) -> bool {
         }
         Err(_) => Event::Reviewed(Err("Screen recorder stopped".into())),
     };
-    session.events = None;
-    session.lifeline = None;
+    let key = std::mem::take(&mut session.key);
+    *session = Session::default();
     match event {
-        Event::Reviewed(Ok(Some(result))) => session.result = Some(result),
-        Event::Reviewed(result) => {
-            let failed_draft = result.err().map(|_| std::mem::take(&mut session.key));
-            *session = Session {
-                failed_draft,
-                ..Default::default()
-            };
+        Event::Reviewed(Ok(Some(result))) => {
+            if stage(&mut s.composer, &key, result).is_err() {
+                s.composer.screen.failed_draft = Some(key);
+            } else if s.draft_key() == Some(&key) {
+                tx.focus(format!("composer-{key}"), true);
+            }
         }
-        Event::Uploaded(files, pending, status, original, delivery) => {
-            session.uploaded.extend(files);
-            session.result.as_mut().unwrap().files = pending;
+        Event::Reviewed(Ok(None)) => (),
+        Event::Reviewed(Err(_)) => session.failed_draft = Some(key),
+        Event::Uploaded {
+            completed,
+            status,
+            text,
+            files,
+            delivery,
+        } => {
+            let unchanged = s.draft_key() == Some(&key)
+                && s.composer
+                    .drafts
+                    .get(&key)
+                    .is_some_and(|d| d.text.text == text && d.files == files);
+            // Replace only acknowledged placeholders, preserving order and retrying only missing uploads.
+            for (id, file) in completed {
+                if let Some(slot) = s
+                    .composer
+                    .drafts
+                    .get_mut(&key)
+                    .and_then(|d| d.files.iter_mut().find(|f| f.id == id))
+                {
+                    if let Some(bytes) = s.composer.pills.screenshots.remove(&id) {
+                        s.composer.pills.load(&file.id, (*bytes).clone());
+                    }
+                    *slot = file;
+                } else {
+                    crate::upload_refs::removed(s, &file.id);
+                }
+            }
             if let Err(e) = status {
                 s.composer.error = Some(e);
                 return true;
             }
-            let key = session.key.clone();
-            if s.draft_key() != Some(&key)
-                || s.composer
-                    .drafts
-                    .get(&key)
-                    .is_none_or(|d| d.text.text != original)
-            {
+            if !unchanged {
                 s.composer.error =
                     Some("Return to the original screen prompt and send again.".into());
                 return true;
             }
-            let mut finished = std::mem::take(&mut s.composer.screen);
-            let draft = s.composer.drafts.get_mut(&key).unwrap();
-            draft.files.append(&mut finished.uploaded);
-            draft.text = rune::TextEdit::new(
-                format!("{}\n\n{}", original, finished.result.unwrap().text)
-                    .trim_start()
-                    .to_owned(),
-            );
             crate::composer::send(s, tx, &delivery);
         }
     }

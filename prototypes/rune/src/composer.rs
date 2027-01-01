@@ -25,7 +25,10 @@ fn uploaded_audio_intent(file: &mut File, existing: &[File], capable: bool) {
     file.audio_prompt |= capable && crate::audio_prompt::supported(&file.name) && !existing.iter().any(|file| file.audio_prompt);
 }
 #[derive(Default)]
-pub struct Draft { pub text: TextEdit, pub files: Vec<File>, pub starting: crate::model_picker::Starting }
+pub struct Draft {
+    pub text: TextEdit, pub files: Vec<File>, pub starting: crate::model_picker::Starting,
+    pub before_screen: Option<String>,
+}
 enum Upload { Path(PathBuf), Image(rune::ClipboardImage), PublishedAudio { path: String, name: String } }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Outgoing {
@@ -187,7 +190,6 @@ pub fn send(s: &mut State, tx: &mut Tx, delivery: &str) {
     }
     if s.composer.busy || s.composer.blocked(&thread) { return; }
     if let Some(problem) = s.draft_store.problem(&thread) { s.composer.error = Some(problem); return; }
-    if crate::screen_prompt::prepare(s,tx,&thread,delivery) {return;}
     let audio_capable = s.controls.supports("audio-prompt");
     let draft = s.composer.drafts.entry(thread.clone()).or_default();
     if let Some(problem) = crate::audio_prompt::problem(&draft.text.text, &draft.files, audio_capable) { s.composer.error = Some(problem); return; }
@@ -216,6 +218,8 @@ pub fn send(s: &mut State, tx: &mut Tx, delivery: &str) {
     if thread.starts_with("project:") && !matches!(starting, crate::model_picker::Starting::Inherit) && !s.controls.supports("initial-model") {
         s.composer.error = Some("Update the bridge to use the starting model saved in this draft.".into()); return;
     }
+    if crate::screen_prompt::prepare(s,tx,&thread,delivery) {return;}
+    let draft = &s.composer.drafts[&thread];
     let item = Outgoing { id: uuid::Uuid::new_v4().to_string(), thread: thread.clone(), text: draft.text.text.clone(),
         files: draft.files.clone(), delivery: delivery.into(), state: "pending".into(), error: None, message_ids: vec![], created_thread: None, created_session: None };
     if let Err(e) = s.composer.record(&item) {
@@ -285,7 +289,7 @@ pub fn attach(s: &mut State, tx: &mut Tx) {
 
 pub fn can_attach(s: &State) -> bool {
     !s.demo && !s.replay_mode && !s.composer.recording.pending() && s.controls.supports("files") && !s.composer_stale() && !s.composer.uploading && !s.composer.journal_error
-        && s.draft_key().is_some_and(|thread| s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
+        && s.draft_key().is_some_and(|thread| !s.composer.screen.blocks(thread) && s.draft_store.problem(thread).is_none() && s.composer.drafts.get(thread).is_none_or(|draft| draft.files.len() < 10))
 }
 pub fn can_forward_audio(s: &State, message: &str, file: &client::Attachment) -> bool {
     can_attach(s) && s.controls.supports("audio-prompt")
