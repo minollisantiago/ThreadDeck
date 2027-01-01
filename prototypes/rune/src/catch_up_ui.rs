@@ -10,26 +10,32 @@ fn icon(name:&str,size:f32,color:Color)->El{
 }
 fn tab(s:&State,key:&str,label:&str,callback:impl Fn(&mut State,&mut Tx)+'static)->El{
     let t=s.preferences.theme();
-    crate::dialogs::press(row().key(key).role("button").label(label).focusable(true).padding(10.0).gap(8.0).center_y().min_w(0.0)
-        .focus_ring(2.0,3.0,t.accent),callback)
+    crate::dialogs::press(row().key(key).role("button").label(label).focusable(true).center_y().min_w(0.0)
+        .hover_fill(t.row).focus_ring(2.0,2.0,t.accent),callback)
 }
-pub fn tabs(s:&State,pane_width:f32)->El{
-    let t=s.preferences.theme();let color=if s.catch_up.visible{t.ink}else{t.muted};
-    let review=row().key("review-tab-group").center_y().border_sides([0.0,0.0,2.0,0.0],if s.catch_up.visible{t.accent}else{Color::TRANSPARENT})
-        .child(tab(s,"review-tab","Review summary",open).checked(s.catch_up.visible)
-            .child(icon("Newspaper",13.0,color)).child(text("Review summary").font(font(11.0,400.0)).color(color)))
-        .child(tab(s,"review-close","Close review summary tab",|s,tx|{leave(s,tx);s.catch_up.tab_open=false;s.catch_up.entries.clear();})
-            .size(32.0,32.0).center()
-            .child(icon("X",12.0,color)));
-    let mut out=row().key("catch-up-tabs").role("navigation").label("Workspace tabs").w_full().min_h(42.0).px(14.0).gap(6.0).center_y().border_sides([0.0,0.0,1.0,0.0],t.rule).child(review);
-    if s.draft_key().is_some(){
-        // Match the conversation header after inventory updates. The second
-        // tab represents the selected thread or an unsent project draft.
-        let title=crate::chat_header::selected_title(s).filter(|title|!title.is_empty()).unwrap_or("New thread");
-        out=out.child(tab(s,"review-session-tab",title,leave).checked(!s.catch_up.visible).max_w(((pane_width-28.0)*0.55).max(0.0))
-            .child(text(title).font(font(11.0,400.0)).color(t.muted).min_w(0.0).truncate().help_when_truncated(title)));
+pub fn tabs(s: &State) -> El {
+    let t = s.preferences.theme();
+    let small = crate::responsive::small(s);
+    let summary = s.catch_up.visible;
+    let line = |active| if active { t.accent } else { Color::TRANSPARENT };
+    let label = |title: &str, active| text(title).font(font(if small {13.0} else {15.0}, 600.0))
+        .color(if active {t.text} else {t.muted});
+    let mut out = row().key("catch-up-tabs").role("navigation").label("Workspace tabs")
+        .w_full().gap(if small {14.0} else {20.0}).center_y();
+    if s.draft_key().is_some() {
+        let title = crate::chat_header::selected_title(s).filter(|title| !title.is_empty()).unwrap_or("New conversation");
+        out = out.child(tab(s, "review-session-tab", title, leave).checked(!summary).shrink().h(42.0)
+            .border_sides([0.0,0.0,2.0,0.0], line(!summary))
+            .child(label(title, !summary).key("chat-title").min_w(0.0).shrink().truncate().help_when_truncated(title)));
     }
-    out
+    out.child(row().key("review-tab-group").center_y().h(42.0)
+        .border_sides([0.0,0.0,2.0,0.0], line(summary))
+        .child(tab(s, "review-tab", "Review summary", open).checked(summary).h(40.0)
+            .child(label("Review summary", summary)))
+        .child(tab(s, "review-close", "Close review summary tab", |s,tx| {
+            leave(s,tx); s.catch_up.tab_open=false; s.catch_up.entries.clear();
+        }).help("Close review summary tab").size(32.0,32.0).center().radius(6.0)
+            .child(icon("X",14.0,t.subtle))))
 }
 fn link(s:&State,key:String,label:String,size:f32,weight:f32,color:Color,session:Session)->El{
     let hovered=s.catch_up.hovered.as_deref()==Some(&key);let hover_key=key.clone();let t=s.preferences.theme();
@@ -142,7 +148,7 @@ pub fn view(s:&State,viewport:f32)->El{
         s.catch_up.cache.insert(key,Preview::Ready(Exchange{user:Some("Keep my draft safe while reviewing.".into()),agent:Some("The completed exchange is available for your review.".into()),stale:true}));s
     }
     fn runtime(viewport:f32)->rune::Runtime<State>{
-        let mut rt=rune::Runtime::new(state(),|s:&State,cx|col().w_full().h_full().child(tabs(s,cx.window_size().0)).child(view(s,cx.window_size().0)),(viewport,900.0),rune::Env::new(true,1.0));rt.frame(0.0);rt
+        let mut rt=rune::Runtime::new(state(),|s:&State,cx|col().w_full().h_full().child(crate::chat_header::view(s)).child(view(s,cx.window_size().0)),(viewport,900.0),rune::Env::new(true,1.0));rt.frame(0.0);rt
     }
     #[test]
     fn preview_reserves_three_lines_and_eases_to_the_measured_excerpt(){
@@ -178,6 +184,27 @@ pub fn view(s:&State,viewport:f32)->El{
         let mut rt=runtime(800.0);let(x,y)=rt.find(&format!("review-title-{THREAD}")).unwrap();rt.pointer_down(x,y);rt.pointer_up(x,y);rt.frame(0.0);
         assert_eq!(rt.state.thread.as_deref(),Some(THREAD));assert!(!rt.state.catch_up.visible);
         assert!(rt.state.seen.is_empty());assert!(rt.state.composer.outgoing.is_empty());
+    }
+    #[test]
+    fn long_title_leaves_room_for_review_and_close_in_both_views() {
+        for width in [320.0, 960.0] {
+            let mut s = state();
+            s.thread = Some(THREAD.into());
+            let mut session = s.catch_up.entries[0].session.clone();
+            session.title = "Long thread title ".repeat(16);
+            crate::chat_header::select(&mut s, &session);
+            s.responsive.width = width;
+            let mut rt = rune::Runtime::new(s, |s:&State, _| col().w_full().h_full().child(crate::chat_header::view(s)), (width,600.0), rune::Env::new(true,1.0));
+            for visible in [true, false] {
+                rt.state.catch_up.visible = visible;
+                rt.frame(0.0);
+                let thread = rt.presented("review-session-tab").unwrap().0;
+                let review = rt.presented("review-tab").unwrap().0;
+                let close = rt.presented("review-close").unwrap().0;
+                assert!(thread[2] > 0.0 && thread[0]+thread[2] < review[0]);
+                assert!(close[0]+close[2] <= width && close[2] >= 28.0, "{width}: {thread:?} {review:?} {close:?}");
+            }
+        }
     }
     #[test]fn narrow_summary_uses_source_gutters_and_retry_only_queues_history(){
         let mut rt=runtime(480.0);let bounds=rt.presented("review-summary-content").unwrap().0;

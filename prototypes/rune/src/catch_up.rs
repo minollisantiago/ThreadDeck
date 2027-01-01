@@ -200,7 +200,7 @@ pub fn trigger(s: &State) -> El {
     if count > 0 { button = button.child(el().absolute(-7.0, -7.0).min_w(17.0).h(17.0).px(4.0).radius(9.0).fill(t.accent).outline(2.0,0.0,t.surface).center().child(text(if count>99 {"99+".into()} else {count.to_string()}).font(TextStyle::new(9.0, 700.0)).color(t.ground)).a11y_hidden()); }
     button.on_press(open)
 }
-pub fn tabs(s:&State,pane_width:f32)->El{presentation::tabs(s,pane_width)}
+pub fn tabs(s:&State)->El{presentation::tabs(s)}
 pub fn view(s:&State,viewport:f32)->El{presentation::view(s,viewport)}
 
 #[cfg(test)] mod tests {

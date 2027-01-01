@@ -2242,7 +2242,7 @@ exit $p.ExitCode`
         v.check(
           v.present(
             Array.from(nodes).some(
-              (n) => v.get(n, 'text') === 'New thread' && v.contains(v.get(n, 'path', ''), 'review-session-tab'),
+              (n) => v.get(n, 'text') === 'New conversation' && v.contains(v.get(n, 'path', ''), 'review-session-tab'),
             ),
           ),
           () => 'Review tab lost when starting a draft',
