@@ -21,6 +21,22 @@ async function setup(data?: string, download?: typeof fetch) {
   server.on('request', (request, response) => { if (!handler(request, response)) response.writeHead(404).end() })
   return { url: `http://127.0.0.1:${port}`, call }
 }
+it('restores screen tables in live updates and history without changing unrelated components', async () => {
+  const { url, call } = await setup()
+  const row = { type: 10, content: '**Timestamp** 00:00.610\n**Transcript** Compare A | B' }
+  const unrelated = { type: 17, components: [row, { type: 14 }, { type: 2, label: 'Review' }] }
+  const message = { author: { bot: true }, components: [{ type: 17, components: [row] }, unrelated] }
+  const legacy = { author: { bot: true }, content: '**ThreadDeck · local operator**\n\nScreen recording\n[00:00.610] Compare A | B\n\nKeep this note.' }
+  const table = '| Timestamp | Transcript |\n| --- | --- |\n| 00:00.610 | Compare A \\| B |'
+  const thread = `${url}/api/chat/threads/100000000000000001`
+  call.mockResolvedValueOnce({ messages: [message, legacy] })
+  const history = await (await fetch(`${thread}/messages`)).json()
+  expect(history.messages[0].components).toEqual([{ type: 10, content: table }, unrelated])
+  expect(history.messages[1].content).toContain(`Screen recording\n\n${table}\n\nKeep this note.`)
+  call.mockResolvedValueOnce({ changes: [{ type: 'upsert', message }, { type: 'delete', id: '123' }] })
+  const delta = await (await fetch(`${thread}/changes?cursor=0`)).json()
+  expect(delta.changes).toEqual([{ type: 'upsert', message: history.messages[0] }, { type: 'delete', id: '123' }])
+})
 it('distinguishes Kimaki lock server failures after HTTP 200 from incompatible responses', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'threaddeck-lock-')); directories.push(directory)
   await writeFile(path.join(directory, 'lock-token'), 'a'.repeat(64))

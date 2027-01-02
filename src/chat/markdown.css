@@ -1,3 +1,6 @@
+.chat-markdown table:has(td.chat-timestamp) { color: inherit; }
+.chat-markdown table:has(td.chat-timestamp) th { color: var(--text); }
+.chat-markdown td.chat-timestamp { white-space: nowrap; font-variant-numeric: tabular-nums; vertical-align: top; }
 .chat-code-block { margin: 18px 0; }
 .chat-code-block > .chat-code { margin: 0; }
 .chat-code-copy-icons { display: grid; }

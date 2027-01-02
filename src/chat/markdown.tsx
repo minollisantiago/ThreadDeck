@@ -25,6 +25,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
 const remarkPlugins = [remarkGfm]
 const components: Components = {
+    td: ({ node: _node, children, ...props }) => <td {...props} className={typeof children === 'string' && /^\d{2}:\d{2}\.\d{3}$/.test(children) ? 'chat-timestamp' : props.className}>{children}</td>,
     img: ({ alt }) => <span className="chat-muted">{alt || 'External image'} · view the original message in Discord</span>,
     a: ({ href, children }) => {
       let safe = false

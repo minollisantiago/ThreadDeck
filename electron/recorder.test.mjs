@@ -56,7 +56,18 @@ test('timed speech, edited text and only included images cross the draft boundar
   Object.assign(rows[1], { image: 'secret', include: false })
   const result = payload(rows, 1)
   assert.deepEqual(result.files, [{ name: 'screen-01-002000ms.jpg', data: '/9j/' }])
-  assert.match(result.text, /\[00:02.100\] Edited\n\[01:02.000\] later/)
+  assert.equal(result.text, [
+    'Screen recording', '', '| Timestamp | Transcript |', '| --- | --- |',
+    '| 00:02.000 | Screenshot: screen-01-002000ms.jpg |',
+    '| 00:02.100 | Edited |',
+    '| 01:02.000 | later |',
+  ].join('\n'))
   assert.throws(() => payload(rows, 0))
   assert.throws(() => payload([], 8))
+})
+
+test('table cells keep pasted lines, paths and pipes together and count formatting toward the limit', () => {
+  const result = payload([{ ms: 610, text: '  Compare A | B\r\n  in C:\\work  ' }], 0)
+  assert.equal(result.text.split('\n').at(-1), '| 00:00.610 | Compare A \\| B in C:\\\\work |')
+  assert.throws(() => payload([{ ms: 0, text: 'a'.repeat(49960) }], 0), /Shorten/)
 })

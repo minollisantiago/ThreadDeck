@@ -74,6 +74,10 @@ function associate(phrases, frames) {
   if (!rows.length) rows.push({ ms: 0, text: '' })
   return rows.sort((a, b) => a.ms - b.ms)
 }
+// Keep each edited phrase in a single Markdown cell, including pasted multiline text.
+function transcriptCell(text) {
+  return text.split(/[\r\n]+/).map(line => line.trim()).filter(Boolean).join(' ').replace(/[\\|]/g, '\\$&')
+}
 function payload(rows, slots) {
   const events = rows.filter((r) => r.text.trim()).map((r) => ({ ms: r.ms, text: r.text.trim() }))
   const selected = rows.filter((r) => r.include).sort((a, b) => a.frame - b.frame)
@@ -85,10 +89,10 @@ function payload(rows, slots) {
   })
   if (!events.length) throw Error('Include a screenshot or some text.')
   const text =
-    'Screen recording\n' +
+    'Screen recording\n\n| Timestamp | Transcript |\n| --- | --- |\n' +
     events
       .sort((a, b) => a.ms - b.ms)
-      .map((e) => `[${stamp(e.ms)}] ${e.text}`)
+      .map((e) => `| ${stamp(e.ms)} | ${transcriptCell(e.text)} |`)
       .join('\n')
   if (text.length > 50000) throw Error('Shorten the transcript.')
   if (files.reduce((n, f) => n + f.data.length, 0) > 30 * 1024 * 1024) throw Error('Choose fewer screenshots.')
