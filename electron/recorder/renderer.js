@@ -48,6 +48,8 @@ document.addEventListener('mousemove', (event) => {
   api.shadow(outside)
 })
 function show(id) {
+  hidePreview()
+  if (micMenu.matches(':popover-open')) micMenu.hidePopover()
   stage = id
   const floating = id === 'strip' || (id === 'confirm' && previous === 'strip')
   document.body.classList.toggle('floating', floating)
@@ -55,7 +57,31 @@ function show(id) {
   for (const el of document.querySelectorAll('section')) el.hidden = el.id !== id
 }
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const preview = $('#sourcePreview')
+let previewTimer
+function hidePreview() {
+  clearTimeout(previewTimer)
+  preview.hidden = true
+  preview.querySelector('img').removeAttribute('src')
+}
+function previewSource(target, item) {
+  hidePreview()
+  if (!item.image || micMenu.matches(':popover-open')) return
+  previewTimer = setTimeout(() => {
+    const rect = target.getBoundingClientRect()
+    preview.querySelector('img').src = item.image
+    preview.querySelector('span').textContent = item.title
+    preview.hidden = false
+    const x = rect.left + (rect.width - preview.offsetWidth) / 2
+    const y = rect.top > preview.offsetHeight + 12 ? rect.top - preview.offsetHeight - 9 : rect.bottom + 9
+    preview.style.left = `${Math.max(8, Math.min(x, innerWidth - preview.offsetWidth - 8))}px`
+    preview.style.top = `${Math.max(8, Math.min(y, innerHeight - preview.offsetHeight - 8))}px`
+  }, 450)
+}
+$('#targets').onscroll = hidePreview
+window.addEventListener('resize', hidePreview)
 async function list(type) {
+  hidePreview()
   const serial = ++generation
   source = null
   kind = type
@@ -64,6 +90,7 @@ async function list(type) {
     .querySelectorAll('[data-type]')
     .forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.type === type)))
   const grid = $('#targets')
+  grid.classList.toggle('displays', type === 'screen')
   grid.replaceChildren(node('span', 'empty', 'Loading previews…'))
   try {
     const sources = await api.sources(type)
@@ -77,6 +104,7 @@ async function list(type) {
       radio.type = 'radio'
       radio.name = 'source'
       radio.onchange = () => {
+        hidePreview()
         source = item.id
         $('#start').disabled = false
       }
@@ -93,7 +121,12 @@ async function list(type) {
         caption.append(img)
       }
       caption.append(item.title)
-      caption.title = item.title
+      target.onpointerenter = () => previewSource(target, item)
+      target.onpointerleave = hidePreview
+      radio.onfocus = () => {
+        if (radio.matches(':focus-visible')) previewSource(target, item)
+      }
+      radio.onblur = hidePreview
       target.append(radio, tile, caption)
       grid.append(target)
     }
@@ -102,17 +135,65 @@ async function list(type) {
     if (serial === generation) grid.replaceChildren(node('span', 'empty', 'Could not load previews.'))
   }
 }
+const mic = $('#mic'), micMenu = $('#microphones')
+micMenu.addEventListener('toggle', (event) => {
+  if (event.newState !== 'open') return
+  hidePreview()
+  micMenu.querySelector('[aria-checked="true"]')?.focus()
+})
+mic.onkeydown = (event) => {
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    micMenu.showPopover()
+  }
+}
+micMenu.onkeydown = (event) => {
+  const items = [...micMenu.children]
+  const index = items.indexOf(document.activeElement)
+  const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  items[(next + items.length) % items.length].focus()
+}
+micMenu.onfocusout = (event) => {
+  if (event.relatedTarget && !micMenu.contains(event.relatedTarget) && event.relatedTarget !== mic) micMenu.hidePopover()
+}
 async function microphones() {
-  const select = $('#mic'),
-    current = select.value
   const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(
     (d) => d.kind === 'audioinput' && d.deviceId !== 'communications',
   )
-  select.replaceChildren(
-    ...inputs.map((d, i) => new Option(d.label || (i ? `Microphone ${i + 1}` : 'Default microphone'), d.deviceId)),
-  )
-  if (!inputs.length) select.add(new Option('Default microphone', ''))
-  if (inputs.some((d) => d.deviceId === current)) select.value = current
+  if (!inputs.length) inputs.push({ deviceId: '', label: 'Default microphone' })
+  const selected = inputs.find((d) => d.deviceId === mic.value) || inputs[0]
+  micMenu.replaceChildren()
+  inputs.forEach((device, index) => {
+    const isDefault = device.deviceId === 'default' || !device.deviceId
+    const label = device.label || (isDefault ? 'Default microphone' : `Microphone ${index + 1}`)
+    // Windows adds a localized default prefix, input type and USB identifiers.
+    const clean = label.replace(/\s*\([\da-f]{4}:[\da-f]{4}\)$/i, '')
+    const name = clean.match(/(?:micrófono|microphone|mic) \((?:\d+- )?([^()]+)\)$/i)?.[1] || clean
+    const button = node('button'), text = node('span', '', isDefault ? 'System default' : name)
+    if (isDefault || name !== clean) text.append(node('small', '', isDefault ? name : clean))
+    button.setAttribute('role', 'menuitemradio')
+    button.tabIndex = -1
+    button.title = label
+    icon(button, isDefault ? 'screen' : 'mic')
+    button.append(text)
+    micMenu.append(button)
+    function choose() {
+      mic.value = device.deviceId
+      mic.querySelector('span').textContent = name
+      mic.title = label
+      mic.setAttribute('aria-label', `Microphone: ${label}`)
+      for (const option of micMenu.children) option.setAttribute('aria-checked', String(option === button))
+    }
+    button.setAttribute('aria-checked', 'false')
+    if (device === selected) choose()
+    button.onclick = () => {
+      choose()
+      micMenu.hidePopover()
+      mic.focus()
+    }
+  })
 }
 document.querySelectorAll('[data-type]').forEach((btn) => (btn.onclick = () => list(btn.dataset.type)))
 function release() {
@@ -141,7 +222,9 @@ function close() {
 }
 api.onClose(close)
 document.onkeydown = (e) => {
-  if (e.key === 'Escape' && !$('dialog[open]')) close()
+  if (e.key !== 'Escape' || $('dialog[open]') || micMenu.matches(':popover-open')) return
+  if (!preview.hidden) hidePreview()
+  else close()
 }
 for (const id of ['cancelTop', 'cancel', 'abort', 'discard', 'delete']) $('#' + id).onclick = close
 $('#erase').onclick = () => finish()
