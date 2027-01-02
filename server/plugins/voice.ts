@@ -72,21 +72,23 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
             if (latest === id) previous = thread
           }
           let state: string = receipt.state, summary = ''
+          // A later prompt can make the reply ambiguous even though Kimaki
+          // confirmed delivery. Only the receipt can lock out further sends.
+          if (receipt.state === 'unknown') uncertain.set(destination, id)
+          else if ((receipt.state === 'submitted' || receipt.state === 'failed') && uncertain.get(destination) === id) uncertain.delete(destination)
           if (state === 'submitted') {
             const result = z.object({ state: z.enum(['submitted','running','completed','failed','unknown']), summary: z.string().max(320).optional() }).parse(await bridge.call('voice-result', { id }, signal))
             if (signal.aborted) return
-            state = result.state
+            state = result.state === 'unknown' ? 'reply unmatched' : result.state
             summary = result.summary || ''
             if (state === 'submitted') state = intent.delivery === 'queue' ? 'queued' : 'accepted'
             const snapshot = inventory?.()
             const session = snapshot?.projects.flatMap(p => p.sessions).find(s => s.threadId === thread)
             if (state === 'running' && session && snapshot?.health === 'connected' && ['input', 'permission'].includes(session.status)) state = 'waiting'
           }
-          const final = ['failed','completed','unknown'].includes(state)
-          if (state === 'unknown') uncertain.set(destination, id)
-          else if ((final || receipt.state === 'submitted') && uncertain.get(destination) === id) uncertain.delete(destination)
+          const final = ['failed','completed','unknown','reply unmatched'].includes(state)
           const action = `${state} · ${label}`
-          if (last !== action || final) display({ action, thread, ...(final && { announce: `${action}. ${state === 'unknown' ? 'Inspect delivery manually.' : summary}` }) })
+          if (last !== action || final) display({ action, thread, ...(final && state !== 'reply unmatched' && { announce: `${action}. ${state === 'unknown' ? 'Inspect delivery manually.' : summary}` }) })
           last = action
           if (final) { signal.removeEventListener('abort', cancel); return }
         } catch {
@@ -123,11 +125,11 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
         readOnly.add(turn)
         if (request.text?.startsWith('/')) return { blocked: 'Plain coding prompts only.' }
       }
-      const submit = async (label: string, target: { threadId?: string; projectId?: string }, busy = false) => {
+      const submit = async (label: string, target: { threadId?: string; projectId?: string }) => {
         if (!request.text) return { blocked: 'Specify a coding task.' }
         const destination = target.threadId ?? target.projectId!
         if (uncertain.has(destination)) return { blocked: 'Check the previous delivery to this destination before resending. Other destinations are available.' }
-        const delivery = busy || request.operation === 'queue' ? 'queue' : 'send'
+        const delivery = request.operation === 'queue' ? 'queue' : 'send'
         const intent: Intent = { ...target, requestId: randomUUID(), text: request.text, delivery }
         latest = intent.requestId
         try {
@@ -207,7 +209,7 @@ export function voiceTools(inventory?: () => Snapshot, bridge: ChatBridge = loca
       if (request.operation === 'send' || request.operation === 'queue') {
         if (!snapshot.attentionAvailable) return { blocked: 'Cannot verify pending session permissions.' }
         if (['permission', 'input'].includes(match.status)) return { blocked: 'Resolve the pending request manually.' }
-        return submit(match.title, { threadId: thread }, match.status === 'working' || match.s.agentCount > 0)
+        return submit(match.title, { threadId: thread })
       }
       display({ thread, action: `${read ? 'Reading' : match.status} · ${match.title}` })
       if (!read && request.operation !== 'report') return describe(match)

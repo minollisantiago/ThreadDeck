@@ -26,7 +26,7 @@ export default function PluginManager() {
       </div><p>Use your ChatGPT subscription to direct work by voice. Select Voice Assistant in the sidebar or press <kbd>Ctrl+Shift+Space</kbd> to start or end a call.</p>
       <dl className="voice-capabilities">
         <dt>Projects</dt><dd>List projects, create a new project or link an existing folder. Kimaki creates a Discord channel for each new project.</dd>
-        <dt>Threads</dt><dd>Start a thread with a task, send a follow-up or queue work for a busy thread.</dd>
+        <dt>Threads</dt><dd>Start a thread or send a follow-up. Sending interrupts a running agent. Say “queue” to wait until it finishes.</dd>
         <dt>Updates</dt><dd>Find a thread, check what’s running or hear the latest agent report.</dd>
         <dt>Read aloud</dt><dd>Ask “Read the last three messages in this thread.” Say “Continue reading” for longer messages.</dd>
         <dt>Limits</dt><dd>Voice uses your projects directory (<code>~/projects</code> by default). Use <strong>Add project or channel</strong> for other locations or to choose a Discord server. Handle permission requests, attachments and slash commands in chat.</dd>
