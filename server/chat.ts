@@ -9,6 +9,7 @@ import { trustedRequest } from './http.ts'
 import { readDiscordAttachment } from './attachments.ts'
 import { videoThumbnail } from './video-thumbnail.ts'
 import { htmlThumbnail } from './html-thumbnail.ts'
+import { screenTranscriptTables } from './screen-transcript.ts'
 import { discordUserIdSchema, profileResponseSchema } from '../shared/profile.ts'
 import { actionSchema } from '../shared/chat-actions.ts'
 
@@ -71,7 +72,8 @@ export function chatHandler(port: number, bridge = localChatBridge(), data = pro
           const input: Record<string, unknown> = { threadId: thread[1] }
           if (thread[2] === 'messages' && url.searchParams.has('before')) input.before = threadIdSchema.parse(url.searchParams.get('before'))
           if (thread[2] === 'changes') input.cursor = z.string().max(200).parse(url.searchParams.get('cursor') || '')
-          return json(200, await bridge.call(thread[2] === 'messages' ? 'snapshot' : thread[2], input, controller.signal))
+          const result = await bridge.call(thread[2] === 'messages' ? 'snapshot' : thread[2], input, controller.signal)
+          return json(200, thread[2] === 'messages' || thread[2] === 'changes' ? screenTranscriptTables(result) : result)
         }
         if (attachment) {
           const file = await readDiscordAttachment(bridge, attachment[1], attachment[2], attachment[3], controller.signal, download)

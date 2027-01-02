@@ -18,8 +18,9 @@ With the speech assets unavailable, you can still select images and type narrati
    include notifications. A window selection never falls back to a whole display.
 3. Click any screenshot to enlarge it, or a speech timestamp to play from that point.
    Seek and choose **Use current frame** to replace or add a screenshot. The × on
-   each row excludes only its image. **Add to prompt** appends editable timestamped
-   text to the original prompt and adds each selected JPEG as a removable attachment.
+   each row excludes only its image. **Add to prompt** appends an editable Markdown
+   table with Timestamp and Transcript columns. Each selected JPEG has its own
+   timestamped filename row and is added as a removable attachment.
    Edit the draft, add files or record a voice prompt, then explicitly Send or Queue.
 
 MediaRecorder keeps the clip in memory (120 seconds active, 128 MiB, up to
