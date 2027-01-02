@@ -163,7 +163,7 @@ pub fn view_with_motion(s: &State, reduced: bool) -> El {
         if let Some(reason) = &p.reason { card = card.child(crate::proposals::copy(s,reason)); }
         for (key, heading, detail) in [
             ("voice-projects", "Projects", "List projects, create a new project or link an existing folder. Kimaki creates a Discord channel for each new project."),
-            ("voice-threads", "Threads", "Start a thread with a task, send a follow-up or queue work for a busy thread."),
+            ("voice-threads", "Threads", "Start a thread or send a follow-up. Sending interrupts a running agent. Say “queue” to wait until it finishes."),
             ("voice-updates", "Updates", "Find a thread, check what’s running or hear the latest agent report."),
             ("voice-read-aloud", "Read aloud", "Ask “Read the last three messages in this thread.” Say “Continue reading” for longer messages."),
             ("voice-limits", "Limits", "Voice uses your projects directory (~/projects by default). Use the project browser for other locations or to choose a Discord server. Handle permission requests, attachments and slash commands in chat."),

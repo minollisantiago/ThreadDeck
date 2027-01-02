@@ -98,16 +98,35 @@ it('does not guess a duplicate target or call stale inventory idle', async () =>
   expect(await run({ operation: 'active' }, '', 'c')).toEqual({ unavailable: true })
   expect(call).not.toHaveBeenCalled()
 })
-it('pins the selected session, queues once and announces only its correlated result', async () => {
+it.each(['send', 'queue'] as const)('honors %s once on the selected working thread and announces its correlated result', async operation => {
   const { run, rows, call, display } = setup()
-  const request = { operation: 'send', target: 'this', text: 'check' }
+  const request = { operation, target: 'this', text: 'check' }
   const first = run(request, rows[0].threadId, 'a')
   expect(await run(request, rows[1].threadId, 'a')).toHaveProperty('blocked')
-  expect(await first).toMatchObject({ state: 'accepted', delivery: 'queue' })
+  expect(await first).toMatchObject({ state: 'accepted', delivery: operation })
   expect(call).toHaveBeenCalledOnce()
-  expect(call.mock.calls[0][1]).toMatchObject({ threadId: rows[0].threadId, delivery: 'queue' })
+  expect(call.mock.calls[0][1]).toMatchObject({ threadId: rows[0].threadId, delivery: operation })
   await vi.advanceTimersByTimeAsync(10000)
   expect(display.mock.calls.filter(([v]) => v.announce)).toHaveLength(1)
+})
+it('keeps a busy thread writable when a later prompt prevents matching an earlier reply', async () => {
+  const { run, rows, call, display } = setup()
+  const request = { operation: 'send', target: 'this', text: 'Check search' }
+  await run(request, rows[0].threadId, 'first')
+  call.mockResolvedValueOnce({ id: call.mock.calls[0][1].requestId, state: 'submitted', threadId: rows[0].threadId, updatedAt: Date.now(), messageIds: [] })
+    .mockResolvedValueOnce({ state: 'unknown' })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(await run({ ...request, text: 'Focus on cold starts' }, rows[0].threadId, 'next')).toMatchObject({ state: 'accepted', delivery: 'send' })
+  expect(display.mock.calls.some(([v]) => v.announce?.includes('Inspect delivery'))).toBe(false)
+})
+it('still guards a genuinely unknown delivery to a busy thread', async () => {
+  const { run, rows, call } = setup()
+  const request = { operation: 'send', target: 'this', text: 'Check search' }
+  await run(request, rows[0].threadId, 'first')
+  call.mockResolvedValueOnce({ id: call.mock.calls[0][1].requestId, state: 'unknown', threadId: rows[0].threadId, updatedAt: Date.now(), messageIds: [] })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(await run(request, rows[0].threadId, 'second')).toHaveProperty('blocked')
+  expect(call.mock.calls.map(([route]) => route)).toEqual(['voice-submit','operation'])
 })
 it('rejects pending permissions and cancels tracking at hangup', async () => {
   const { run, snapshot, rows, call, abort } = setup()

@@ -36,7 +36,7 @@ it('dispatches a voice handoff to a new project then accepts a named follow-up t
   const controller = new AbortController()
   const run = voiceTools(() => ({ health: 'connected', lastSuccessAt: Date.now(), checkedAt: Date.now(), attentionAvailable: true, inventoryLimited: false, message: null,
     projects: [{ name: 'Storyboard', id: projectId, directory: '/fixture', sessions: [
-      { id: 'ses_new', threadId: id, projectId, title: 'Voice assistant', updatedAt: 0, status: 'idle', agentCount: 0, guildId: null },
+      { id: 'ses_new', threadId: id, projectId, title: 'Voice assistant', updatedAt: 0, status: 'working', agentCount: 1, guildId: null },
     ] }],
   }), { call: async (route, input) => {
     const response = await call(route, input)
@@ -48,7 +48,7 @@ it('dispatches a voice handoff to a new project then accepts a named follow-up t
     expect(await run({ operation: 'create_thread', project: 'Storyboard', text }, '', 'new')).toMatchObject({ state: 'accepted' })
     await vi.waitFor(() => expect(adapter.dispatch).toHaveBeenCalledWith(expect.objectContaining({ projectId, text }), id, mid))
     expect(await run({ operation: 'send', target: 'Voice assistant', text: 'Check progress' }, '', 'follow')).toMatchObject({ state: 'accepted' })
-    await vi.waitFor(() => expect(adapter.dispatch).toHaveBeenCalledWith(expect.objectContaining({ threadId: id, text: 'Check progress' }), id, mid))
+    await vi.waitFor(() => expect(adapter.dispatch).toHaveBeenCalledWith(expect.objectContaining({ threadId: id, text: 'Check progress', delivery: 'send' }), id, mid))
     expect(adapter.publish).toHaveBeenCalledTimes(2)
   } finally { controller.abort() }
 })
